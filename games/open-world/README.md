@@ -31,13 +31,13 @@ Requires CMake 3.20+, a C++17 compiler and an internet connection on the first c
 
 - Expanded world bounds to 5 km × 5 km.
 - Reworked city/residential block placement to leave roads and pavements clear.
-- Higher-detail procedural car body, glass, grille, lamps, wheels and rims.
-- Bicycle rider with visible mount / dismount transition, pedalling and planted-foot idle pose; lean while steering.
-- Vehicle collision response, vehicle damage and damaged building surfaces.
-- Trees sway with wind and can fall after sufficiently fast vehicle impacts.
-- Ambient pedestrian walkers, AI road traffic, AI cyclists, pavement routes and a signalised junction.
-- Live settings for graphics quality, time of day, weather, pedestrian density, traffic density, wind and driving assists.
-- Third-person, first-person and close camera modes.
-- Low-cost default rendering with no real-time shadows.
+- More detailed procedural saloon model with glazing, grille, bumpers, lamps, wheels and rims.
+- Visible bicycle mount / dismount, leg pedalling, a planted foot while stationary and lean while steering.
+- Character, building, tree and vehicle collision checks; vehicle damage, visible building wear and falling trees after hard impacts.
+- Ambient pedestrians on town and residential pavements, AI road traffic, AI cyclists and a signalised junction with red-light stopping.
+- Live browser settings for graphics quality, time of day, weather, pedestrian density, traffic density, wind and driving assists.
+- Third-person, first-person and close camera modes for both walking and vehicles.
+- Low-cost default rendering; optional high-quality shadows in the browser preview.
+- Native C++ settings shortcuts: O opens settings, 1 cycles weather, 2 advances time, 3/4 change pedestrians, 5/6 change traffic, C cycles cameras.
 
 This remains an evolving prototype, not a finished realism simulation. The browser preview is the fast test bed; the native C++ project will continue to receive equivalent core systems. The supplied art is procedural placeholder geometry until visual-reference screenshots and licensed assets are added.
