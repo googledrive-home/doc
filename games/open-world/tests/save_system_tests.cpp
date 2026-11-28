@@ -1,15 +1,25 @@
 #include "save_system.hpp"
 
-#include <cassert>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <string>
 
+namespace {
+int failures = 0;
+void check(bool condition, const char* message) {
+    if (!condition) {
+        std::cerr << "FAILED: " << message << '\n';
+        ++failures;
+    }
+}
+}
+
 int main() {
     using namespace open_world;
-
     const std::string path = "open_world_save_test.dat";
+    std::remove(path.c_str());
+
     SaveGameData original;
     original.playerX = 123.25f;
     original.playerY = 0.0f;
@@ -27,32 +37,50 @@ int main() {
     original.cameraMode = 2;
     original.activeVehicle = 0;
     original.vehicles.push_back({0, 10.0f, 0.0f, 20.0f, 0.5f, 14.0f, 0.1f, 3.0f,
-                                 22.0f, 0.0f, 1.0f, -4.0f, true, false});
+                                 22.0f, 0.0f, 0.0f, -4.0f, true, false});
     original.vehicles.push_back({1, -12.0f, 0.0f, 8.0f, 2.0f, 4.0f, -0.1f, 9.0f,
                                  0.0f, 0.0f, -1.0f, 0.0f, false, true});
     original.buildings = {{100.0f}, {73.5f}, {0.0f}};
     original.trees = {{0.0f, false, false}, {0.6f, true, false}, {1.0f, true, true}};
 
     std::string error;
-    assert(saveGame(path, original, &error));
+    const bool saved = saveGame(path, original, &error);
+    check(saved, "valid game state should save");
+    if (!saved) {
+        std::cerr << error << '\n';
+        std::remove(path.c_str());
+        return 1;
+    }
 
     SaveGameData restored;
-    assert(loadGame(path, restored, &error));
-    assert(restored.playerX == original.playerX);
-    assert(restored.playerZ == original.playerZ);
-    assert(restored.timeOfDay == original.timeOfDay);
-    assert(restored.weather == original.weather);
-    assert(restored.activeVehicle == original.activeVehicle);
-    assert(restored.vehicles.size() == original.vehicles.size());
-    assert(restored.vehicles[0].damage == 22.0f);
-    assert(restored.vehicles[1].traffic && !restored.vehicles[1].usable);
-    assert(restored.buildings[1].health == 73.5f);
-    assert(restored.trees[1].falling && !restored.trees[1].fallen);
-    assert(restored.trees[2].fallen);
+    const bool loaded = loadGame(path, restored, &error);
+    check(loaded, "saved game should load");
+    if (loaded) {
+        check(restored.playerX == original.playerX, "player X should round-trip");
+        check(restored.playerZ == original.playerZ, "player Z should round-trip");
+        check(restored.timeOfDay == original.timeOfDay, "time of day should round-trip");
+        check(restored.weather == original.weather, "weather should round-trip");
+        check(restored.activeVehicle == original.activeVehicle, "active vehicle should round-trip");
+        check(restored.vehicles.size() == original.vehicles.size(), "vehicle count should round-trip");
+        if (restored.vehicles.size() == original.vehicles.size()) {
+            check(restored.vehicles[0].damage == 22.0f, "vehicle damage should round-trip");
+            check(restored.vehicles[0].direction == 0.0f, "non-traffic vehicle direction should be preserved");
+            check(restored.vehicles[1].traffic && !restored.vehicles[1].usable, "AI traffic flags should round-trip");
+        }
+        check(restored.buildings.size() == 3 && restored.buildings[1].health == 73.5f,
+              "building condition should round-trip");
+        check(restored.trees.size() == 3 && restored.trees[1].falling && !restored.trees[1].fallen,
+              "partially fallen tree state should round-trip");
+        check(restored.trees.size() == 3 && restored.trees[2].fallen,
+              "fully fallen tree state should round-trip");
+    }
 
     SaveGameData invalid = original;
     invalid.population = 1.5f;
-    assert(!saveGame(path, invalid, &error));
+    check(!saveGame(path, invalid, &error), "out-of-range settings should be rejected");
+    SaveGameData stillValid;
+    check(loadGame(path, stillValid, &error) && stillValid.playerX == original.playerX,
+          "rejected save must not replace the existing file");
 
     {
         std::ofstream corrupt(path, std::ios::trunc);
@@ -60,10 +88,14 @@ int main() {
     }
     SaveGameData unchanged;
     unchanged.playerX = 987.0f;
-    assert(!loadGame(path, unchanged, &error));
-    assert(unchanged.playerX == 987.0f);
+    check(!loadGame(path, unchanged, &error), "corrupt save header should be rejected");
+    check(unchanged.playerX == 987.0f, "failed load must not partially modify live state");
 
     std::remove(path.c_str());
+    if (failures != 0) {
+        std::cerr << failures << " save-system test(s) failed.\n";
+        return 1;
+    }
     std::cout << "Open world save/load tests passed.\n";
     return 0;
 }
