@@ -631,9 +631,8 @@ bool editorPlacementClear(open_world::WorldObjectType type,open_world::Point2 po
            std::abs(position.z-building.z)<building.d*.5f+half)return false;
     }
     for(const Tree& tree:gTrees){
-            if(!tree.fallen&&!tree.falling&&
-               std::hypot(position.x-tree.x,position.z-tree.z)<half+tree.scale*1.8f)return false;
-        }
+        if(!tree.fallen&&!tree.falling&&
+           std::hypot(position.x-tree.x,position.z-tree.z)<half+tree.scale*1.8f)return false;
     }
     return true;
 }
