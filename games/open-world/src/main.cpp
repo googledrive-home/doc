@@ -4,6 +4,7 @@
 #include "npc_system.hpp"
 #include "animal_system.hpp"
 #include "interior_system.hpp"
+#include "water_system.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
@@ -17,7 +18,7 @@
 namespace {
 constexpr int kWidth=1440,kHeight=900;
 
-enum class VehicleKind { Car, Bicycle, Plane };
+enum class VehicleKind { Car, Bicycle, Plane, Boat };
 using open_world::Season;
 using open_world::Weather;
 
@@ -87,6 +88,7 @@ void makeWorldData(){
         if(std::abs(x)<850.0f&&std::abs(z)<850.0f)continue;
         if(x>780&&x<1700&&z>530&&z<1700)continue;
         if(std::hypot(x-1850.0f,z-1750.0f)<430.0f)continue;
+        if(open_world::isInWater({x,z}))continue;
         gTrees.push_back({x,z,0.75f+random01()*1.1f,random01()*6.28f});
     }
 }
@@ -189,6 +191,37 @@ void drawAnimal(const open_world::AnimalAgent& animal){
         }
         if(animal.species==open_world::AnimalSpecies::Fox||animal.species==open_world::AnimalSpecies::Cat)
             DrawLine3D({0,bodyY, -scale},{0,bodyY+scale*.3f,-scale*1.7f},coat);
+    }
+    rlPopMatrix();
+}
+
+
+void drawBoat(const Vehicle& v){
+    rlPushMatrix();
+    rlTranslatef(v.position.x,v.position.y,v.position.z);
+    rlRotatef(v.yaw*RAD2DEG,0,1,0);
+    DrawCube({0,.15f,0},2.6f,.55f,6.4f,{49,89,112,255});
+    DrawCube({0,.44f,-.25f},2.2f,.22f,4.7f,{218,223,219,255});
+    DrawCube({0,.86f,-.65f},1.45f,.78f,1.65f,{225,228,222,255});
+    DrawCube({0,1.30f,-.65f},1.2f,.08f,1.35f,{52,83,96,255});
+    DrawCube({0,.92f,1.25f},1.5f,.18f,.65f,{55,68,73,255});
+    DrawCylinder({0,.75f,-.35f},.08f,.08f,.65f,8,{180,183,179,255});
+    DrawSphere({0,1.19f,-.65f},.13f,{205,206,195,255});
+    rlPopMatrix();
+}
+
+void drawWaterBody(const open_world::WaterBody& body,Weather weather,Season season,float windTime){
+    const Color shore=season==Season::Winter?Color{170,181,179,255}:Color{122,118,91,255};
+    const Color water=weather==Weather::Storm?Color{38,68,80,255}:
+        weather==Weather::Fog?Color{88,119,129,255}:Color{49,119,145,255};
+    rlPushMatrix();
+    rlTranslatef(body.centre.x,-1.42f,body.centre.z);
+    rlScalef(body.radiusX,1.0f,body.radiusZ);
+    DrawCylinder({0,0,0},1.0f,1.0f,1.28f,64,shore);
+    DrawCylinder({0,.03f,0},.96f,.96f,1.20f,64,water);
+    for(int i=0;i<6;++i){
+        const float offset=std::fmod(windTime*.22f+i*.17f,1.2f)-.6f;
+        DrawCube({offset,-.17f,.16f+i*.09f},{.34f,.008f,.012f},Fade(WHITE,.13f));
     }
     rlPopMatrix();
 }
@@ -301,6 +334,9 @@ void drawWorld(float windTime,float windStrength,Weather weather,Season season,f
             box({b.x,b.h*.42f,b.z+b.d*.51f},{b.w*.22f,b.h*.12f,.08f},{54,49,47,255});
         }
     }
+    // Freshwater lake and woodland pond, with gently animated surface highlights.
+    drawWaterBody(open_world::kMainLake,weather,season,windTime);
+    drawWaterBody(open_world::kWoodlandPond,weather,season,windTime);
     // Runway, apron, terminal and hangars, kept clear of the road network.
     box({1850,.02f,1750},{720,.12f,68},asphalt);
     for(int i=-12;i<=12;++i)box({1850.0f+i*27.0f,.09f,1750},{13,.025f,.35f},WHITE);
@@ -321,7 +357,7 @@ void drawWorld(float windTime,float windStrength,Weather weather,Season season,f
     // Low rolling terrain away from the built-up districts.
     DrawSphere({-2050,2,-1600},190,{111,146,95,255});
     DrawSphere({-1850,2,-1920},230,{106,139,90,255});
-    DrawSphere({2200,2,-1750},185,{116,149,98,255});
+
 }
 
 
@@ -474,6 +510,11 @@ int main(){
         v.speed=v.kind==VehicleKind::Car?7.0f+(i%4)*1.5f:3.4f+(i%3)*.5f;
         vehicles.push_back(v);
     }
+    Vehicle starterBoat{};
+    starterBoat.kind=VehicleKind::Boat;
+    starterBoat.position={2100.0f,0.0f,-1700.0f};
+    starterBoat.usable=true;
+    vehicles.push_back(starterBoat);
 
     std::vector<Walker> walkers;
     for(int i=0;i<40;++i){
@@ -625,9 +666,11 @@ int main(){
             }else house.doorOpen=true;
         }else if(!settingsOpen&&IsKeyPressed(KEY_E)&&activeVehicle<0){
             float nearest=12.0f;int found=-1;
-            for(int i=0;i<3;++i){
-                const float d=Vector3Distance(player,vehicles[static_cast<std::size_t>(i)].position);
-                if(d<nearest){nearest=d;found=i;}
+            for(std::size_t i=0;i<vehicles.size();++i){
+                const Vehicle& candidate=vehicles[i];
+                if(!candidate.usable||candidate.traffic)continue;
+                const float d=Vector3Distance(player,candidate.position);
+                if(d<nearest){nearest=d;found=static_cast<int>(i);}
             }
             if(found>=0){
                 activeVehicle=found;
@@ -684,6 +727,13 @@ int main(){
                 if(IsKeyDown(KEY_SPACE)&&v.speed>27)v.position.y+=8.0f*dt;
                 if(IsKeyDown(KEY_LEFT_CONTROL))v.position.y-=7.0f*dt;
                 v.position.y=Clamp(v.position.y,1.0f,600.0f);
+            }else if(v.kind==VehicleKind::Boat){
+                const float top=open_world::boatSpeedLimit(weather,season);
+                v.speed=Clamp(v.speed+throttle*5.2f*dt,-top*.45f,top);
+                const float drag=(IsKeyDown(KEY_W)||IsKeyDown(KEY_S))?.08f:.42f;
+                v.speed*=std::max(0.0f,1.0f-drag*dt);
+                v.yaw+=steering*dt*open_world::boatTurnRate(weather,windStrength)*
+                    Clamp(std::abs(v.speed)/4.0f,0.0f,1.0f)*(v.speed<0?-1.0f:1.0f);
             }else{
                 const float top=v.kind==VehicleKind::Car?52.0f:23.0f;
                 const float accel=v.kind==VehicleKind::Car?13.0f:7.5f;
@@ -700,6 +750,9 @@ int main(){
             next.x+=f.x*v.speed*dt;next.z+=f.z*v.speed*dt;
             if(v.kind==VehicleKind::Plane){
                 next.x=Clamp(next.x,-2490,2490);next.z=Clamp(next.z,-2490,2490);v.position=next;
+            }else if(v.kind==VehicleKind::Boat){
+                if(open_world::isInWater({next.x,next.z})){v.position=next;}
+                else{v.speed=0.0f;}
             }else if(!blocked(next,v.kind==VehicleKind::Car?2.3f:.9f,&v)){v.position=next;}
             else{v.speed=-v.speed*.12f;v.yaw+=steering*.10f;}
             if(v.kind==VehicleKind::Bicycle&&v.speed<.8f)v.lean=Lerp(v.lean,0.0f,dt*4.0f);
@@ -718,6 +771,7 @@ int main(){
         const float phase=std::fmod(trafficClock,24.0f);
         for(std::size_t i=3;i<vehicles.size();++i){
             Vehicle& ai=vehicles[i];
+            if(!ai.traffic)continue;
             const bool horizontal=ai.axis==0.0f;
             const float along=horizontal?ai.position.x:ai.position.z;
             const float across=horizontal?ai.position.z:ai.position.x;
@@ -777,7 +831,7 @@ int main(){
             const Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
             const Vector3 f=forward(v.yaw);
             if(cameraMode==1){
-                camera.position=Vector3Add(v.position,{0,v.kind==VehicleKind::Car?1.55f:1.7f,0});
+                camera.position=Vector3Add(v.position,{0,v.kind==VehicleKind::Boat?1.35f:v.kind==VehicleKind::Car?1.55f:1.7f,0});
                 camera.target=Vector3Add(camera.position,Vector3Scale(f,10.0f));
             }else{
                 const float distance=cameraMode==2?14.0f:9.5f;
@@ -818,6 +872,7 @@ int main(){
             }
             if(v.kind==VehicleKind::Car)drawCar(v,i==0?Color{52,132,153,255}:Color{135,145,148,255});
             else if(v.kind==VehicleKind::Bicycle)drawBike(v,(i==1&&activeVehicle==1&&!mounting)||(i>=3&&v.traffic));
+            else if(v.kind==VehicleKind::Boat)drawBoat(v);
             else drawPlane(v);
         }
         if(activeVehicle<0||mounting){
