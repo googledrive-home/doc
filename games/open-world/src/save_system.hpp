@@ -124,6 +124,11 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
         << data.trafficClock << '\n';
     out << "ENVIRONMENT " << data.season << ' ' << data.wetness << ' ' << data.snowCover << '\n';
     out << "SESSION " << data.activeVehicle << '\n';
+    out << "ECONOMY " << data.money << ' ' << data.groceries << ' ' << data.meals << ' '
+        << data.repairParts << ' ' << data.jobRole << ' ' << data.jobBusiness << ' '
+        << (data.hasEmployer ? 1 : 0) << ' ' << data.shiftsCompleted << ' '
+        << data.lifetimeEarnings << ' ' << data.shiftProgressSeconds << ' '
+        << (data.shiftActive ? 1 : 0) << '\n';
 
     out << "VEHICLES " << data.vehicles.size() << '\n';
     for (const SavedVehicle& v : data.vehicles) {
