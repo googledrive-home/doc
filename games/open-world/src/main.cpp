@@ -165,7 +165,7 @@ int main() {
     std::vector<Vehicle> vehicles{
         {VehicleKind::Car, {0, 0, 0}, 0.0f, 0.0f, true, false},
         {VehicleKind::Bicycle, {-4, 0, 10}, 0.0f, 0.0f, true, false},
-        {VehicleKind::Plane, {650, 1, 650}, 0.0f, 0.0f, true, false},
+        {VehicleKind::Plane, {650, 1, 650}, 1.5708f, 0.0f, true, false},
     };
     for (int i = 0; i < 8; ++i) {
         vehicles.push_back({VehicleKind::Car, {-420.0f + i * 115.0f, 0, -280.0f}, 1.5708f, 5.0f + (i % 3), false, true});
