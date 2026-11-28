@@ -50,7 +50,7 @@ inline float animalRoamSpeed(AnimalSpecies species) {
 inline std::vector<AnimalAgent> makeStarterAnimalPopulation() {
     std::vector<AnimalAgent> animals;
     int id = 0;
-    const auto add = [&](AnimalSpecies species, float x, float z, bool companion = false) mutable {
+    const auto add = [&](AnimalSpecies species, float x, float z, bool companion = false) {
         AnimalAgent animal;
         animal.id = id++;
         animal.species = species;
