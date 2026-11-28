@@ -79,6 +79,12 @@ void box(Vector3 p,Vector3 size,Color color,float yaw=0.0f){
     rlPopMatrix();
 }
 
+// Raylib's vector-sized cube variant is named DrawCubeV. This overload keeps
+// the concise position/size/colour calls used by the procedural models.
+void DrawCube(Vector3 position,Vector3 size,Color color){
+    DrawCubeV(position,size,color);
+}
+
 void makeWorldData(){
     gBuildings.clear();gTrees.clear();
     for(int x=-800;x<=600;x+=200){
@@ -367,6 +373,8 @@ void drawPlane(const Vehicle& v,float visualTime){
     rlPopMatrix();
 }
 
+
+void drawTree(const Tree& tree,float windTime,float windStrength,Season season,float snowCover);
 
 void drawEditorObjects(float windTime,float windStrength,Season season,float snowCover){
     for(const open_world::WorldObject& object:gEditorObjects){
@@ -708,7 +716,6 @@ void drawMinimap(Vector2 player){
     DrawRectangleLines(x,y,s,s,{120,155,160,255});
 }
 
-const char* weatherName(Weather w){return open_world::weatherName(w);}
 } // namespace
 
 int main(){
