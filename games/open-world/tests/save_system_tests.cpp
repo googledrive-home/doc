@@ -29,6 +29,9 @@ int main() {
     original.walkSpeed = 3.75f;
     original.timeOfDay = 18.5f;
     original.weather = 2;
+    original.season = 3;
+    original.wetness = 0.35f;
+    original.snowCover = 0.72f;
     original.population = 0.8f;
     original.trafficDensity = 0.45f;
     original.windStrength = 0.7f;
@@ -60,6 +63,9 @@ int main() {
         check(restored.playerZ == original.playerZ, "player Z should round-trip");
         check(restored.timeOfDay == original.timeOfDay, "time of day should round-trip");
         check(restored.weather == original.weather, "weather should round-trip");
+        check(restored.season == original.season, "season should round-trip");
+        check(restored.wetness == original.wetness && restored.snowCover == original.snowCover,
+              "surface wetness and snow cover should round-trip");
         check(restored.activeVehicle == original.activeVehicle, "active vehicle should round-trip");
         check(restored.vehicles.size() == original.vehicles.size(), "vehicle count should round-trip");
         if (restored.vehicles.size() == original.vehicles.size()) {
