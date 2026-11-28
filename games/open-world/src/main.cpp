@@ -368,7 +368,6 @@ void drawWorld(float windTime,float windStrength,Weather weather,Season season,f
     for(const open_world::BusStop& stop:open_world::kTownBusStops){
         box({stop.position.x,1.0f,stop.position.z+3.0f},{.12f,2.0f,.12f},{69,77,79,255});
         box({stop.position.x,2.25f,stop.position.z+3.0f},{1.25f,.85f,.16f},{41,94,119,255});
-        DrawText("BUS",static_cast<int>(stop.position.x-.48f),static_cast<int>(2.05f),0,WHITE);
     }
     // Small signposts mark the three usable town businesses.
     for(const open_world::BusinessSite& site:open_world::kBusinessSites){
