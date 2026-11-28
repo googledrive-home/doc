@@ -218,7 +218,7 @@ void drawWaterBody(const open_world::WaterBody& body,Weather weather,Season seas
     rlTranslatef(body.centre.x,-1.42f,body.centre.z);
     rlScalef(body.radiusX,1.0f,body.radiusZ);
     DrawCylinder({0,0,0},1.0f,1.0f,1.28f,64,shore);
-    DrawCylinder({0,.03f,0},.96f,.96f,1.20f,64,water);
+    DrawCylinder({0,.03f,0},.96f,.96f,1.32f,64,water);
     for(int i=0;i<6;++i){
         const float offset=std::fmod(windTime*.22f+i*.17f,1.2f)-.6f;
         DrawCube({offset,-.17f,.16f+i*.09f},{.34f,.008f,.012f},Fade(WHITE,.13f));
@@ -705,7 +705,9 @@ int main(){
             if(IsKeyDown(KEY_D))wish=Vector3Subtract(wish,right);
             if(Vector3LengthSqr(wish)>.001f){
                 wish=Vector3Normalize(wish);
-                const float maxSpeed=IsKeyDown(KEY_LEFT_SHIFT)?8.0f:4.8f;
+                const bool swimming=!insideHouse&&open_world::isInWater({player.x,player.z});
+                const float maxSpeed=swimming?open_world::swimmingSpeed(wetness,snowCover):
+                    (IsKeyDown(KEY_LEFT_SHIFT)?8.0f:4.8f);
                 walkSpeed=Lerp(walkSpeed,maxSpeed,7.0f*dt);
                 Vector3 next=Vector3Add(player,Vector3Scale(wish,walkSpeed*dt));
                 if(insideHouse&&currentHouse>=0){
@@ -876,11 +878,22 @@ int main(){
             else drawPlane(v);
         }
         if(activeVehicle<0||mounting){
+            const bool swimming=!insideHouse&&open_world::isInWater({player.x,player.z});
             const float step=(mounting||walkSpeed>.2f)?std::sin(windTime*8.0f)*.24f:0.0f;
-            DrawCylinder({player.x,.95f,player.z},.26f,.2f,1.0f,8,{50,126,146,255});
-            DrawSphere({player.x,1.65f,player.z},.2f,{224,188,153,255});
-            DrawLine3D({player.x-.12f,.55f,player.z},{player.x-.12f+step,.05f,player.z},DARKBLUE);
-            DrawLine3D({player.x+.12f,.55f,player.z},{player.x+.12f-step,.05f,player.z},DARKBLUE);
+            if(swimming){
+                const float stroke=std::sin(windTime*5.0f)*.25f;
+                DrawCube({player.x,.16f,player.z},{.46f,.24f,1.08f},{54,116,139,255});
+                DrawSphere({player.x,.29f,player.z-.62f},.18f,{224,188,153,255});
+                DrawLine3D({player.x-.2f,.22f,player.z-.22f},{player.x-.48f+stroke,.12f,player.z+.42f},BEIGE);
+                DrawLine3D({player.x+.2f,.22f,player.z-.22f},{player.x+.48f-stroke,.12f,player.z+.42f},BEIGE);
+                DrawLine3D({player.x-.14f,.08f,player.z+.55f},{player.x-.25f,.02f,player.z+.98f},DARKBLUE);
+                DrawLine3D({player.x+.14f,.08f,player.z+.55f},{player.x+.25f,.02f,player.z+.98f},DARKBLUE);
+            }else{
+                DrawCylinder({player.x,.95f,player.z},.26f,.2f,1.0f,8,{50,126,146,255});
+                DrawSphere({player.x,1.65f,player.z},.2f,{224,188,153,255});
+                DrawLine3D({player.x-.12f,.55f,player.z},{player.x-.12f+step,.05f,player.z},DARKBLUE);
+                DrawLine3D({player.x+.12f,.55f,player.z},{player.x+.12f-step,.05f,player.z},DARKBLUE);
+            }
         }
         EndMode3D();
 
@@ -892,7 +905,7 @@ int main(){
         DrawText(TextFormat("MAP  5,000 x 5,000 m   POS  %.0f / %.0f",shown.x,shown.z),30,77,12,LIGHTGRAY);
         DrawText(TextFormat("TIME  %02.0f:%02.0f   WEATHER  %s",std::floor(timeOfDay),std::floor((timeOfDay-std::floor(timeOfDay))*60),weatherName(weather)),30,98,12,LIGHTGRAY);
         DrawText(TextFormat("SEASON  %s   WET  %.0f%%   SNOW  %.0f%%",open_world::seasonName(season),wetness*100,snowCover*100),30,119,12,LIGHTGRAY);
-        DrawText(TextFormat("MODE  %s   CAMERA  %s",activeVehicle<0?"WALK":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Car?"CAR":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Bicycle?"BICYCLE":"AIRCRAFT",cameraMode==0?"FOLLOW":cameraMode==1?"FIRST PERSON":"CINEMATIC"),30,140,12,SKYBLUE);
+        DrawText(TextFormat("MODE  %s   CAMERA  %s",insideHouse?"INTERIOR":activeVehicle<0?(open_world::isInWater({shown.x,shown.z})?"SWIMMING":"WALK"):vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Car?"CAR":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Bicycle?"BICYCLE":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Boat?"BOAT":"AIRCRAFT",cameraMode==0?"FOLLOW":cameraMode==1?"FIRST PERSON":"CINEMATIC"),30,140,12,SKYBLUE);
         const float shownSpeed=activeVehicle>=0?std::abs(vehicles[static_cast<std::size_t>(activeVehicle)].speed)*3.6f:walkSpeed*3.6f;
         DrawRectangle(GetScreenWidth()-192,GetScreenHeight()-100,176,80,Fade({5,15,23,255},.9f));
         DrawText(TextFormat("%03.0f",shownSpeed),GetScreenWidth()-170,GetScreenHeight()-89,34,RAYWHITE);
