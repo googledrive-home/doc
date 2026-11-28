@@ -80,4 +80,8 @@ if(BUILD_TESTING)
     add_executable(OpenWorldAircraftTests tests/aircraft_physics_tests.cpp)
     target_include_directories(OpenWorldAircraftTests PRIVATE src)
     add_test(NAME aircraft_physics_tests COMMAND OpenWorldAircraftTests)
+
+    add_executable(OpenWorldVehicleDamageTests tests/vehicle_damage_tests.cpp)
+    target_include_directories(OpenWorldVehicleDamageTests PRIVATE src)
+    add_test(NAME vehicle_damage_tests COMMAND OpenWorldVehicleDamageTests)
 endif()
