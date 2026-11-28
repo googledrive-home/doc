@@ -69,10 +69,10 @@ void makeWorldData(){
     }
     unsigned int seed=321;
     auto random01=[&seed](){seed=seed*1664525u+1013904223u;return static_cast<float>(seed&0x00ffffffu)/16777216.0f;};
-    for(int i=0;i<660;++i){
+    for(int i=0;i<420;++i){
         float x=0,z=0;
-        if(i<380){x=-2250.0f+random01()*550.0f;z=250.0f+random01()*1900.0f;}
-        else if(i<500){x=900.0f+random01()*1100.0f;z=-2200.0f+random01()*800.0f;}
+        if(i<240){x=-2250.0f+random01()*550.0f;z=250.0f+random01()*1900.0f;}
+        else if(i<320){x=900.0f+random01()*1100.0f;z=-2200.0f+random01()*800.0f;}
         else{x=-2350.0f+random01()*4700.0f;z=-2350.0f+random01()*4700.0f;}
         if(std::abs(x)<850.0f&&std::abs(z)<850.0f)continue;
         if(x>780&&x<1700&&z>530&&z<1700)continue;
