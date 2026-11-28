@@ -76,4 +76,8 @@ if(BUILD_TESTING)
     add_executable(OpenWorldPropertyTests tests/property_system_tests.cpp)
     target_include_directories(OpenWorldPropertyTests PRIVATE src)
     add_test(NAME property_system_tests COMMAND OpenWorldPropertyTests)
+
+    add_executable(OpenWorldAircraftTests tests/aircraft_physics_tests.cpp)
+    target_include_directories(OpenWorldAircraftTests PRIVATE src)
+    add_test(NAME aircraft_physics_tests COMMAND OpenWorldAircraftTests)
 endif()
