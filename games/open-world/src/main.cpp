@@ -2,6 +2,7 @@
 #include "save_system.hpp"
 #include "environment_system.hpp"
 #include "npc_system.hpp"
+#include "animal_system.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
@@ -150,6 +151,41 @@ void drawBike(const Vehicle& v,bool ridden){
         }
         DrawLine3D({-.2f,1.72f,.12f},{-.34f,1.38f,.84f},BEIGE);
         DrawLine3D({.2f,1.72f,.12f},{.34f,1.38f,.84f},BEIGE);
+    }
+    rlPopMatrix();
+}
+
+
+void drawAnimal(const open_world::AnimalAgent& animal){
+    rlPushMatrix();
+    rlTranslatef(animal.position.x,animal.height,animal.position.z);
+    rlRotatef(animal.heading*RAD2DEG,0,1,0);
+    const float scale=animal.species==open_world::AnimalSpecies::Deer?.72f:
+        animal.species==open_world::AnimalSpecies::Rabbit?.28f:
+        animal.species==open_world::AnimalSpecies::Bird?.18f:.42f;
+    Color coat=animal.species==open_world::AnimalSpecies::Deer?Color{133,105,73,255}:
+        animal.species==open_world::AnimalSpecies::Fox?Color{182,101,53,255}:
+        animal.species==open_world::AnimalSpecies::Rabbit?Color{158,151,137,255}:
+        animal.species==open_world::AnimalSpecies::Dog?Color{181,151,111,255}:
+        animal.species==open_world::AnimalSpecies::Cat?Color{116,125,132,255}:Color{82,91,94,255};
+    if(animal.species==open_world::AnimalSpecies::Bird){
+        DrawSphere({0,0,0},scale,coat);
+        DrawSphere({0,.08f,scale*.75f},scale*.55f,coat);
+        DrawLine3D({-.08f,.04f,0},{-.55f,.12f,.05f},coat);
+        DrawLine3D({.08f,.04f,0},{.55f,.12f,.05f},coat);
+    }else{
+        const float bodyY=scale*.78f;
+        DrawSphere({0,bodyY,0},scale,coat);
+        DrawSphere({0,bodyY+scale*.48f,scale*.8f},scale*.47f,coat);
+        const Color leg={67,62,57,255};
+        for(float sx:{-.52f,.52f})for(float sz:{-.55f,.55f})
+            DrawCylinder({sx*scale,scale*.35f,sz*scale},scale*.10f,scale*.08f,scale*.62f,6,leg);
+        if(animal.species==open_world::AnimalSpecies::Deer){
+            DrawLine3D({-.12f*scale,bodyY+scale,.9f*scale},{-.2f*scale,bodyY+scale*1.55f,1.05f*scale},leg);
+            DrawLine3D({.12f*scale,bodyY+scale,.9f*scale},{.2f*scale,bodyY+scale*1.55f,1.05f*scale},leg);
+        }
+        if(animal.species==open_world::AnimalSpecies::Fox||animal.species==open_world::AnimalSpecies::Cat)
+            DrawLine3D({0,bodyY, -scale},{0,bodyY+scale*.3f,-scale*1.7f},coat);
     }
     rlPopMatrix();
 }
@@ -366,6 +402,8 @@ int main(){
         walkers.push_back(w);
     }
 
+    std::vector<open_world::AnimalAgent> animals=open_world::makeStarterAnimalPopulation();
+
     // Versioned save/load for the native simulation. The static layout is regenerated
     // deterministically, while mutable vehicle, building and tree state is restored.
     constexpr const char* kSavePath = "open_world_save.dat";
@@ -557,6 +595,9 @@ int main(){
             }
             if(ai.kind==VehicleKind::Bicycle)ai.pedalPhase+=ai.speed*dt*1.8f;
         }
+        const Vector3 animalFocus=activeVehicle>=0?vehicles[static_cast<std::size_t>(activeVehicle)].position:player;
+        for(open_world::AnimalAgent& animal:animals)
+            open_world::updateAnimal(animal,dt,{animalFocus.x,animalFocus.z},activeVehicle>=0);
         const int activeWalkers=static_cast<int>(walkers.size()*population);
         const int minuteOfDay=static_cast<int>(timeOfDay*60.0f)%1440;
         const float pedestrianSpeed=1.05f*(1.0f-wetness*.12f-snowCover*.18f);
@@ -626,6 +667,7 @@ int main(){
         BeginMode3D(camera);
         drawWorld(windTime,windStrength,weather,season,wetness,snowCover);
         for(std::size_t i=0;i<walkers.size();++i)if(static_cast<int>(i)<activeWalkers&&walkers[i].visible)drawWalker(walkers[i]);
+        for(const open_world::AnimalAgent& animal:animals)drawAnimal(animal);
         for(std::size_t i=0;i<vehicles.size();++i){
             const Vehicle& v=vehicles[i];
             if(v.traffic&&i>=3){
