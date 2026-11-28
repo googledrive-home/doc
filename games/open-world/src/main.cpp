@@ -11,6 +11,7 @@
 #include "mission_system.hpp"
 #include "vehicle_customization_system.hpp"
 #include "emergency_system.hpp"
+#include "property_system.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
@@ -32,7 +33,7 @@ struct Building {
     float x,z,w,d,h;
     float health=100.0f;
     float doorAngle=0.0f;
-    bool doorOpen=false,lightsOn=true;
+    bool doorOpen=false,lightsOn=true,doorLocked=true;
 };
 struct Tree {
     float x,z,scale,phase;
@@ -331,6 +332,12 @@ bool isEnterableHouse(const Building& building){
         open_world::zoneAt({building.x,building.z})==open_world::Zone::Residential;
 }
 
+int starterHomeIndex(){
+    for(std::size_t i=0;i<gBuildings.size();++i)
+        if(isEnterableHouse(gBuildings[i]))return static_cast<int>(i);
+    return -1;
+}
+
 int nearestHouseDoor(Vector3 position){
     float nearest=3.2f;
     int found=-1;
@@ -565,6 +572,9 @@ int main(){
     InitWindow(kWidth,kHeight,"Open world | 5 km C++ prototype");
     SetTargetFPS(60);SetExitKey(KEY_NULL);
     makeWorldData();
+    const int starterHome=starterHomeIndex();
+    for(std::size_t i=0;i<gBuildings.size();++i)
+        if(isEnterableHouse(gBuildings[i]))gBuildings[i].doorLocked=static_cast<int>(i)!=starterHome;
 
     Camera3D camera{};
     camera.position={0,7,-14};camera.target={0,1,0};camera.up={0,1,0};
@@ -641,6 +651,11 @@ int main(){
     int selectedMission=0;
     open_world::EmergencyResponse emergency;
     bool emergencyMenuOpen=false;
+    open_world::PropertyState property;
+    bool propertyMenuOpen=false;
+    int selectedPropertyHouse=-1;
+    std::string propertyMessage;
+    float propertyMessageTimer=0.0f;
     int selectedEmergencyService=0;
     std::string emergencyMessage;
     float emergencyMessageTimer=0.0f;
@@ -684,12 +699,14 @@ int main(){
         data.emergencyHeading=emergency.heading;data.emergencySpeed=emergency.speed;
         data.emergencyElapsedSeconds=emergency.elapsedSeconds;
         data.emergencyActive=emergency.active;data.emergencyArrived=emergency.arrived;
+        data.ownedHouseIndex=property.ownedHouseIndex;
+        data.propertyPurchaseValue=property.purchaseValue;
         for(const Vehicle& v:vehicles){
             data.vehicles.push_back({static_cast<int>(v.kind),v.position.x,v.position.y,v.position.z,
                 v.yaw,v.speed,v.lean,v.pedalPhase,v.damage,v.axis,v.direction,v.lane,v.usable,v.traffic,
                 v.paintId,v.engineUpgrade,v.tyreUpgrade,v.suspensionUpgrade});
         }
-        for(const Building& b:gBuildings)data.buildings.push_back({b.health,b.doorAngle,b.doorOpen,b.lightsOn});
+        for(const Building& b:gBuildings)data.buildings.push_back({b.health,b.doorAngle,b.doorOpen,b.lightsOn,b.doorLocked});
         for(const Tree& t:gTrees)data.trees.push_back({t.fall,t.falling,t.fallen});
         return data;
     };
@@ -723,6 +740,9 @@ int main(){
         emergency.heading=data.emergencyHeading;emergency.speed=data.emergencySpeed;
         emergency.elapsedSeconds=data.emergencyElapsedSeconds;
         emergency.active=data.emergencyActive;emergency.arrived=data.emergencyArrived;
+        property.ownedHouseIndex=data.ownedHouseIndex;
+        property.purchaseValue=data.propertyPurchaseValue;
+        propertyMenuOpen=false;selectedPropertyHouse=-1;
         emergencyMenuOpen=false;
         selectedEmergencyService=data.emergencyService>=0?data.emergencyService:0;
         missionMenuOpen=false;
@@ -745,6 +765,7 @@ int main(){
             gBuildings[i].doorAngle=data.buildings[i].doorAngle;
             gBuildings[i].doorOpen=data.buildings[i].doorOpen;
             gBuildings[i].lightsOn=data.buildings[i].lightsOn;
+            gBuildings[i].doorLocked=data.buildings[i].doorLocked;
         }
         for(std::size_t i=0;i<gTrees.size();++i){
             gTrees[i].fall=data.trees[i].fall;gTrees[i].falling=data.trees[i].falling;
@@ -789,6 +810,7 @@ int main(){
         businessMessageTimer=std::max(0.0f,businessMessageTimer-dt);
         missionMessageTimer=std::max(0.0f,missionMessageTimer-dt);
         emergencyMessageTimer=std::max(0.0f,emergencyMessageTimer-dt);
+        propertyMessageTimer=std::max(0.0f,propertyMessageTimer-dt);
         if(emergency.active&&!emergency.arrived){
             if(open_world::advanceEmergency(emergency,dt)&&emergency.arrived){
                 emergencyMessage=TextFormat("%s ARRIVED AT THE INCIDENT",
@@ -809,8 +831,8 @@ int main(){
         if(IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)){captured=!captured;if(captured)DisableCursor();else EnableCursor();}
         if(captured&&!settingsOpen){cameraYaw-=mouse.x*.0025f;cameraPitch=Clamp(cameraPitch+mouse.y*.002f,.08f,.85f);}
         if(IsKeyPressed(KEY_ESCAPE)){if(captured){captured=false;EnableCursor();}}
-        if(IsKeyPressed(KEY_O)){settingsOpen=!settingsOpen;if(settingsOpen){missionMenuOpen=false;emergencyMenuOpen=false;tuningMenuOpen=false;businessMenuOpen=false;activeBusiness=-1;captured=false;EnableCursor();}}
-        if(IsKeyPressed(KEY_F2)&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen&&!emergencyMenuOpen)missionMenuOpen=!missionMenuOpen;
+        if(IsKeyPressed(KEY_O)){settingsOpen=!settingsOpen;if(settingsOpen){missionMenuOpen=false;emergencyMenuOpen=false;propertyMenuOpen=false;tuningMenuOpen=false;businessMenuOpen=false;activeBusiness=-1;captured=false;EnableCursor();}}
+        if(IsKeyPressed(KEY_F2)&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen&&!emergencyMenuOpen&&!propertyMenuOpen)missionMenuOpen=!missionMenuOpen;
         if(missionMenuOpen){
             if(IsKeyPressed(KEY_LEFT))selectedMission=(selectedMission+static_cast<int>(open_world::kMissions.size())-1)%static_cast<int>(open_world::kMissions.size());
             if(IsKeyPressed(KEY_RIGHT))selectedMission=(selectedMission+1)%static_cast<int>(open_world::kMissions.size());
@@ -830,8 +852,33 @@ int main(){
             missionMessage="ACTIVITY CANCELLED";
             missionMessageTimer=3.0f;
         }
-        if(IsKeyPressed(KEY_F3)&&!settingsOpen&&!missionMenuOpen&&!businessMenuOpen&&!tuningMenuOpen)
+        if(IsKeyPressed(KEY_F3)&&!settingsOpen&&!missionMenuOpen&&!businessMenuOpen&&!tuningMenuOpen&&!propertyMenuOpen)
             emergencyMenuOpen=!emergencyMenuOpen;
+        if(propertyMenuOpen&&selectedPropertyHouse>=0&&static_cast<std::size_t>(selectedPropertyHouse)<gBuildings.size()){
+            const bool ownsSelected=open_world::ownsProperty(property,selectedPropertyHouse);
+            const int price=open_world::propertyPrice(selectedPropertyHouse);
+            const Building& house=gBuildings[static_cast<std::size_t>(selectedPropertyHouse)];
+            DrawRectangle(GetScreenWidth()/2-245,GetScreenHeight()/2-145,490,290,Fade({5,14,23,255},.97f));
+            DrawRectangleLines(GetScreenWidth()/2-245,GetScreenHeight()/2-145,490,290,{105,171,181,255});
+            DrawText("PROPERTY",GetScreenWidth()/2-215,GetScreenHeight()/2-120,20,RAYWHITE);
+            DrawText(TextFormat("House #%d",selectedPropertyHouse),GetScreenWidth()/2-215,GetScreenHeight()/2-78,18,{244,210,130,255});
+            DrawText(TextFormat("Location: %.0f / %.0f",house.x,house.z),GetScreenWidth()/2-215,GetScreenHeight()/2-45,12,LIGHTGRAY);
+            if(ownsSelected){
+                DrawText("YOU OWN THIS HOME - YOU HAVE THE KEY",GetScreenWidth()/2-215,GetScreenHeight()/2-5,13,GREEN);
+                DrawText(TextFormat("Purchase value: $%d",property.purchaseValue),GetScreenWidth()/2-215,GetScreenHeight()/2+25,13,RAYWHITE);
+                DrawText(TextFormat("S  Sell for $%d",property.purchaseValue*7/10),GetScreenWidth()/2-215,GetScreenHeight()/2+67,13,{244,210,130,255});
+                DrawText("K  Lock / unlock your front door",GetScreenWidth()/2-215,GetScreenHeight()/2+95,12,LIGHTGRAY);
+            }else{
+                DrawText(TextFormat("Purchase price: $%d",price),GetScreenWidth()/2-215,GetScreenHeight()/2-5,15,RAYWHITE);
+                if(property.ownedHouseIndex>=0)
+                    DrawText("You already own another home. Sell it first.",GetScreenWidth()/2-215,GetScreenHeight()/2+25,12,YELLOW);
+                else
+                    DrawText("B  Buy this house and receive its key",GetScreenWidth()/2-215,GetScreenHeight()/2+34,13,GREEN);
+            }
+            DrawText("E  Close property panel",GetScreenWidth()/2-215,GetScreenHeight()/2+116,12,SKYBLUE);
+            if(propertyMessageTimer>0.0f)
+                DrawText(propertyMessage.c_str(),GetScreenWidth()/2-215,GetScreenHeight()/2+139,10,YELLOW);
+        }
         if(emergencyMenuOpen){
             if(IsKeyPressed(KEY_LEFT))selectedEmergencyService=(selectedEmergencyService+2)%3;
             if(IsKeyPressed(KEY_RIGHT))selectedEmergencyService=(selectedEmergencyService+1)%3;
@@ -851,15 +898,51 @@ int main(){
             }
         }
 
+        if(IsKeyPressed(KEY_P)&&!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&
+           !businessMenuOpen&&!tuningMenuOpen&&!onBus&&activeVehicle<0&&!insideHouse){
+            const int houseIndex=nearestHouseDoor(player);
+            if(houseIndex>=0){selectedPropertyHouse=houseIndex;propertyMenuOpen=true;}
+        }
+        if(propertyMenuOpen&&selectedPropertyHouse>=0&&
+           static_cast<std::size_t>(selectedPropertyHouse)<gBuildings.size()){
+            if(IsKeyPressed(KEY_B)){
+                if(open_world::purchaseProperty(property,selectedPropertyHouse,economy.money)){
+                    gBuildings[static_cast<std::size_t>(selectedPropertyHouse)].doorLocked=false;
+                    propertyMessage="HOUSE PURCHASED - KEY ADDED";
+                }else if(property.ownedHouseIndex>=0){
+                    propertyMessage="YOU ALREADY OWN A HOUSE - SELL IT FIRST";
+                }else{
+                    propertyMessage="NOT ENOUGH CASH TO BUY THIS HOUSE";
+                }
+                propertyMessageTimer=4.0f;
+            }
+            if(IsKeyPressed(KEY_S)){
+                if(property.ownedHouseIndex>=0){
+                    const int sold=property.ownedHouseIndex;
+                    const bool soldOk=open_world::sellProperty(property,sold,economy.money);
+                    if(soldOk){
+                        gBuildings[static_cast<std::size_t>(sold)].doorLocked=sold!=starterHomeIndex();
+                        propertyMessage="HOUSE SOLD - 70% RESALE VALUE";
+                    }else propertyMessage="PROPERTY COULD NOT BE SOLD";
+                }else propertyMessage="YOU DO NOT OWN A HOUSE";
+                propertyMessageTimer=4.0f;
+            }
+        }
         if(IsKeyPressed(KEY_F1))helpOpen=!helpOpen;
         for(Building& b:gBuildings)if(isEnterableHouse(b))
             b.doorAngle=open_world::animateDoorAngle(b.doorAngle,b.doorOpen,dt);
-        if(IsKeyPressed(KEY_F)||IsKeyPressed(KEY_L)){
+        if(IsKeyPressed(KEY_F)||IsKeyPressed(KEY_L)||IsKeyPressed(KEY_K)){
             int targetHouse=insideHouse?currentHouse:nearestHouseDoor(player);
             if(targetHouse>=0&&static_cast<std::size_t>(targetHouse)<gBuildings.size()){
                 Building& b=gBuildings[static_cast<std::size_t>(targetHouse)];
-                if(IsKeyPressed(KEY_F))b.doorOpen=!b.doorOpen;
-                if(IsKeyPressed(KEY_L))b.lightsOn=!b.lightsOn;
+                const bool hasAccess=open_world::canAccessHouse(property,targetHouse,b.doorLocked);
+                if(IsKeyPressed(KEY_F)&&hasAccess)b.doorOpen=!b.doorOpen;
+                if(IsKeyPressed(KEY_L)&&hasAccess)b.lightsOn=!b.lightsOn;
+                if(IsKeyPressed(KEY_K)&&open_world::ownsProperty(property,targetHouse)&&b.doorAngle<5.0f){
+                    b.doorLocked=!b.doorLocked;
+                    propertyMessage=b.doorLocked?"HOUSE LOCKED":"HOUSE UNLOCKED";
+                    propertyMessageTimer=2.5f;
+                }
             }
         }
         if(IsKeyPressed(KEY_C))cameraMode=(cameraMode+1)%3;
@@ -962,7 +1045,9 @@ int main(){
         // Requested reversed horizontal mapping: A is right, D is left.
         const float steering=(IsKeyDown(KEY_A)?1.0f:0.0f)-(IsKeyDown(KEY_D)?1.0f:0.0f);
 
-        if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&tuningMenuOpen){
+        if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&propertyMenuOpen){
+            propertyMenuOpen=false;selectedPropertyHouse=-1;
+        }else if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&tuningMenuOpen){
             tuningMenuOpen=false;businessMenuOpen=true;
         }else if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&onBus){
             if(open_world::leaveBus(townBus)){
@@ -971,7 +1056,7 @@ int main(){
                 businessMessage="YOU LEFT THE BUS";
                 businessMessageTimer=2.0f;
             }
-        }else if(!settingsOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&!onBus&&activeVehicle<0&&!insideHouse&&
+        }else if(!settingsOpen&&!emergencyMenuOpen&&!propertyMenuOpen&&IsKeyPressed(KEY_E)&&!onBus&&activeVehicle<0&&!insideHouse&&
                  !businessMenuOpen&&open_world::canBoardBus(townBus,{player.x,player.z})){
             if(open_world::boardBus(townBus,{player.x,player.z},economy.money)){
                 onBus=true;
@@ -979,12 +1064,12 @@ int main(){
                 businessMessage="BUS TICKET -$3  |  NEXT STOP: MARKET STREET";
                 businessMessageTimer=3.0f;
             }
-        }else if(!settingsOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&businessMenuOpen){
+        }else if(!settingsOpen&&!emergencyMenuOpen&&!propertyMenuOpen&&IsKeyPressed(KEY_E)&&businessMenuOpen){
             if(economy.shiftActive){
                 businessMessage="FINISH YOUR ACTIVE SHIFT BEFORE LEAVING";
                 businessMessageTimer=3.0f;
             }else{businessMenuOpen=false;activeBusiness=-1;}
-        }else if(!settingsOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&insideHouse&&currentHouse>=0){
+        }else if(!settingsOpen&&!emergencyMenuOpen&&!propertyMenuOpen&&IsKeyPressed(KEY_E)&&insideHouse&&currentHouse>=0){
             Building& house=gBuildings[static_cast<std::size_t>(currentHouse)];
             if(house.doorAngle>=65.0f){
                 insideHouse=false;currentHouse=-1;player=houseReturnPosition;cameraMode=0;
@@ -1004,7 +1089,10 @@ int main(){
                 const int houseIndex=nearestHouseDoor(player);
                 if(houseIndex>=0){
                     Building& house=gBuildings[static_cast<std::size_t>(houseIndex)];
-                    if(!house.doorOpen||house.doorAngle<65.0f)house.doorOpen=true;
+                    if(!open_world::canAccessHouse(property,houseIndex,house.doorLocked)){
+                        selectedPropertyHouse=houseIndex;
+                        propertyMenuOpen=true;
+                    }else if(!house.doorOpen||house.doorAngle<65.0f)house.doorOpen=true;
                     else{
                         houseReturnPosition=player;
                         insideHouse=true;currentHouse=houseIndex;cameraMode=0;
@@ -1027,7 +1115,7 @@ int main(){
             }
         }
 
-        if(activeVehicle<0&&!onBus&&!businessMenuOpen&&!tuningMenuOpen&&!economy.shiftActive&&!missionMenuOpen&&!emergencyMenuOpen){
+        if(activeVehicle<0&&!onBus&&!businessMenuOpen&&!tuningMenuOpen&&!propertyMenuOpen&&!economy.shiftActive&&!missionMenuOpen&&!emergencyMenuOpen){
             const Vector3 f=forward(cameraYaw),right{f.z,0,-f.x};
             Vector3 wish=Vector3Zero();
             if(IsKeyDown(KEY_W))wish=Vector3Add(wish,f);
@@ -1052,7 +1140,7 @@ int main(){
                     }
                 }else if(!blocked(next,.65f,nullptr))player=next;
             }else walkSpeed=Lerp(walkSpeed,0.0f,6.0f*dt);
-        }else if(activeVehicle>=0&&!mounting&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen&&!missionMenuOpen&&!emergencyMenuOpen){
+        }else if(activeVehicle>=0&&!mounting&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen&&!propertyMenuOpen&&!missionMenuOpen&&!emergencyMenuOpen){
             Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
             if(v.kind==VehicleKind::Plane){
                 v.speed=Clamp(v.speed+throttle*10.0f*dt,0.0f,75.0f);
@@ -1303,6 +1391,8 @@ int main(){
         }
         if(economy.shiftActive)
             DrawText(TextFormat("WORK SHIFT  %.0f / 120 sec",economy.shiftProgressSeconds),30,179,10,SKYBLUE);
+        if(property.ownedHouseIndex>=0)
+            DrawText(TextFormat("HOME OWNED  HOUSE %d  KEY IN INVENTORY",property.ownedHouseIndex),30,246,10,{191,220,165,255});
         if(activeVehicle==0||tuningMenuOpen)
             DrawText(TextFormat("CAR UPGRADES  ENGINE %d  TYRES %d  SUSPENSION %d",
                 vehicles[0].engineUpgrade,vehicles[0].tyreUpgrade,vehicles[0].suspensionUpgrade),30,218,10,LIGHTGRAY);
@@ -1320,7 +1410,7 @@ int main(){
         drawMinimap({shown.x,shown.z});
         if(helpOpen){
             DrawRectangle(14,GetScreenHeight()-90,960,72,Fade({5,15,23,255},.88f));
-            DrawText("W/S MOVE / DRIVE    A RIGHT    D LEFT    SHIFT SPRINT    E INTERACT / BUS    F DOOR    L LIGHTS",26,GetScreenHeight()-80,11,RAYWHITE);
+            DrawText("W/S MOVE    A RIGHT    D LEFT    E INTERACT    F DOOR    L LIGHTS    K LOCK    P PROPERTY",26,GetScreenHeight()-80,11,RAYWHITE);
             DrawText("O SETTINGS    F2 ACTIVITIES    F3 EMERGENCY    K DISPATCH    1 WEATHER    7 SEASON",26,GetScreenHeight()-58,11,LIGHTGRAY);
             DrawText("F5 SAVE GAME    F9 LOAD GAME    SAVE FILE: open_world_save.dat",26,GetScreenHeight()-36,11,SKYBLUE);
         }
