@@ -44,4 +44,8 @@ if(BUILD_TESTING)
     add_executable(OpenWorldInteriorTests tests/interior_system_tests.cpp)
     target_include_directories(OpenWorldInteriorTests PRIVATE src)
     add_test(NAME interior_system_tests COMMAND OpenWorldInteriorTests)
+
+    add_executable(OpenWorldWaterTests tests/water_system_tests.cpp)
+    target_include_directories(OpenWorldWaterTests PRIVATE src)
+    add_test(NAME water_system_tests COMMAND OpenWorldWaterTests)
 endif()
