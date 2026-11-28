@@ -1,4 +1,5 @@
 #include "world_layout.hpp"
+#include "save_system.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
@@ -330,9 +331,81 @@ int main(){
         w.phase=static_cast<float>(i);walkers.push_back(w);
     }
 
+    // Versioned save/load for the native simulation. The static layout is regenerated
+    // deterministically, while mutable vehicle, building and tree state is restored.
+    constexpr const char* kSavePath = "open_world_save.dat";
+    std::string saveMessage;
+    float saveMessageTimer = 0.0f;
+    auto captureSave = [&]() {
+        open_world::SaveGameData data;
+        data.playerX=player.x; data.playerY=player.y; data.playerZ=player.z;
+        data.cameraYaw=cameraYaw; data.cameraPitch=cameraPitch; data.walkSpeed=walkSpeed;
+        data.timeOfDay=timeOfDay; data.population=population; data.trafficDensity=trafficDensity;
+        data.windStrength=windStrength; data.windTime=windTime; data.trafficClock=trafficClock;
+        data.cameraMode=cameraMode; data.weather=static_cast<int>(weather); data.activeVehicle=activeVehicle;
+        for(const Vehicle& v:vehicles){
+            data.vehicles.push_back({static_cast<int>(v.kind),v.position.x,v.position.y,v.position.z,
+                v.yaw,v.speed,v.lean,v.pedalPhase,v.damage,v.axis,v.direction,v.lane,v.usable,v.traffic});
+        }
+        for(const Building& b:gBuildings)data.buildings.push_back({b.health});
+        for(const Tree& t:gTrees)data.trees.push_back({t.fall,t.falling,t.fallen});
+        return data;
+    };
+    auto applySave = [&](const open_world::SaveGameData& data) {
+        if(data.vehicles.size()!=vehicles.size() || data.buildings.size()!=gBuildings.size() ||
+           data.trees.size()!=gTrees.size()) return false;
+        player={data.playerX,data.playerY,data.playerZ};
+        cameraYaw=data.cameraYaw;cameraPitch=data.cameraPitch;walkSpeed=data.walkSpeed;
+        timeOfDay=data.timeOfDay;population=data.population;trafficDensity=data.trafficDensity;
+        windStrength=data.windStrength;windTime=data.windTime;trafficClock=data.trafficClock;
+        cameraMode=data.cameraMode;weather=static_cast<Weather>(data.weather);activeVehicle=data.activeVehicle;
+        mounting=false;mountTicks=0;
+        for(std::size_t i=0;i<vehicles.size();++i){
+            const auto& saved=data.vehicles[i];Vehicle& v=vehicles[i];
+            v.kind=static_cast<VehicleKind>(saved.kind);v.position={saved.x,saved.y,saved.z};
+            v.yaw=saved.yaw;v.speed=saved.speed;v.lean=saved.lean;v.pedalPhase=saved.pedalPhase;
+            v.damage=saved.damage;v.axis=saved.axis;v.direction=saved.direction;v.lane=saved.lane;
+            v.usable=saved.usable;v.traffic=saved.traffic;
+        }
+        for(std::size_t i=0;i<gBuildings.size();++i)gBuildings[i].health=data.buildings[i].health;
+        for(std::size_t i=0;i<gTrees.size();++i){
+            gTrees[i].fall=data.trees[i].fall;gTrees[i].falling=data.trees[i].falling;
+            gTrees[i].fallen=data.trees[i].fallen;
+        }
+        return true;
+    };
+    auto saveNow = [&]() {
+        const auto data=captureSave();
+        std::string error;
+        const bool ok=open_world::saveGame(kSavePath,data,&error);
+        saveMessage=ok?"GAME SAVED":("SAVE FAILED: "+error);
+        saveMessageTimer=4.0f;
+        return ok;
+    };
+    auto loadNow = [&]() {
+        open_world::SaveGameData data;
+        std::string error;
+        bool ok=open_world::loadGame(kSavePath,data,&error);
+        if(ok&&!applySave(data)){ok=false;error="Save belongs to a different world layout.";}
+        saveMessage=ok?"GAME LOADED":("LOAD FAILED: "+error);
+        saveMessageTimer=4.0f;
+        return ok;
+    };
+    // Restore the last session automatically when its save is present.
+    open_world::SaveGameData startupSave;
+    std::string startupError;
+    if(open_world::loadGame(kSavePath,startupSave,&startupError)){
+        if(applySave(startupSave))saveMessage="LAST SESSION RESTORED";
+        else saveMessage="SAVE IGNORED: WORLD LAYOUT CHANGED";
+        saveMessageTimer=4.0f;
+    }
+
     while(!WindowShouldClose()){
         const float dt=std::min(GetFrameTime(),.04f);
         windTime+=dt;trafficClock+=dt;
+        saveMessageTimer=std::max(0.0f,saveMessageTimer-dt);
+        if(IsKeyPressed(KEY_F5))saveNow();
+        if(IsKeyPressed(KEY_F9))loadNow();
         const Vector2 mouse=GetMouseDelta();
         if(IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)){captured=!captured;if(captured)DisableCursor();else EnableCursor();}
         if(captured&&!settingsOpen){cameraYaw-=mouse.x*.0025f;cameraPitch=Clamp(cameraPitch+mouse.y*.002f,.08f,.85f);}
@@ -520,9 +593,16 @@ int main(){
         }
         drawMinimap({shown.x,shown.z});
         if(helpOpen){
-            DrawRectangle(14,GetScreenHeight()-72,690,54,Fade({5,15,23,255},.88f));
-            DrawText("W/S MOVE / DRIVE    A RIGHT    D LEFT    SHIFT SPRINT    E ENTER / EXIT    C CAMERA",26,GetScreenHeight()-61,11,RAYWHITE);
-            DrawText("O SETTINGS    1 WEATHER    2 TIME    3/4 POPULATION    5/6 TRAFFIC    F1 HELP",26,GetScreenHeight()-39,11,LIGHTGRAY);
+            DrawRectangle(14,GetScreenHeight()-90,820,72,Fade({5,15,23,255},.88f));
+            DrawText("W/S MOVE / DRIVE    A RIGHT    D LEFT    SHIFT SPRINT    E ENTER / EXIT    C CAMERA",26,GetScreenHeight()-80,11,RAYWHITE);
+            DrawText("O SETTINGS    1 WEATHER    2 TIME    3/4 POPULATION    5/6 TRAFFIC    F1 HELP",26,GetScreenHeight()-58,11,LIGHTGRAY);
+            DrawText("F5 SAVE GAME    F9 LOAD GAME    SAVE FILE: open_world_save.dat",26,GetScreenHeight()-36,11,SKYBLUE);
+        }
+        if(saveMessageTimer>0.0f){
+            const int width=MeasureText(saveMessage.c_str(),15)+34;
+            DrawRectangle(GetScreenWidth()/2-width/2,22,width,34,Fade({5,15,23,255},.94f));
+            DrawRectangleLines(GetScreenWidth()/2-width/2,22,width,34,{105,171,181,255});
+            DrawText(saveMessage.c_str(),GetScreenWidth()/2-width/2+17,32,15,RAYWHITE);
         }
         if(settingsOpen){
             DrawRectangle(GetScreenWidth()/2-235,GetScreenHeight()/2-145,470,290,Fade({5,14,23,255},.96f));
@@ -541,5 +621,6 @@ int main(){
         EndDrawing();
     }
 
+    saveNow();
     EnableCursor();CloseWindow();return 0;
 }
