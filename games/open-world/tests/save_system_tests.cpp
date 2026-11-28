@@ -85,6 +85,14 @@ int main() {
     original.vehicles[0].engineUpgrade=2;
     original.vehicles[0].tyreUpgrade=1;
     original.vehicles[0].suspensionUpgrade=2;
+    original.vehicles[0].aircraftPitch=0.12f;
+    original.vehicles[0].aircraftRoll=-0.18f;
+    original.vehicles[0].aircraftVerticalSpeed=2.5f;
+    original.vehicles[0].aircraftThrottle=0.7f;
+    original.vehicles[0].aircraftEngineRpm=4200.0f;
+    original.vehicles[0].aircraftEngineOn=true;
+    original.vehicles[0].landingGearDown=false;
+    original.vehicles[0].flapsExtended=true;
     original.buildings = {{100.0f, 0.0f, false, true, false}, {73.5f, 35.0f, true, false, true}, {0.0f, 78.0f, true, true, false}};
     original.trees = {{0.0f, false, false}, {0.6f, true, false}, {1.0f, true, true}};
 
@@ -160,6 +168,15 @@ int main() {
             check(restored.vehicles[0].paintId==2 && restored.vehicles[0].engineUpgrade==2 &&
                   restored.vehicles[0].tyreUpgrade==1 && restored.vehicles[0].suspensionUpgrade==2,
                   "vehicle paint and upgrade levels should round-trip");
+            check(restored.vehicles[0].aircraftPitch==0.12f &&
+                  restored.vehicles[0].aircraftRoll==-0.18f &&
+                  restored.vehicles[0].aircraftVerticalSpeed==2.5f &&
+                  restored.vehicles[0].aircraftThrottle==0.7f &&
+                  restored.vehicles[0].aircraftEngineRpm==4200.0f &&
+                  restored.vehicles[0].aircraftEngineOn &&
+                  !restored.vehicles[0].landingGearDown &&
+                  restored.vehicles[0].flapsExtended,
+                  "aircraft engine and flight state should round-trip");
             check(restored.vehicles[1].traffic && !restored.vehicles[1].usable, "AI traffic flags should round-trip");
         }
         check(restored.buildings.size() == 3 && restored.buildings[1].health == 73.5f,
@@ -170,6 +187,16 @@ int main() {
               "door, light and lock state should round-trip");
         check(restored.ownedHouseIndex==12&&restored.propertyPurchaseValue==1400,
               "property ownership and purchase value should round-trip");
+        SaveGameData rentalSnapshot=original;
+        rentalSnapshot.ownedHouseIndex=-1;
+        rentalSnapshot.propertyPurchaseValue=0;
+        rentalSnapshot.rentedHouseIndex=17;
+        rentalSnapshot.rentalMinutesRemaining=5432.0f;
+        check(saveGame(path,rentalSnapshot,&error),"rental state should save");
+        SaveGameData restoredRental;
+        check(loadGame(path,restoredRental,&error)&&restoredRental.rentedHouseIndex==17&&
+              restoredRental.rentalMinutesRemaining==5432.0f,
+              "rental house key and remaining lease should round-trip");
         check(restored.trees.size() == 3 && restored.trees[1].falling && !restored.trees[1].fallen,
               "partially fallen tree state should round-trip");
         check(restored.trees.size() == 3 && restored.trees[2].fallen,
