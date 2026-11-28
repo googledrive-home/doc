@@ -964,7 +964,7 @@ int main(){
 
         if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&tuningMenuOpen){
             tuningMenuOpen=false;businessMenuOpen=true;
-        }else if(!settingsOpen&&!missionMenuOpen&&IsKeyPressed(KEY_E)&&onBus){
+        }else if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&onBus){
             if(open_world::leaveBus(townBus)){
                 onBus=false;
                 player={townBus.position.x+2.8f,0.0f,townBus.position.z};
@@ -979,17 +979,17 @@ int main(){
                 businessMessage="BUS TICKET -$3  |  NEXT STOP: MARKET STREET";
                 businessMessageTimer=3.0f;
             }
-        }else if(!settingsOpen&&IsKeyPressed(KEY_E)&&businessMenuOpen){
+        }else if(!settingsOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&businessMenuOpen){
             if(economy.shiftActive){
                 businessMessage="FINISH YOUR ACTIVE SHIFT BEFORE LEAVING";
                 businessMessageTimer=3.0f;
             }else{businessMenuOpen=false;activeBusiness=-1;}
-        }else if(!settingsOpen&&IsKeyPressed(KEY_E)&&insideHouse&&currentHouse>=0){
+        }else if(!settingsOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&insideHouse&&currentHouse>=0){
             Building& house=gBuildings[static_cast<std::size_t>(currentHouse)];
             if(house.doorAngle>=65.0f){
                 insideHouse=false;currentHouse=-1;player=houseReturnPosition;cameraMode=0;
             }else house.doorOpen=true;
-        }else if(!settingsOpen&&IsKeyPressed(KEY_E)&&activeVehicle<0){
+        }else if(!settingsOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&activeVehicle<0){
             float nearest=12.0f;int found=-1;
             for(std::size_t i=0;i<vehicles.size();++i){
                 const Vehicle& candidate=vehicles[i];
@@ -1018,7 +1018,7 @@ int main(){
                     }
                 }
             }
-        }else if(!settingsOpen&&IsKeyPressed(KEY_E)&&activeVehicle>=0){
+        }else if(!settingsOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&activeVehicle>=0){
             Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
             if(v.kind!=VehicleKind::Plane||v.position.y<5.0f){
                 const Vector3 f=forward(v.yaw);
