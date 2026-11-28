@@ -69,6 +69,10 @@ int main() {
                                  22.0f, 0.0f, 0.0f, -4.0f, true, false});
     original.vehicles.push_back({1, -12.0f, 0.0f, 8.0f, 2.0f, 4.0f, -0.1f, 9.0f,
                                  0.0f, 0.0f, -1.0f, 0.0f, false, true});
+    original.vehicles[0].paintId=2;
+    original.vehicles[0].engineUpgrade=2;
+    original.vehicles[0].tyreUpgrade=1;
+    original.vehicles[0].suspensionUpgrade=2;
     original.buildings = {{100.0f, 0.0f, false, true}, {73.5f, 35.0f, true, false}, {0.0f, 78.0f, true, true}};
     original.trees = {{0.0f, false, false}, {0.6f, true, false}, {1.0f, true, true}};
 
@@ -136,6 +140,9 @@ int main() {
         if (restored.vehicles.size() == original.vehicles.size()) {
             check(restored.vehicles[0].damage == 22.0f, "vehicle damage should round-trip");
             check(restored.vehicles[0].direction == 0.0f, "non-traffic vehicle direction should be preserved");
+            check(restored.vehicles[0].paintId==2 && restored.vehicles[0].engineUpgrade==2 &&
+                  restored.vehicles[0].tyreUpgrade==1 && restored.vehicles[0].suspensionUpgrade==2,
+                  "vehicle paint and upgrade levels should round-trip");
             check(restored.vehicles[1].traffic && !restored.vehicles[1].usable, "AI traffic flags should round-trip");
         }
         check(restored.buildings.size() == 3 && restored.buildings[1].health == 73.5f,
