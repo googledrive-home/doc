@@ -167,10 +167,11 @@ inline bool advanceWorkShift(EconomyState& state,float dt,int* wagePaid=nullptr)
 inline bool repairVehicle(EconomyState& state,BusinessKind business,float& damage,
                           int minuteOfDay) {
     if(business!=BusinessKind::Garage||!businessIsOpen(business,minuteOfDay)||
-       !std::isfinite(damage)||damage<0.0f||damage>100.0f||damage<=0.0f)return false;
+       !std::isfinite(damage)||damage<0.0f||damage>100.0f||damage<=0.0f||state.repairParts<=0)return false;
     const int cost=static_cast<int>(std::ceil(damage*2.0f));
     if(state.money<cost)return false;
     state.money-=cost;
+    --state.repairParts;
     damage=0.0f;
     return true;
 }
