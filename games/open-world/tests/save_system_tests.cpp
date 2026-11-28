@@ -66,6 +66,8 @@ int main() {
     original.emergencyElapsedSeconds = 12.5f;
     original.emergencyActive = true;
     original.emergencyArrived = false;
+    original.ownedHouseIndex = 12;
+    original.propertyPurchaseValue = 1400;
     original.wetness = 0.35f;
     original.snowCover = 0.72f;
     original.population = 0.8f;
@@ -83,7 +85,7 @@ int main() {
     original.vehicles[0].engineUpgrade=2;
     original.vehicles[0].tyreUpgrade=1;
     original.vehicles[0].suspensionUpgrade=2;
-    original.buildings = {{100.0f, 0.0f, false, true}, {73.5f, 35.0f, true, false}, {0.0f, 78.0f, true, true}};
+    original.buildings = {{100.0f, 0.0f, false, true, false}, {73.5f, 35.0f, true, false, true}, {0.0f, 78.0f, true, true, false}};
     original.trees = {{0.0f, false, false}, {0.6f, true, false}, {1.0f, true, true}};
 
     std::string error;
@@ -163,8 +165,11 @@ int main() {
         check(restored.buildings.size() == 3 && restored.buildings[1].health == 73.5f,
               "building condition should round-trip");
         check(restored.buildings.size() == 3 && restored.buildings[1].doorAngle == 35.0f &&
-              restored.buildings[1].doorOpen && !restored.buildings[1].lightsOn,
-              "door and light state should round-trip");
+              restored.buildings[1].doorOpen && !restored.buildings[1].lightsOn &&
+              restored.buildings[1].doorLocked,
+              "door, light and lock state should round-trip");
+        check(restored.ownedHouseIndex==12&&restored.propertyPurchaseValue==1400,
+              "property ownership and purchase value should round-trip");
         check(restored.trees.size() == 3 && restored.trees[1].falling && !restored.trees[1].fallen,
               "partially fallen tree state should round-trip");
         check(restored.trees.size() == 3 && restored.trees[2].fallen,
