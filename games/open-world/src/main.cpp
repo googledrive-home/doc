@@ -13,6 +13,7 @@
 #include "emergency_system.hpp"
 #include "property_system.hpp"
 #include "aircraft_physics.hpp"
+#include "vehicle_damage.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
@@ -108,23 +109,29 @@ void makeWorldData(){
 }
 
 void drawCar(const Vehicle& v,Color base){
-    const float d=Clamp(v.damage/100.0f,0.0f,1.0f);
+    const auto damage=open_world::damageVisualsFor(v.damage);
+    const float d=damage.bodyDent;
     Color paint={static_cast<unsigned char>(base.r+(80-base.r)*d*.78f),static_cast<unsigned char>(base.g+(49-base.g)*d*.78f),static_cast<unsigned char>(base.b+(42-base.b)*d*.78f),255};
     rlPushMatrix();
     rlTranslatef(v.position.x,v.position.y,v.position.z);
     rlRotatef(v.yaw*RAD2DEG,0,1,0);
     DrawCube({0,.70f,0},4.55f,.68f,2.05f,paint);
-    DrawCube({0,1.10f,.75f},1.65f,.42f,.52f,paint);
-    DrawCube({0,1.08f,-.75f},1.05f,.38f,.5f,paint);
+    // Hood and boot compress progressively as collision damage accumulates.
+    DrawCube({-damage.bodyDent*.13f,1.10f-damage.hoodSag*.45f,.75f},
+        1.65f-damage.bodyDent*.18f,.42f-damage.hoodSag*.22f,.52f,paint);
+    DrawCube({damage.bodyDent*.06f,1.08f,-.75f},1.05f-damage.bodyDent*.08f,
+        .38f-damage.hoodSag*.08f,.5f,paint);
     DrawCube({0,1.58f,-.06f},2.28f,.9f,1.7f,{115,155,164,255});
     DrawCube({0,2.04f,-.06f},2.04f,.12f,1.54f,paint);
-    DrawCube({0,.42f,1.04f},4.15f,.18f,.15f,{27,31,34,255});
-    DrawCube({0,.42f,-1.04f},4.15f,.18f,.15f,{27,31,34,255});
+    DrawCube({0,.42f-damage.bumperSag,1.04f},4.15f-damage.bodyDent*.15f,.18f,.15f,{27,31,34,255});
+    DrawCube({0,.42f-damage.bumperSag,-1.04f},4.15f-damage.bodyDent*.15f,.18f,.15f,{27,31,34,255});
     DrawCube({0,.73f,1.10f},1.18f,.29f,.08f,{28,31,34,255});
     DrawCube({0,.50f,1.12f},1.55f,.13f,.14f,{171,183,185,255});
     for(float side:{-1.0f,1.0f}){
         DrawCube({side*1.2f,1.53f,.02f},.14f,.28f,.3f,paint);
-        DrawCube({side*1.65f,.91f,1.08f},.47f,.18f,.09f,{230,229,202,255});
+        const bool brokenHeadlight=side<0?damage.leftHeadlightBroken:damage.rightHeadlightBroken;
+        DrawCube({side*1.65f,.91f,1.08f},.47f,.18f,.09f,
+            brokenHeadlight?Color{54,57,58,255}:Color{230,229,202,255});
         DrawCube({side*1.65f,.91f,-1.08f},.44f,.14f,.08f,{177,55,43,255});
         DrawCube({side*2.29f,.84f,.68f},.08f,.2f,.32f,{225,226,208,255});
         for(float z:{-.95f,.95f}){
@@ -133,7 +140,15 @@ void drawCar(const Vehicle& v,Color base){
             DrawCylinderEx({wx-.17f,.43f,z},{wx+.17f,.43f,z},.23f,.23f,12,{155,166,170,255});
         }
     }
-    DrawCube({0,.77f,1.15f},3.8f,.11f,.09f,ColorLerp(paint,{95,55,48,255},d));
+    DrawCube({0,.77f,1.15f-damage.bumperSag},3.8f-damage.bodyDent*.25f,.11f,.09f,
+        ColorLerp(paint,{95,55,48,255},d));
+    if(damage.glassCracked){
+        // Stylised crack lines show damaged glass without obscuring the cabin.
+        DrawLine3D({-.82f,1.88f,.79f},{-.18f,1.52f,.82f},Color{46,53,57,255});
+        DrawLine3D({-.18f,1.52f,.82f},{.16f,1.88f,.79f},Color{46,53,57,255});
+        DrawLine3D({.16f,1.88f,.79f},{.58f,1.68f,.81f},Color{46,53,57,255});
+        DrawLine3D({-.18f,1.52f,.82f},{-.48f,1.35f,.80f},Color{46,53,57,255});
+    }
     rlPopMatrix();
 }
 
@@ -1121,7 +1136,7 @@ int main(){
                     }else if(open_world::repairVehicle(economy,business,damage,minuteOfDay)){
                         businessMessage="VEHICLE REPAIRED";
                     }else{
-                        businessMessage="REPAIR UNAVAILABLE OR NOT ENOUGH CASH";
+                        businessMessage=economy.repairParts<=0?"BUY A REPAIR PART FIRST":"REPAIR UNAVAILABLE OR NOT ENOUGH CASH";
                     }
                 }else businessMessage="REPAIRS ARE ONLY AVAILABLE AT THE GARAGE";
                 businessMessageTimer=4.0f;
