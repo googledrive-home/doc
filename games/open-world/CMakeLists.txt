@@ -60,4 +60,8 @@ if(BUILD_TESTING)
     add_executable(OpenWorldTransitTests tests/public_transport_system_tests.cpp)
     target_include_directories(OpenWorldTransitTests PRIVATE src)
     add_test(NAME public_transport_system_tests COMMAND OpenWorldTransitTests)
+
+    add_executable(OpenWorldMissionTests tests/mission_system_tests.cpp)
+    target_include_directories(OpenWorldMissionTests PRIVATE src)
+    add_test(NAME mission_system_tests COMMAND OpenWorldMissionTests)
 endif()
