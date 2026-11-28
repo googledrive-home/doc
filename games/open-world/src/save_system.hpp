@@ -22,6 +22,9 @@ struct SavedVehicle {
     float axis = 0.0f, direction = 1.0f, lane = 0.0f;
     bool usable = true, traffic = false;
     int paintId = 0, engineUpgrade = 0, tyreUpgrade = 0, suspensionUpgrade = 0;
+    float aircraftPitch = 0.0f, aircraftRoll = 0.0f, aircraftVerticalSpeed = 0.0f;
+    float aircraftThrottle = 0.0f, aircraftEngineRpm = 0.0f;
+    bool aircraftEngineOn = false, landingGearDown = true, flapsExtended = false;
 };
 
 struct SavedBuilding {
@@ -60,7 +63,8 @@ struct SaveGameData {
     float emergencyTargetX = 0.0f, emergencyTargetZ = 0.0f;
     float emergencyHeading = 0.0f, emergencySpeed = 16.0f, emergencyElapsedSeconds = 0.0f;
     bool emergencyActive = false, emergencyArrived = false;
-    int ownedHouseIndex = -1, propertyPurchaseValue = 0;
+    int ownedHouseIndex = -1, propertyPurchaseValue = 0, rentedHouseIndex = -1;
+    float rentalMinutesRemaining = 0.0f;
     std::vector<SavedVehicle> vehicles;
     std::vector<SavedBuilding> buildings;
     std::vector<SavedTree> trees;
@@ -131,10 +135,18 @@ inline bool validateSaveGame(const SaveGameData& data, std::string* error = null
                                 data.missionCheckpoint != 0 || data.missionElapsedSeconds != 0.0f))) {
         return fail(error, "Save contains invalid mission progress.");
     }
-    if (!((data.ownedHouseIndex == -1 && data.propertyPurchaseValue == 0) ||
-          (data.ownedHouseIndex >= 0 && data.ownedHouseIndex < 20000 &&
-           data.propertyPurchaseValue == 900 + (data.ownedHouseIndex % 5) * 250))) {
-        return fail(error, "Save contains invalid property ownership data.");
+    const bool validOwnedProperty = data.ownedHouseIndex >= 0 &&
+        data.ownedHouseIndex < 20000 &&
+        data.propertyPurchaseValue == 900 + (data.ownedHouseIndex % 5) * 250 &&
+        data.rentedHouseIndex == -1 && data.rentalMinutesRemaining == 0.0f;
+    const bool validRentalProperty = data.ownedHouseIndex == -1 &&
+        data.propertyPurchaseValue == 0 && data.rentedHouseIndex >= 0 &&
+        data.rentedHouseIndex < 20000 &&
+        between(data.rentalMinutesRemaining,0.001f,10080.0f);
+    const bool noProperty = data.ownedHouseIndex == -1 && data.propertyPurchaseValue == 0 &&
+        data.rentedHouseIndex == -1 && data.rentalMinutesRemaining == 0.0f;
+    if (!(validOwnedProperty || validRentalProperty || noProperty)) {
+        return fail(error, "Save contains invalid property ownership or rental data.");
     }
     if (data.emergencyService < -1 || data.emergencyService > 2 ||
         (data.emergencyService >= 0 &&
@@ -158,7 +170,10 @@ inline bool validateSaveGame(const SaveGameData& data, std::string* error = null
             (v.axis != 0.0f && v.axis != 1.0f) ||
             (!finite(v.direction) || (v.traffic && v.direction != -1.0f && v.direction != 1.0f)) || !finite(v.lane) ||
             v.paintId < 0 || v.paintId > 4 || v.engineUpgrade < 0 || v.engineUpgrade > 3 ||
-            v.tyreUpgrade < 0 || v.tyreUpgrade > 3 || v.suspensionUpgrade < 0 || v.suspensionUpgrade > 2) {
+            v.tyreUpgrade < 0 || v.tyreUpgrade > 3 || v.suspensionUpgrade < 0 || v.suspensionUpgrade > 2 ||
+            !between(v.aircraftPitch,-0.28f,0.34f) || !between(v.aircraftRoll,-0.82f,0.82f) ||
+            !between(v.aircraftVerticalSpeed,-18.0f,18.0f) ||
+            !between(v.aircraftThrottle,0.0f,1.0f) || !between(v.aircraftEngineRpm,0.0f,6500.0f)) {
             return fail(error, "Save contains invalid vehicle data.");
         }
     }
@@ -184,7 +199,7 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
     if (!out) return fail(error, "Could not open the temporary save file for writing.");
 
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
-    out << "OPEN_WORLD_SAVE 9\n";
+    out << "OPEN_WORLD_SAVE 11\n";
     out << "PLAYER " << data.playerX << ' ' << data.playerY << ' ' << data.playerZ << '\n';
     out << "CAMERA " << data.cameraYaw << ' ' << data.cameraPitch << ' '
         << data.cameraMode << ' ' << data.walkSpeed << '\n';
@@ -210,7 +225,8 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
         << data.emergencyHeading << ' ' << data.emergencySpeed << ' '
         << data.emergencyElapsedSeconds << ' ' << (data.emergencyActive ? 1 : 0) << ' '
         << (data.emergencyArrived ? 1 : 0) << '\n';
-    out << "PROPERTY " << data.ownedHouseIndex << ' ' << data.propertyPurchaseValue << '\n';
+    out << "PROPERTY " << data.ownedHouseIndex << ' ' << data.propertyPurchaseValue << ' '
+        << data.rentedHouseIndex << ' ' << data.rentalMinutesRemaining << '\n';
 
     out << "VEHICLES " << data.vehicles.size() << '\n';
     for (const SavedVehicle& v : data.vehicles) {
@@ -219,7 +235,10 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
             << v.damage << ' ' << v.axis << ' ' << v.direction << ' ' << v.lane << ' '
             << (v.usable ? 1 : 0) << ' ' << (v.traffic ? 1 : 0) << ' '
             << v.paintId << ' ' << v.engineUpgrade << ' ' << v.tyreUpgrade << ' '
-            << v.suspensionUpgrade << '\n';
+            << v.suspensionUpgrade << ' ' << v.aircraftPitch << ' ' << v.aircraftRoll << ' '
+            << v.aircraftVerticalSpeed << ' ' << v.aircraftThrottle << ' ' << v.aircraftEngineRpm << ' '
+            << (v.aircraftEngineOn ? 1 : 0) << ' ' << (v.landingGearDown ? 1 : 0) << ' '
+            << (v.flapsExtended ? 1 : 0) << '\n';
     }
     out << "BUILDINGS " << data.buildings.size() << '\n';
     for (const SavedBuilding& b : data.buildings)
@@ -286,7 +305,7 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
     SaveGameData candidate;
     std::string tag, magic;
     int version = 0;
-    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9))
+    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version < 1 || version > 11))
         return fail(error, "Save file header or version is not supported.");
 
     if (!(in >> tag >> candidate.playerX >> candidate.playerY >> candidate.playerZ) || tag != "PLAYER")
@@ -348,6 +367,10 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
         if (!(in >> tag >> candidate.ownedHouseIndex >> candidate.propertyPurchaseValue) ||
             tag != "PROPERTY")
             return fail(error, "Save file is missing valid property ownership data.");
+        if (version >= 10) {
+            if (!(in >> candidate.rentedHouseIndex >> candidate.rentalMinutesRemaining))
+                return fail(error, "Save file is missing valid rental data.");
+        }
     }
 
     std::size_t count = 0;
@@ -365,6 +388,17 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
         if (version >= 7) {
             if (!(in >> v.paintId >> v.engineUpgrade >> v.tyreUpgrade >> v.suspensionUpgrade))
                 return fail(error, "Save file contains an invalid vehicle customisation record.");
+        }
+        if (version >= 11) {
+            int engineOn = 0, gearDown = 1, flaps = 0;
+            if (!(in >> v.aircraftPitch >> v.aircraftRoll >> v.aircraftVerticalSpeed >>
+                  v.aircraftThrottle >> v.aircraftEngineRpm >> engineOn >> gearDown >> flaps) ||
+                (engineOn != 0 && engineOn != 1) || (gearDown != 0 && gearDown != 1) ||
+                (flaps != 0 && flaps != 1))
+                return fail(error, "Save file contains an invalid aircraft systems record.");
+            v.aircraftEngineOn = engineOn != 0;
+            v.landingGearDown = gearDown != 0;
+            v.flapsExtended = flaps != 0;
         }
     }
 
