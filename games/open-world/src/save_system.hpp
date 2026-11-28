@@ -54,6 +54,11 @@ struct SaveGameData {
     int missionId = -1, missionCheckpoint = 0;
     float missionElapsedSeconds = 0.0f;
     bool missionActive = false, missionCompleted = false, missionFailed = false;
+    int emergencyService = -1;
+    float emergencyX = 0.0f, emergencyZ = 0.0f;
+    float emergencyTargetX = 0.0f, emergencyTargetZ = 0.0f;
+    float emergencyHeading = 0.0f, emergencySpeed = 16.0f, emergencyElapsedSeconds = 0.0f;
+    bool emergencyActive = false, emergencyArrived = false;
     std::vector<SavedVehicle> vehicles;
     std::vector<SavedBuilding> buildings;
     std::vector<SavedTree> trees;
@@ -124,6 +129,16 @@ inline bool validateSaveGame(const SaveGameData& data, std::string* error = null
                                 data.missionCheckpoint != 0 || data.missionElapsedSeconds != 0.0f))) {
         return fail(error, "Save contains invalid mission progress.");
     }
+    if (data.emergencyService < -1 || data.emergencyService > 2 ||
+        (data.emergencyService >= 0 &&
+         (!between(data.emergencyX,-2500.0f,2500.0f) || !between(data.emergencyZ,-2500.0f,2500.0f) ||
+          !between(data.emergencyTargetX,-2500.0f,2500.0f) || !between(data.emergencyTargetZ,-2500.0f,2500.0f) ||
+          !finite(data.emergencyHeading) || !between(data.emergencySpeed,1.0f,30.0f) ||
+          !between(data.emergencyElapsedSeconds,0.0f,3600.0f))) ||
+        (data.emergencyService < 0 && (data.emergencyActive || data.emergencyArrived)) ||
+        (data.emergencyArrived && (!data.emergencyActive || data.emergencyService < 0))) {
+        return fail(error, "Save contains invalid emergency dispatch data.");
+    }
     if (data.vehicles.size() > 1000 || data.buildings.size() > 20000 || data.trees.size() > 20000) {
         return fail(error, "Save contains too many world objects.");
     }
@@ -162,7 +177,7 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
     if (!out) return fail(error, "Could not open the temporary save file for writing.");
 
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
-    out << "OPEN_WORLD_SAVE 7\n";
+    out << "OPEN_WORLD_SAVE 8\n";
     out << "PLAYER " << data.playerX << ' ' << data.playerY << ' ' << data.playerZ << '\n';
     out << "CAMERA " << data.cameraYaw << ' ' << data.cameraPitch << ' '
         << data.cameraMode << ' ' << data.walkSpeed << '\n';
@@ -183,6 +198,11 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
     out << "MISSION " << data.missionId << ' ' << data.missionCheckpoint << ' '
         << data.missionElapsedSeconds << ' ' << (data.missionActive ? 1 : 0) << ' '
         << (data.missionCompleted ? 1 : 0) << ' ' << (data.missionFailed ? 1 : 0) << '\n';
+    out << "EMERGENCY " << data.emergencyService << ' ' << data.emergencyX << ' '
+        << data.emergencyZ << ' ' << data.emergencyTargetX << ' ' << data.emergencyTargetZ << ' '
+        << data.emergencyHeading << ' ' << data.emergencySpeed << ' '
+        << data.emergencyElapsedSeconds << ' ' << (data.emergencyActive ? 1 : 0) << ' '
+        << (data.emergencyArrived ? 1 : 0) << '\n';
 
     out << "VEHICLES " << data.vehicles.size() << '\n';
     for (const SavedVehicle& v : data.vehicles) {
@@ -257,7 +277,7 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
     SaveGameData candidate;
     std::string tag, magic;
     int version = 0;
-    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7))
+    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8))
         return fail(error, "Save file header or version is not supported.");
 
     if (!(in >> tag >> candidate.playerX >> candidate.playerY >> candidate.playerZ) || tag != "PLAYER")
@@ -303,6 +323,17 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
         candidate.missionActive = active != 0;
         candidate.missionCompleted = completed != 0;
         candidate.missionFailed = failed != 0;
+    }
+    if (version >= 8) {
+        int active = 0, arrived = 0;
+        if (!(in >> tag >> candidate.emergencyService >> candidate.emergencyX >>
+              candidate.emergencyZ >> candidate.emergencyTargetX >> candidate.emergencyTargetZ >>
+              candidate.emergencyHeading >> candidate.emergencySpeed >>
+              candidate.emergencyElapsedSeconds >> active >> arrived) ||
+            tag != "EMERGENCY" || (active != 0 && active != 1) || (arrived != 0 && arrived != 1))
+            return fail(error, "Save file is missing valid emergency dispatch data.");
+        candidate.emergencyActive = active != 0;
+        candidate.emergencyArrived = arrived != 0;
     }
 
     std::size_t count = 0;
