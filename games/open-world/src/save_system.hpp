@@ -41,6 +41,10 @@ struct SaveGameData {
     float windTime = 0.0f, trafficClock = 0.0f;
     int cameraMode = 0, weather = 0, season = 1, activeVehicle = -1;
     float wetness = 0.0f, snowCover = 0.0f;
+    int money = 2500, groceries = 0, meals = 0, repairParts = 0;
+    int jobRole = 0, jobBusiness = 0, shiftsCompleted = 0, lifetimeEarnings = 0;
+    float shiftProgressSeconds = 0.0f;
+    bool hasEmployer = false, shiftActive = false;
     std::vector<SavedVehicle> vehicles;
     std::vector<SavedBuilding> buildings;
     std::vector<SavedTree> trees;
@@ -79,6 +83,18 @@ inline bool validateSaveGame(const SaveGameData& data, std::string* error = null
         (data.activeVehicle >= 0 && static_cast<std::size_t>(data.activeVehicle) >= data.vehicles.size())) {
         return fail(error, "Save contains an invalid camera, weather, or vehicle selection.");
     }
+    if (data.money < 0 || data.money > 100000000 ||
+        data.groceries < 0 || data.groceries > 10000 ||
+        data.meals < 0 || data.meals > 10000 ||
+        data.repairParts < 0 || data.repairParts > 10000 ||
+        data.jobRole < 0 || data.jobRole > 3 || data.jobBusiness < 0 || data.jobBusiness > 2 ||
+        data.shiftsCompleted < 0 || data.shiftsCompleted > 100000000 ||
+        data.lifetimeEarnings < 0 || data.lifetimeEarnings > 100000000 ||
+        !between(data.shiftProgressSeconds,0.0f,120.0f) ||
+        (data.hasEmployer != (data.jobRole != 0)) ||
+        (data.shiftActive && (!data.hasEmployer || data.shiftProgressSeconds >= 120.0f))) {
+        return fail(error, "Save contains invalid economy or employment data.");
+    }
     if (data.vehicles.size() > 1000 || data.buildings.size() > 20000 || data.trees.size() > 20000) {
         return fail(error, "Save contains too many world objects.");
     }
@@ -115,7 +131,7 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
     if (!out) return fail(error, "Could not open the temporary save file for writing.");
 
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
-    out << "OPEN_WORLD_SAVE 3\n";
+    out << "OPEN_WORLD_SAVE 4\n";
     out << "PLAYER " << data.playerX << ' ' << data.playerY << ' ' << data.playerZ << '\n';
     out << "CAMERA " << data.cameraYaw << ' ' << data.cameraPitch << ' '
         << data.cameraMode << ' ' << data.walkSpeed << '\n';
@@ -201,7 +217,7 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
     SaveGameData candidate;
     std::string tag, magic;
     int version = 0;
-    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version != 1 && version != 2 && version != 3))
+    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version != 1 && version != 2 && version != 3 && version != 4))
         return fail(error, "Save file header or version is not supported.");
 
     if (!(in >> tag >> candidate.playerX >> candidate.playerY >> candidate.playerZ) || tag != "PLAYER")
@@ -217,6 +233,17 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
     }
     if (!(in >> tag >> candidate.activeVehicle) || tag != "SESSION")
         return fail(error, "Save file is missing session data.");
+    if (version >= 4) {
+        int hasEmployer = 0, shiftActive = 0;
+        if (!(in >> tag >> candidate.money >> candidate.groceries >> candidate.meals >>
+              candidate.repairParts >> candidate.jobRole >> candidate.jobBusiness >>
+              hasEmployer >> candidate.shiftsCompleted >> candidate.lifetimeEarnings >>
+              candidate.shiftProgressSeconds >> shiftActive) || tag != "ECONOMY" ||
+            (hasEmployer != 0 && hasEmployer != 1) || (shiftActive != 0 && shiftActive != 1))
+            return fail(error, "Save file is missing valid economy data.");
+        candidate.hasEmployer = hasEmployer != 0;
+        candidate.shiftActive = shiftActive != 0;
+    }
 
     std::size_t count = 0;
     if (!(in >> tag >> count) || tag != "VEHICLES" || count > 1000)
