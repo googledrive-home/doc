@@ -8,6 +8,7 @@
 #include "vehicle_physics.hpp"
 #include "economy_system.hpp"
 #include "public_transport_system.hpp"
+#include "mission_system.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
