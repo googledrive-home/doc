@@ -28,7 +28,7 @@ int main(){
 
     check(advanceBus(bus,0.25f),"bus should advance through dwell time");
     check(bus.dwellSeconds<kBusDwellSeconds,"dwell timer should decrease");
-    for(int frame=0;frame<205;++frame)check(advanceBus(bus,0.25f),"bus should travel along route");
+    for(int frame=0;frame<219;++frame)check(advanceBus(bus,0.25f),"bus should travel along route");
     check(bus.currentStop==1&&busIsStopped(bus),"bus should arrive at market street and dwell");
     check(nextBusStop(bus).name[0]=='T',"next stop should update after arrival");
     check(bus.position.x==-200.0f&&bus.position.z==0.0f,"bus should stop at exact waypoint coordinates");
