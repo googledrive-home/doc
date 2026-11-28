@@ -79,11 +79,6 @@ void box(Vector3 p,Vector3 size,Color color,float yaw=0.0f){
     rlPopMatrix();
 }
 
-// Raylib's vector-sized cube variant is named DrawCubeV. This overload keeps
-// the concise position/size/colour calls used by the procedural models.
-void DrawCube(Vector3 position,Vector3 size,Color color){
-    DrawCubeV(position,size,color);
-}
 
 void makeWorldData(){
     gBuildings.clear();gTrees.clear();
@@ -258,7 +253,7 @@ void drawWaterBody(const open_world::WaterBody& body,Weather weather,Season seas
     DrawCylinder({0,.03f,0},.96f,.96f,1.32f,64,water);
     for(int i=0;i<6;++i){
         const float offset=std::fmod(windTime*.22f+i*.17f,1.2f)-.6f;
-        DrawCube({offset,1.34f,.16f+i*.09f},{.34f,.008f,.012f},Fade(WHITE,.13f));
+        DrawCubeV({offset,1.34f,.16f+i*.09f},{.34f,.008f,.012f},Fade(WHITE,.13f));
     }
     rlPopMatrix();
 }
@@ -269,22 +264,22 @@ void drawTownBus(const open_world::BusState& bus){
     rlTranslatef(bus.position.x,0.0f,bus.position.z);
     rlRotatef(bus.yaw*RAD2DEG,0.0f,1.0f,0.0f);
     const Color body={215,221,216,255};
-    DrawCube({0,1.45f,0},{2.55f,2.7f,9.0f},body);
-    DrawCube({0,2.42f,-.3f},{2.58f,.32f,8.5f},{58,117,137,255});
-    DrawCube({0,2.9f,0},{2.55f,.18f,8.5f},{53,70,76,255});
-    DrawCube({0,.62f,4.52f},{2.15f,.18f,.18f},{43,48,51,255});
-    DrawCube({0,.62f,-4.52f},{2.15f,.18f,.18f},{43,48,51,255});
+    DrawCubeV({0,1.45f,0},{2.55f,2.7f,9.0f},body);
+    DrawCubeV({0,2.42f,-.3f},{2.58f,.32f,8.5f},{58,117,137,255});
+    DrawCubeV({0,2.9f,0},{2.55f,.18f,8.5f},{53,70,76,255});
+    DrawCubeV({0,.62f,4.52f},{2.15f,.18f,.18f},{43,48,51,255});
+    DrawCubeV({0,.62f,-4.52f},{2.15f,.18f,.18f},{43,48,51,255});
     for(float side:{-1.0f,1.0f}){
         for(float z:{-3.35f,-1.75f,-.15f,1.45f,3.05f}){
-            DrawCube({side*1.29f,2.0f,z},{.07f,.85f,1.15f},{56,91,103,255});
+            DrawCubeV({side*1.29f,2.0f,z},{.07f,.85f,1.15f},{56,91,103,255});
         }
         for(float z:{-3.0f,3.0f}){
             DrawCylinderEx({side*1.12f,.54f,z},{side*1.3f,.54f,z},.48f,.48f,16,BLACK);
             DrawCylinderEx({side*1.13f,.54f,z},{side*1.31f,.54f,z},.24f,.24f,12,{145,154,157,255});
         }
     }
-    DrawCube({0,1.0f,4.57f},{1.7f,.65f,.12f},{230,232,216,255});
-    DrawCube({0,1.0f,-4.57f},{1.7f,.65f,.12f},{175,65,56,255});
+    DrawCubeV({0,1.0f,4.57f},{1.7f,.65f,.12f},{230,232,216,255});
+    DrawCubeV({0,1.0f,-4.57f},{1.7f,.65f,.12f},{175,65,56,255});
     rlPopMatrix();
 }
 
@@ -296,20 +291,20 @@ void drawEmergencyVehicle(const open_world::EmergencyResponse& response,float vi
     rlRotatef(response.heading*RAD2DEG,0.0f,1.0f,0.0f);
     const Color body=response.service==open_world::EmergencyService::Police?Color{39,62,91,255}:
         response.service==open_world::EmergencyService::Ambulance?Color{226,231,224,255}:Color{170,48,43,255};
-    DrawCube({0,.78f,0},{2.25f,1.2f,4.7f},body);
-    DrawCube({0,1.45f,-.35f},{2.0f,1.05f,2.35f},
+    DrawCubeV({0,.78f,0},{2.25f,1.2f,4.7f},body);
+    DrawCubeV({0,1.45f,-.35f},{2.0f,1.05f,2.35f},
         response.service==open_world::EmergencyService::Ambulance?Color{177,202,208,255}:body);
-    DrawCube({0,1.20f,1.22f},{1.9f,.18f,.12f},WHITE);
+    DrawCubeV({0,1.20f,1.22f},{1.9f,.18f,.12f},WHITE);
     for(float side:{-1.0f,1.0f})for(float z:{-1.45f,1.45f})
         DrawCylinderEx({side*1.13f,.43f,z},{side*1.25f,.43f,z},.39f,.39f,12,BLACK);
     const bool flash=std::fmod(visualTime*4.0f,1.0f)<.5f;
     const Color leftLight=flash?RED:Color{42,51,60,255};
     const Color rightLight=flash?Color{42,51,60,255}:SKYBLUE;
-    DrawCube({-.42f,2.08f,-.35f},{.64f,.16f,.28f},leftLight);
-    DrawCube({.42f,2.08f,-.35f},{.64f,.16f,.28f},rightLight);
+    DrawCubeV({-.42f,2.08f,-.35f},{.64f,.16f,.28f},leftLight);
+    DrawCubeV({.42f,2.08f,-.35f},{.64f,.16f,.28f},rightLight);
     if(response.service==open_world::EmergencyService::Ambulance){
-        DrawCube({0,1.48f,-.35f},{.22f,.62f,.09f},RED);
-        DrawCube({0,1.48f,-.35f},{.62f,.22f,.09f},RED);
+        DrawCubeV({0,1.48f,-.35f},{.22f,.62f,.09f},RED);
+        DrawCubeV({0,1.48f,-.35f},{.62f,.22f,.09f},RED);
     }
     rlPopMatrix();
 }
@@ -322,28 +317,28 @@ void drawPlane(const Vehicle& v,float visualTime){
     rlRotatef(-v.aircraftPitch*RAD2DEG,1.0f,0.0f,0.0f);
 
     // Fuselage, wings, tail plane and stabiliser.
-    DrawCube({0,0,0},{1.28f,1.0f,9.8f},WHITE);
-    DrawCube({0,.06f,.25f},{15.5f,.19f,1.75f},{100,153,164,255});
-    DrawCube({0,.08f,-4.05f},{5.0f,.16f,1.12f},{100,153,164,255});
-    DrawCube({0,.52f,-4.05f},{.18f,1.5f,1.08f},{100,153,164,255});
+    DrawCubeV({0,0,0},{1.28f,1.0f,9.8f},WHITE);
+    DrawCubeV({0,.06f,.25f},{15.5f,.19f,1.75f},{100,153,164,255});
+    DrawCubeV({0,.08f,-4.05f},{5.0f,.16f,1.12f},{100,153,164,255});
+    DrawCubeV({0,.52f,-4.05f},{.18f,1.5f,1.08f},{100,153,164,255});
 
     // Cabin and windscreen.
-    DrawCube({0,.62f,-1.15f},{1.32f,.95f,2.28f},{105,148,159,255});
-    DrawCube({0,1.0f,-.45f},{1.18f,.16f,.82f},{55,100,116,255});
-    DrawCube({-.64f,.68f,-1.15f},{.05f,.58f,1.3f},{62,112,128,255});
-    DrawCube({.64f,.68f,-1.15f},{.05f,.58f,1.3f},{62,112,128,255});
+    DrawCubeV({0,.62f,-1.15f},{1.32f,.95f,2.28f},{105,148,159,255});
+    DrawCubeV({0,1.0f,-.45f},{1.18f,.16f,.82f},{55,100,116,255});
+    DrawCubeV({-.64f,.68f,-1.15f},{.05f,.58f,1.3f},{62,112,128,255});
+    DrawCubeV({.64f,.68f,-1.15f},{.05f,.58f,1.3f},{62,112,128,255});
 
     // Ailerons and flaps move with the flight-control surfaces.
     const float flapAngle=v.flapsExtended?-.18f:0.0f;
     rlPushMatrix();
     rlTranslatef(-5.0f,.01f,.82f);
     rlRotatef(flapAngle*RAD2DEG,1,0,0);
-    DrawCube({0,0,.28f},{4.6f,.11f,.62f},{65,105,119,255});
+    DrawCubeV({0,0,.28f},{4.6f,.11f,.62f},{65,105,119,255});
     rlPopMatrix();
     rlPushMatrix();
     rlTranslatef(5.0f,.01f,.82f);
     rlRotatef(flapAngle*RAD2DEG,1,0,0);
-    DrawCube({0,0,.28f},{4.6f,.11f,.62f},{65,105,119,255});
+    DrawCubeV({0,0,.28f},{4.6f,.11f,.62f},{65,105,119,255});
     rlPopMatrix();
 
     // Landing gear retracts into the wings and nose.
@@ -365,7 +360,7 @@ void drawPlane(const Vehicle& v,float visualTime){
         rlPushMatrix();
         rlTranslatef(0,0,4.98f);
         rlRotatef(std::fmod(visualTime*1800.0f,360.0f),0,0,1);
-        DrawCube({0,0,0},{.12f,2.2f,.12f},{45,53,57,255});
+        DrawCubeV({0,0,0},{.12f,2.2f,.12f},{45,53,57,255});
         rlPopMatrix();
     }else{
         DrawCylinder({0,0,4.98f},.11f,.11f,.25f,10,{45,53,57,255});
@@ -1618,7 +1613,7 @@ int main(){
             const float step=(mounting||walkSpeed>.2f)?std::sin(windTime*8.0f)*.24f:0.0f;
             if(swimming){
                 const float stroke=std::sin(windTime*5.0f)*.25f;
-                DrawCube({player.x,.16f,player.z},{.46f,.24f,1.08f},{54,116,139,255});
+                DrawCubeV({player.x,.16f,player.z},{.46f,.24f,1.08f},{54,116,139,255});
                 DrawSphere({player.x,.29f,player.z-.62f},.18f,{224,188,153,255});
                 DrawLine3D({player.x-.2f,.22f,player.z-.22f},{player.x-.48f+stroke,.12f,player.z+.42f},BEIGE);
                 DrawLine3D({player.x+.2f,.22f,player.z-.22f},{player.x+.48f-stroke,.12f,player.z+.42f},BEIGE);
