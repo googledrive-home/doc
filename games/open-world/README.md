@@ -18,7 +18,8 @@ The Open world project is a C++17 / raylib game foundation with a browser 3D pre
 - src/mission_system.hpp — checkpoint activities, time limits and cash rewards.
 - src/vehicle_customization_system.hpp — paint presets, engine/tyre/suspension upgrades and their handling effects.
 - src/emergency_system.hpp — emergency unit dispatch, weather-sensitive response and nearby traffic yielding.
-- src/property_system.hpp — house purchases, keys, locked-door access and resale.
+- src/property_system.hpp — house purchases, seven-day rentals, keys, locked-door access and resale.
+- src/aircraft_physics.hpp — engine thrust, drag, lift, pitch, bank, yaw and landing configuration.
 - tests/world_layout_tests.cpp — fast world-layout tests.
 - preview.html — browser-based Three.js preview opened from the Home game hub.
 
@@ -54,6 +55,7 @@ Requires CMake 3.20+, a C++17 compiler and an internet connection on the first c
 - Native C++ settings shortcuts: O opens settings, 1 cycles weather, 2 advances time, 3/4 change pedestrians, 5/6 change traffic, C cycles cameras.
 - Native save/load: F5 saves and F9 loads; the most recent session is also restored at startup and saved on exit. Save format version 10 preserves player/camera state, world/environment settings, vehicles and their upgrades, house condition/doors/lights, tree state, economy, bus passenger state and mission progress. Versions 1–9 remain readable.
 - Four seasonal palettes and daylight lengths, six selectable weather states (clear, cloudy, rain, fog, snow and storm), visible snowfall, winter roof/tree cover, accumulating wetness/snow and weather/season-dependent road grip in the native simulation.
+- First native aircraft-physics pass: the aircraft uses an engine/throttle model, aerodynamic drag, speed-dependent lift, pitch and bank controls, yaw response, landing gear and flaps. I starts/stops the engine, G toggles landing gear, F toggles flaps, W/S adjusts throttle, Up/Down pitches and A/D banks. Storms reduce thrust performance. This is a simplified flight model, not a certified aerodynamic or full cockpit simulation.
 - First native property-ownership pass: one starter home remains unlocked; other residential houses start locked. Press E at a locked front door or P nearby to view its price; B purchases the selected home and grants a key; R rents it for seven in-game days; X ends a rental early without a refund. F opens/closes doors, K locks/unlocks a door when you own or rent it, and S sells your owned house for 70% of its purchase value. Ownership, rent balance/time and lock state persist in save format version 10; versions 1–9 remain readable. Multiple-property portfolios are not implemented yet.
 - First native emergency-services pass: F3 opens a dispatch panel; left/right choose police, ambulance or fire engine; K sends the selected unit from its station to the player, bus or active vehicle position. A simple procedural response vehicle travels to the incident, and nearby AI traffic slows to yield. The response is saved in save format version 8. This is a straight-line first pass with placeholder vehicle models; road-following, sirens, incident generation and full dispatch AI remain future work.
 - First native vehicle customisation pass: at the garage, park the starter car nearby, open the garage with E, then press U. P changes paint ($50), G buys engine power, Y upgrades tyres and I upgrades suspension. The upgrade levels change the player car physics and persist in save format version 7; versions 1–6 remain readable.
