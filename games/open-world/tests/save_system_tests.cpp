@@ -30,6 +30,17 @@ int main() {
     original.timeOfDay = 18.5f;
     original.weather = 2;
     original.season = 3;
+    original.money = 4321;
+    original.groceries = 6;
+    original.meals = 2;
+    original.repairParts = 3;
+    original.jobRole = 2;
+    original.jobBusiness = 1;
+    original.hasEmployer = true;
+    original.shiftsCompleted = 4;
+    original.lifetimeEarnings = 300;
+    original.shiftProgressSeconds = 45.5f;
+    original.shiftActive = true;
     original.wetness = 0.35f;
     original.snowCover = 0.72f;
     original.population = 0.8f;
@@ -67,6 +78,14 @@ int main() {
         check(restored.wetness == original.wetness && restored.snowCover == original.snowCover,
               "surface wetness and snow cover should round-trip");
         check(restored.activeVehicle == original.activeVehicle, "active vehicle should round-trip");
+        check(restored.money == original.money && restored.groceries == original.groceries &&
+              restored.meals == original.meals && restored.repairParts == original.repairParts,
+              "money and inventory should round-trip");
+        check(restored.jobRole == original.jobRole && restored.jobBusiness == original.jobBusiness &&
+              restored.hasEmployer && restored.shiftsCompleted == original.shiftsCompleted &&
+              restored.lifetimeEarnings == original.lifetimeEarnings &&
+              restored.shiftProgressSeconds == original.shiftProgressSeconds && restored.shiftActive,
+              "employment and shift progress should round-trip");
         check(restored.vehicles.size() == original.vehicles.size(), "vehicle count should round-trip");
         if (restored.vehicles.size() == original.vehicles.size()) {
             check(restored.vehicles[0].damage == 22.0f, "vehicle damage should round-trip");
