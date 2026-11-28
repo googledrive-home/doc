@@ -596,6 +596,11 @@ int main(){
     open_world::EconomyState economy;
     open_world::BusState townBus;
     bool onBus=false;
+    open_world::MissionState mission;
+    bool missionMenuOpen=false;
+    int selectedMission=0;
+    std::string missionMessage;
+    float missionMessageTimer=0.0f;
     bool businessMenuOpen=false;
     int activeBusiness=-1;
     std::string businessMessage;
@@ -624,6 +629,9 @@ int main(){
         data.busSpeed=townBus.speed;data.busDwellSeconds=townBus.dwellSeconds;
         data.busRouteProgress=townBus.routeProgress;data.busCurrentStop=townBus.currentStop;
         data.busPassengers=townBus.passengers;data.playerOnBus=onBus;
+        data.missionId=mission.missionId;data.missionCheckpoint=mission.currentCheckpoint;
+        data.missionElapsedSeconds=mission.elapsedSeconds;data.missionActive=mission.active;
+        data.missionCompleted=mission.completed;data.missionFailed=mission.failed;
         for(const Vehicle& v:vehicles){
             data.vehicles.push_back({static_cast<int>(v.kind),v.position.x,v.position.y,v.position.z,
                 v.yaw,v.speed,v.lean,v.pedalPhase,v.damage,v.axis,v.direction,v.lane,v.usable,v.traffic});
@@ -652,6 +660,11 @@ int main(){
         townBus.speed=data.busSpeed;townBus.dwellSeconds=data.busDwellSeconds;
         townBus.routeProgress=data.busRouteProgress;townBus.currentStop=data.busCurrentStop;
         townBus.passengers=data.busPassengers;onBus=data.playerOnBus;
+        mission.missionId=data.missionId;mission.currentCheckpoint=data.missionCheckpoint;
+        mission.elapsedSeconds=data.missionElapsedSeconds;mission.active=data.missionActive;
+        mission.completed=data.missionCompleted;mission.failed=data.missionFailed;
+        missionMenuOpen=false;
+        selectedMission=mission.missionId>=0?mission.missionId:0;
         businessMenuOpen=economy.shiftActive;
         activeBusiness=economy.hasEmployer?static_cast<int>(economy.employer):-1;
         mounting=false;mountTicks=0;
@@ -710,6 +723,7 @@ int main(){
         open_world::advanceBus(townBus,dt);
         saveMessageTimer=std::max(0.0f,saveMessageTimer-dt);
         businessMessageTimer=std::max(0.0f,businessMessageTimer-dt);
+        missionMessageTimer=std::max(0.0f,missionMessageTimer-dt);
         if(economy.shiftActive){
             int wage=0;
             if(open_world::advanceWorkShift(economy,dt,&wage)){
@@ -723,7 +737,27 @@ int main(){
         if(IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)){captured=!captured;if(captured)DisableCursor();else EnableCursor();}
         if(captured&&!settingsOpen){cameraYaw-=mouse.x*.0025f;cameraPitch=Clamp(cameraPitch+mouse.y*.002f,.08f,.85f);}
         if(IsKeyPressed(KEY_ESCAPE)){if(captured){captured=false;EnableCursor();}}
-        if(IsKeyPressed(KEY_O)){settingsOpen=!settingsOpen;if(settingsOpen){captured=false;EnableCursor();}}
+        if(IsKeyPressed(KEY_O)){settingsOpen=!settingsOpen;if(settingsOpen){missionMenuOpen=false;captured=false;EnableCursor();}}
+        if(IsKeyPressed(KEY_F2)&&!settingsOpen&&!businessMenuOpen)missionMenuOpen=!missionMenuOpen;
+        if(missionMenuOpen){
+            if(IsKeyPressed(KEY_LEFT))selectedMission=(selectedMission+static_cast<int>(open_world::kMissions.size())-1)%static_cast<int>(open_world::kMissions.size());
+            if(IsKeyPressed(KEY_RIGHT))selectedMission=(selectedMission+1)%static_cast<int>(open_world::kMissions.size());
+            if(IsKeyPressed(KEY_K)){
+                if(open_world::startMission(mission,selectedMission)){
+                    missionMessage=TextFormat("ACTIVITY STARTED: %s",open_world::missionDefinition(selectedMission)->title);
+                    missionMessageTimer=4.0f;
+                    missionMenuOpen=false;
+                }else{
+                    missionMessage="CANCEL YOUR CURRENT ACTIVITY FIRST";
+                    missionMessageTimer=3.0f;
+                }
+            }
+        }
+        if(IsKeyPressed(KEY_M)&&mission.active){
+            open_world::cancelMission(mission);
+            missionMessage="ACTIVITY CANCELLED";
+            missionMessageTimer=3.0f;
+        }
         if(IsKeyPressed(KEY_F1))helpOpen=!helpOpen;
         for(Building& b:gBuildings)if(isEnterableHouse(b))
             b.doorAngle=open_world::animateDoorAngle(b.doorAngle,b.doorOpen,dt);
@@ -788,7 +822,7 @@ int main(){
         // Requested reversed horizontal mapping: A is right, D is left.
         const float steering=(IsKeyDown(KEY_A)?1.0f:0.0f)-(IsKeyDown(KEY_D)?1.0f:0.0f);
 
-        if(!settingsOpen&&IsKeyPressed(KEY_E)&&onBus){
+        if(!settingsOpen&&!missionMenuOpen&&IsKeyPressed(KEY_E)&&onBus){
             if(open_world::leaveBus(townBus)){
                 onBus=false;
                 player={townBus.position.x+2.8f,0.0f,townBus.position.z};
@@ -851,7 +885,7 @@ int main(){
             }
         }
 
-        if(activeVehicle<0&&!onBus&&!businessMenuOpen&&!economy.shiftActive){
+        if(activeVehicle<0&&!onBus&&!businessMenuOpen&&!economy.shiftActive&&!missionMenuOpen){
             const Vector3 f=forward(cameraYaw),right{f.z,0,-f.x};
             Vector3 wish=Vector3Zero();
             if(IsKeyDown(KEY_W))wish=Vector3Add(wish,f);
@@ -876,7 +910,7 @@ int main(){
                     }
                 }else if(!blocked(next,.65f,nullptr))player=next;
             }else walkSpeed=Lerp(walkSpeed,0.0f,6.0f*dt);
-        }else if(activeVehicle>=0&&!mounting&&!settingsOpen&&!businessMenuOpen){
+        }else if(activeVehicle>=0&&!mounting&&!settingsOpen&&!businessMenuOpen&&!missionMenuOpen){
             Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
             if(v.kind==VehicleKind::Plane){
                 v.speed=Clamp(v.speed+throttle*10.0f*dt,0.0f,75.0f);
@@ -962,6 +996,25 @@ int main(){
         const Vector3 animalFocus=activeVehicle>=0?vehicles[static_cast<std::size_t>(activeVehicle)].position:player;
         for(open_world::AnimalAgent& animal:animals)
             open_world::updateAnimal(animal,dt,{animalFocus.x,animalFocus.z},activeVehicle>=0);
+        const Vector3 missionFocus=onBus?Vector3{townBus.position.x,0.0f,townBus.position.z}:
+            activeVehicle>=0?vehicles[static_cast<std::size_t>(activeVehicle)].position:player;
+        if(mission.active){
+            const open_world::MissionEvent event=open_world::updateMission(
+                mission,{missionFocus.x,missionFocus.z},dt,economy.money);
+            if(event==open_world::MissionEvent::CheckpointReached){
+                missionMessage=TextFormat("CHECKPOINT %d / %d",mission.currentCheckpoint,
+                    open_world::missionDefinition(mission.missionId)->checkpointCount);
+                missionMessageTimer=2.5f;
+            }else if(event==open_world::MissionEvent::Completed){
+                missionMessage=TextFormat("ACTIVITY COMPLETE  +$%d",
+                    open_world::missionDefinition(mission.missionId)->reward);
+                missionMessageTimer=6.0f;
+            }else if(event==open_world::MissionEvent::Failed){
+                mission.failed=true;mission.active=false;
+                missionMessage="ACTIVITY FAILED";
+                missionMessageTimer=5.0f;
+            }
+        }
         const int activeWalkers=static_cast<int>(walkers.size()*population);
         const float pedestrianSpeed=1.05f*(1.0f-wetness*.12f-snowCover*.18f);
         for(std::size_t i=0;i<walkers.size();++i){
@@ -1071,7 +1124,7 @@ int main(){
 
         const Vector3 shown=activeVehicle>=0?vehicles[static_cast<std::size_t>(activeVehicle)].position:player;
         const auto zone=open_world::zoneAt({shown.x,shown.z});
-        DrawRectangle(14,14,470,190,Fade({5,15,23,255},.88f));
+        DrawRectangle(14,14,500,220,Fade({5,15,23,255},.88f));
         DrawText("OPEN WORLD",28,25,23,RAYWHITE);
         DrawText(open_world::zoneName(zone),30,55,13,SKYBLUE);
         DrawText(TextFormat("MAP  5,000 x 5,000 m   POS  %.0f / %.0f",shown.x,shown.z),30,77,12,LIGHTGRAY);
@@ -1080,6 +1133,12 @@ int main(){
         DrawText(TextFormat("MODE  %s   CAMERA  %s",onBus?"BUS PASSENGER":insideHouse?"INTERIOR":activeVehicle<0?(open_world::isInWater({shown.x,shown.z})?"SWIMMING":"WALK"):vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Car?"CAR":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Bicycle?"BICYCLE":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Boat?"BOAT":"AIRCRAFT",cameraMode==0?"FOLLOW":cameraMode==1?"FIRST PERSON":"CINEMATIC"),30,140,12,SKYBLUE);
         DrawText(TextFormat("CASH $%d   GROCERIES %d   MEALS %d",economy.money,economy.groceries,economy.meals),30,162,12,{184,226,186,255});
         if(onBus)DrawText(TextFormat("BUS  NEXT: %s   PASSENGERS %d",open_world::nextBusStop(townBus).name,townBus.passengers),30,181,10,SKYBLUE);
+        if(mission.active){
+            const auto* currentMission=open_world::missionDefinition(mission.missionId);
+            DrawText(TextFormat("ACTIVITY  %s   CHECKPOINT %d/%d   %.0f sec",
+                currentMission?currentMission->title:"UNKNOWN",mission.currentCheckpoint+1,
+                currentMission?currentMission->checkpointCount:0,mission.elapsedSeconds),30,202,11,{244,210,130,255});
+        }
         if(economy.shiftActive)
             DrawText(TextFormat("WORK SHIFT  %.0f / 120 sec",economy.shiftProgressSeconds),30,179,10,SKYBLUE);
         const float shownSpeed=onBus?townBus.speed*3.6f:activeVehicle>=0?std::abs(vehicles[static_cast<std::size_t>(activeVehicle)].speed)*3.6f:walkSpeed*3.6f;
@@ -1097,7 +1156,7 @@ int main(){
         if(helpOpen){
             DrawRectangle(14,GetScreenHeight()-90,960,72,Fade({5,15,23,255},.88f));
             DrawText("W/S MOVE / DRIVE    A RIGHT    D LEFT    SHIFT SPRINT    E INTERACT / BUS    F DOOR    L LIGHTS",26,GetScreenHeight()-80,11,RAYWHITE);
-            DrawText("O SETTINGS    1 WEATHER    2 TIME    3/4 POPULATION    5/6 TRAFFIC    7 SEASON    F1 HELP",26,GetScreenHeight()-58,11,LIGHTGRAY);
+            DrawText("O SETTINGS    F2 ACTIVITIES    K START    M CANCEL    1 WEATHER    7 SEASON    F1 HELP",26,GetScreenHeight()-58,11,LIGHTGRAY);
             DrawText("F5 SAVE GAME    F9 LOAD GAME    SAVE FILE: open_world_save.dat",26,GetScreenHeight()-36,11,SKYBLUE);
         }
         if(saveMessageTimer>0.0f){
@@ -1105,6 +1164,26 @@ int main(){
             DrawRectangle(GetScreenWidth()/2-width/2,22,width,34,Fade({5,15,23,255},.94f));
             DrawRectangleLines(GetScreenWidth()/2-width/2,22,width,34,{105,171,181,255});
             DrawText(saveMessage.c_str(),GetScreenWidth()/2-width/2+17,32,15,RAYWHITE);
+        }
+        if(missionMenuOpen){
+            const auto& definition=open_world::kMissions[static_cast<std::size_t>(selectedMission)];
+            DrawRectangle(GetScreenWidth()/2-250,GetScreenHeight()/2-155,500,310,Fade({5,14,23,255},.97f));
+            DrawRectangleLines(GetScreenWidth()/2-250,GetScreenHeight()/2-155,500,310,{105,171,181,255});
+            DrawText("ACTIVITIES",GetScreenWidth()/2-218,GetScreenHeight()/2-130,22,RAYWHITE);
+            DrawText(TextFormat("%d / %d",selectedMission+1,static_cast<int>(open_world::kMissions.size())),
+                GetScreenWidth()/2+170,GetScreenHeight()/2-126,12,SKYBLUE);
+            DrawText(definition.title,GetScreenWidth()/2-218,GetScreenHeight()/2-78,20,{244,210,130,255});
+            DrawText(definition.description,GetScreenWidth()/2-218,GetScreenHeight()/2-45,13,LIGHTGRAY);
+            DrawText(TextFormat("Reward: $%d",definition.reward),GetScreenWidth()/2-218,GetScreenHeight()/2-5,14,GREEN);
+            DrawText(TextFormat("Time limit: %.0f seconds",definition.timeLimitSeconds),GetScreenWidth()/2-218,GetScreenHeight()/2+24,13,RAYWHITE);
+            DrawText("LEFT / RIGHT  choose activity",GetScreenWidth()/2-218,GetScreenHeight()/2+70,12,SKYBLUE);
+            DrawText("K  start activity",GetScreenWidth()/2-218,GetScreenHeight()/2+98,13,RAYWHITE);
+            DrawText("F2  close panel",GetScreenWidth()/2-218,GetScreenHeight()/2+127,12,SKYBLUE);
+        }
+        if(missionMessageTimer>0.0f){
+            const int width=MeasureText(missionMessage.c_str(),14)+34;
+            DrawRectangle(GetScreenWidth()/2-width/2,64,width,32,Fade({5,15,23,255},.93f));
+            DrawText(missionMessage.c_str(),GetScreenWidth()/2-width/2+17,73,14,RAYWHITE);
         }
         if(settingsOpen){
             DrawRectangle(GetScreenWidth()/2-235,GetScreenHeight()/2-165,470,330,Fade({5,14,23,255},.96f));
