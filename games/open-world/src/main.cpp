@@ -83,7 +83,7 @@ void makeWorldData(){
 
 void drawCar(const Vehicle& v,Color base){
     const float d=Clamp(v.damage/100.0f,0.0f,1.0f);
-    Color paint=ColorLerp(base,{80,49,42,255},d*.78f);
+    Color paint={static_cast<unsigned char>(base.r+(80-base.r)*d*.78f),static_cast<unsigned char>(base.g+(49-base.g)*d*.78f),static_cast<unsigned char>(base.b+(42-base.b)*d*.78f),255};
     rlPushMatrix();
     rlTranslatef(v.position.x,v.position.y,v.position.z);
     rlRotatef(v.yaw*RAD2DEG,0,1,0);
@@ -202,7 +202,8 @@ void drawWorld(float windTime,float windStrength,Weather weather){
 
     for(const Building& b:gBuildings){
         Color wall=b.h>10?Color{135,151,157,255}:Color{194,181,151,255};
-        wall=ColorLerp(wall,{77,59,51,255},1.0f-b.health/100.0f);
+        const float damage=1.0f-b.health/100.0f;
+        wall={static_cast<unsigned char>(wall.r+(77-wall.r)*damage),static_cast<unsigned char>(wall.g+(59-wall.g)*damage),static_cast<unsigned char>(wall.b+(51-wall.b)*damage),255};
         box({b.x,b.h*.5f,b.z},{b.w,b.h,b.d},wall);
         box({b.x,b.h+.15f,b.z},{b.w*1.05f,.3f,b.d*1.05f},{69,77,80,255});
         if(b.health<65){
@@ -241,7 +242,7 @@ bool collidesBuilding(Vector3 p,float radius){
 
 bool collidesTree(Vector3 p,float radius,Vehicle* vehicle){
     for(Tree& t:gTrees){
-        if(t.fallen)continue;
+        if(t.fallen||t.falling)continue;
         if(std::hypot(p.x-t.x,p.z-t.z)<radius+1.0f){
             if(vehicle&&std::abs(vehicle->speed)>16.0f){
                 t.falling=true;t.fall=0.0f;t.fallen=false;
@@ -305,6 +306,7 @@ int main(){
     Weather weather=Weather::Clear;
     int activeVehicle=-1,mountTicks=0;
     bool mounting=false;
+    Vector3 mountStart=player;
 
     std::vector<Vehicle> vehicles{
         {VehicleKind::Car,{-18,0,0},0,0,0,0,0,0,0,true,false},
@@ -358,7 +360,7 @@ int main(){
             }
             if(found>=0){
                 activeVehicle=found;
-                if(vehicles[static_cast<std::size_t>(found)].kind==VehicleKind::Bicycle){mounting=true;mountTicks=0;}
+                if(vehicles[static_cast<std::size_t>(found)].kind==VehicleKind::Bicycle){mounting=true;mountTicks=0;mountStart=player;}
             }
         }else if(!settingsOpen&&IsKeyPressed(KEY_E)&&activeVehicle>=0){
             Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
@@ -414,7 +416,10 @@ int main(){
         }
         if(mounting){
             ++mountTicks;
-            player=vehicles[static_cast<std::size_t>(activeVehicle)].position;
+            const Vehicle& bikeVehicle=vehicles[static_cast<std::size_t>(activeVehicle)];
+            const float mountT=Clamp(static_cast<float>(mountTicks)/45.0f,0.0f,1.0f);
+            const Vector3 seat={bikeVehicle.position.x,bikeVehicle.position.y,bikeVehicle.position.z-.15f};
+            player=Vector3Lerp(mountStart,seat,mountT);
             if(mountTicks>45)mounting=false;
         }
 
@@ -427,7 +432,7 @@ int main(){
             const float across=horizontal?ai.position.z:ai.position.x;
             const bool green=horizontal?phase<10.0f:(phase>=12.0f&&phase<22.0f);
             float speed=ai.speed;
-            if(std::abs(across)<12&&std::abs(along)<48&&!green)speed=0.0f;
+            if(std::abs(across)<12&&std::abs(along)<48&&!green){speed=0.0f; if(horizontal)ai.position.x=ai.direction>0?-24.0f:24.0f; else ai.position.z=ai.direction>0?-24.0f:24.0f;}
             if(horizontal){
                 ai.position.x+=ai.direction*speed*dt;ai.position.z=ai.lane;
                 ai.yaw=ai.direction>0?1.5708f:-1.5708f;
@@ -487,7 +492,7 @@ int main(){
                 if(v.kind==VehicleKind::Bicycle&&trafficIndex>=static_cast<int>(14*trafficDensity))continue;
             }
             if(v.kind==VehicleKind::Car)drawCar(v,i==0?Color{52,132,153,255}:Color{135,145,148,255});
-            else if(v.kind==VehicleKind::Bicycle)drawBike(v,i==1||i>=3&&static_cast<int>(i)%3==0);
+            else if(v.kind==VehicleKind::Bicycle)drawBike(v,(i==1&&activeVehicle==1&&!mounting)||(i>=3&&v.traffic));
             else drawPlane(v);
         }
         if(activeVehicle<0||mounting){
