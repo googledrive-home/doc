@@ -50,6 +50,12 @@ int main() {
     original.busCurrentStop = 2;
     original.busPassengers = 1;
     original.playerOnBus = true;
+    original.missionId = 0;
+    original.missionCheckpoint = 2;
+    original.missionElapsedSeconds = 58.75f;
+    original.missionActive = true;
+    original.missionCompleted = false;
+    original.missionFailed = false;
     original.wetness = 0.35f;
     original.snowCover = 0.72f;
     original.population = 0.8f;
@@ -101,6 +107,10 @@ int main() {
               restored.busCurrentStop == original.busCurrentStop && restored.busPassengers == 1 &&
               restored.playerOnBus,
               "bus position, stop and passenger state should round-trip");
+        check(restored.missionId == 0 && restored.missionCheckpoint == 2 &&
+              restored.missionElapsedSeconds == 58.75f && restored.missionActive &&
+              !restored.missionCompleted && !restored.missionFailed,
+              "active mission progress should round-trip");
 
     SaveGameData vehicleSave = original;
     vehicleSave.playerOnBus = false;
