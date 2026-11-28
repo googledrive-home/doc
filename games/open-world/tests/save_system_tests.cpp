@@ -41,6 +41,15 @@ int main() {
     original.lifetimeEarnings = 300;
     original.shiftProgressSeconds = 45.5f;
     original.shiftActive = true;
+    original.busX = 200.0f;
+    original.busZ = 0.0f;
+    original.busYaw = 1.5707963f;
+    original.busSpeed = 8.0f;
+    original.busDwellSeconds = 3.25f;
+    original.busRouteProgress = 24.0f;
+    original.busCurrentStop = 2;
+    original.busPassengers = 1;
+    original.playerOnBus = true;
     original.wetness = 0.35f;
     original.snowCover = 0.72f;
     original.population = 0.8f;
@@ -86,6 +95,12 @@ int main() {
               restored.lifetimeEarnings == original.lifetimeEarnings &&
               restored.shiftProgressSeconds == original.shiftProgressSeconds && restored.shiftActive,
               "employment and shift progress should round-trip");
+        check(restored.busX == original.busX && restored.busZ == original.busZ &&
+              restored.busYaw == original.busYaw && restored.busDwellSeconds == original.busDwellSeconds &&
+              restored.busRouteProgress == original.busRouteProgress &&
+              restored.busCurrentStop == original.busCurrentStop && restored.busPassengers == 1 &&
+              restored.playerOnBus,
+              "bus position, stop and passenger state should round-trip");
         check(restored.vehicles.size() == original.vehicles.size(), "vehicle count should round-trip");
         if (restored.vehicles.size() == original.vehicles.size()) {
             check(restored.vehicles[0].damage == 22.0f, "vehicle damage should round-trip");
