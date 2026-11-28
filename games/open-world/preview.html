@@ -445,7 +445,7 @@ function collideEntity(v,nx,nz,radius,impactSpeed){
  }
  const tree=nearTree(nx,nz,radius);
  if(tree&&v){
-  if(impactSpeed>16){tree.falling=true;tree.fall=0;tree.fallen=true;v.damage=clamp(v.damage+8,0,100);v.health=100-v.damage;return false;}
+  if(impactSpeed>16){tree.falling=true;tree.fall=0;tree.fallen=false;v.damage=clamp(v.damage+8,0,100);v.health=100-v.damage;return false;}
   if(impactSpeed>2){v.damage=clamp(v.damage+2.5,0,100);v.health=100-v.damage;}
   return true;
  }
@@ -627,7 +627,7 @@ function showSettings(show){$('settings').classList.toggle('show',show);if(show&
 let lastFrame=performance.now(),fpsWindow=0,fpsFrames=0;
 function tick(now){
  requestAnimationFrame(tick);if(paused||$('settings').classList.contains('show')){lastFrame=now;return;}
- const dt=Math.min((now-lastFrame)/1000,.04);lastFrame=now;trafficClock+=dt;
+ const dt=Math.min((now-lastFrame)/1000,.04);lastFrame=now;trafficClock+=dt;animateRain(dt);
  updateMount(dt,now);
  for(const v of vehicles)updateVehicle(v,dt,now);
  if(!currentVehicle&&!mountState)updateWalk(dt,now);
@@ -644,7 +644,7 @@ function tick(now){
  // Rider rig: attach/draw while mounted; seated pose with visible crank/pedal motion.
  for(const v of vehicles){
   if(v.kind==='bike'&&v.rider){
-   v.rider.group.visible=v===currentVehicle;
+   v.rider.group.visible=v.traffic||v===currentVehicle;
    v.rider.group.position.set(0,.15,-.12);
    const moving=Math.abs(v.speed)>.8;
    const crank= v.model.crank.rotation.x;
@@ -732,13 +732,11 @@ function addRainPoints(){
  return animateRain;
 }
 const animateRain=addRainPoints();
-const originalTick=tick;
-function finalTick(now){animateRain(Math.min((now-lastFrame)/1000,.04));originalTick(now);}
 makeWorld();initRiders();resetSettings();
 $('loadbar').style.width='100%';
 setTimeout(()=>$('loading').style.display='none',550);
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
-requestAnimationFrame(function loop(now){animateRain(Math.min((now-lastFrame)/1000,.04));tick(now);requestAnimationFrame(loop);});
+requestAnimationFrame(tick);
 </script>
 </body>
 </html>
