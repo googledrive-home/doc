@@ -48,4 +48,8 @@ if(BUILD_TESTING)
     add_executable(OpenWorldWaterTests tests/water_system_tests.cpp)
     target_include_directories(OpenWorldWaterTests PRIVATE src)
     add_test(NAME water_system_tests COMMAND OpenWorldWaterTests)
+
+    add_executable(OpenWorldVehiclePhysicsTests tests/vehicle_physics_tests.cpp)
+    target_include_directories(OpenWorldVehiclePhysicsTests PRIVATE src)
+    add_test(NAME vehicle_physics_tests COMMAND OpenWorldVehiclePhysicsTests)
 endif()
