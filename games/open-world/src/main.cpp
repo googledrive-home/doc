@@ -743,8 +743,8 @@ int main(){
         if(IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)){captured=!captured;if(captured)DisableCursor();else EnableCursor();}
         if(captured&&!settingsOpen){cameraYaw-=mouse.x*.0025f;cameraPitch=Clamp(cameraPitch+mouse.y*.002f,.08f,.85f);}
         if(IsKeyPressed(KEY_ESCAPE)){if(captured){captured=false;EnableCursor();}}
-        if(IsKeyPressed(KEY_O)){settingsOpen=!settingsOpen;if(settingsOpen){missionMenuOpen=false;captured=false;EnableCursor();}}
-        if(IsKeyPressed(KEY_F2)&&!settingsOpen&&!businessMenuOpen)missionMenuOpen=!missionMenuOpen;
+        if(IsKeyPressed(KEY_O)){settingsOpen=!settingsOpen;if(settingsOpen){missionMenuOpen=false;tuningMenuOpen=false;businessMenuOpen=false;activeBusiness=-1;captured=false;EnableCursor();}}
+        if(IsKeyPressed(KEY_F2)&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen)missionMenuOpen=!missionMenuOpen;
         if(missionMenuOpen){
             if(IsKeyPressed(KEY_LEFT))selectedMission=(selectedMission+static_cast<int>(open_world::kMissions.size())-1)%static_cast<int>(open_world::kMissions.size());
             if(IsKeyPressed(KEY_RIGHT))selectedMission=(selectedMission+1)%static_cast<int>(open_world::kMissions.size());
