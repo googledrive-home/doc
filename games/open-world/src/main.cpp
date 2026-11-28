@@ -38,10 +38,10 @@ struct Vehicle {
     VehicleKind kind;
     Vector3 position;
     float yaw=0.0f,speed=0.0f,lean=0.0f,pedalPhase=0.0f,damage=0.0f;
-    float lateralSpeed=0.0f,engineRpm=850.0f,wheelRotation=0.0f,steeringAngle=0.0f;
-    int gear=1;
     float axis=0.0f,direction=1.0f,lane=0.0f;
     bool usable=true,traffic=false;
+    float lateralSpeed=0.0f,engineRpm=850.0f,wheelRotation=0.0f,steeringAngle=0.0f;
+    int gear=1;
 };
 struct Walker {
     Vector3 position;
@@ -499,11 +499,17 @@ int main(){
     bool mounting=false;
     Vector3 mountStart=player;
 
-    std::vector<Vehicle> vehicles{
-        {VehicleKind::Car,{-18,0,0},0,0,0,0,0,0,0,true,false},
-        {VehicleKind::Bicycle,{-28,0,25},0,0,0,0,0,0,0,true,false},
-        {VehicleKind::Plane,{1850,1,1750},1.5708f,0,0,0,0,0,0,true,false}
-    };
+    std::vector<Vehicle> vehicles;
+    Vehicle playerCar{};
+    playerCar.kind=VehicleKind::Car;playerCar.position={-18,0,0};playerCar.usable=true;
+    vehicles.push_back(playerCar);
+    Vehicle playerBike{};
+    playerBike.kind=VehicleKind::Bicycle;playerBike.position={-28,0,25};playerBike.usable=true;
+    vehicles.push_back(playerBike);
+    Vehicle playerPlane{};
+    playerPlane.kind=VehicleKind::Plane;playerPlane.position={1850,1,1750};
+    playerPlane.yaw=1.5708f;playerPlane.usable=true;
+    vehicles.push_back(playerPlane);
     for(int i=0;i<14;++i){
         Vehicle v{};
         v.kind=i%3==0?VehicleKind::Bicycle:VehicleKind::Car;
