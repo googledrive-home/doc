@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <system_error>
@@ -45,6 +46,10 @@ struct SaveGameData {
     int jobRole = 0, jobBusiness = 0, shiftsCompleted = 0, lifetimeEarnings = 0;
     float shiftProgressSeconds = 0.0f;
     bool hasEmployer = false, shiftActive = false;
+    float busX = -600.0f, busZ = 0.0f, busYaw = 1.5707963f;
+    float busSpeed = 8.0f, busDwellSeconds = 5.0f, busRouteProgress = 0.0f;
+    int busCurrentStop = 0, busPassengers = 0;
+    bool playerOnBus = false;
     std::vector<SavedVehicle> vehicles;
     std::vector<SavedBuilding> buildings;
     std::vector<SavedTree> trees;
@@ -95,6 +100,15 @@ inline bool validateSaveGame(const SaveGameData& data, std::string* error = null
         (data.shiftActive && (!data.hasEmployer || data.shiftProgressSeconds >= 120.0f))) {
         return fail(error, "Save contains invalid economy or employment data.");
     }
+    if (!between(data.busX,-2500.0f,2500.0f) || !between(data.busZ,-2500.0f,2500.0f) ||
+        !finite(data.busYaw) || !between(data.busSpeed,0.1f,30.0f) ||
+        !between(data.busDwellSeconds,0.0f,5.0f) || !between(data.busRouteProgress,0.0f,500.0f) ||
+        data.busCurrentStop < 0 || data.busCurrentStop > 7 ||
+        data.busPassengers < 0 || data.busPassengers > 60 ||
+        (data.playerOnBus && data.busPassengers <= 0) ||
+        (data.playerOnBus && data.shiftActive)) {
+        return fail(error, "Save contains invalid bus route or passenger data.");
+    }
     if (data.vehicles.size() > 1000 || data.buildings.size() > 20000 || data.trees.size() > 20000) {
         return fail(error, "Save contains too many world objects.");
     }
@@ -131,7 +145,7 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
     if (!out) return fail(error, "Could not open the temporary save file for writing.");
 
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
-    out << "OPEN_WORLD_SAVE 4\n";
+    out << "OPEN_WORLD_SAVE 5\n";
     out << "PLAYER " << data.playerX << ' ' << data.playerY << ' ' << data.playerZ << '\n';
     out << "CAMERA " << data.cameraYaw << ' ' << data.cameraPitch << ' '
         << data.cameraMode << ' ' << data.walkSpeed << '\n';
@@ -145,6 +159,10 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
         << (data.hasEmployer ? 1 : 0) << ' ' << data.shiftsCompleted << ' '
         << data.lifetimeEarnings << ' ' << data.shiftProgressSeconds << ' '
         << (data.shiftActive ? 1 : 0) << '\n';
+    out << "TRANSIT " << data.busX << ' ' << data.busZ << ' ' << data.busYaw << ' '
+        << data.busSpeed << ' ' << data.busDwellSeconds << ' ' << data.busRouteProgress << ' '
+        << data.busCurrentStop << ' ' << data.busPassengers << ' '
+        << (data.playerOnBus ? 1 : 0) << '\n';
 
     out << "VEHICLES " << data.vehicles.size() << '\n';
     for (const SavedVehicle& v : data.vehicles) {
@@ -217,7 +235,7 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
     SaveGameData candidate;
     std::string tag, magic;
     int version = 0;
-    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version != 1 && version != 2 && version != 3 && version != 4))
+    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5))
         return fail(error, "Save file header or version is not supported.");
 
     if (!(in >> tag >> candidate.playerX >> candidate.playerY >> candidate.playerZ) || tag != "PLAYER")
@@ -243,6 +261,15 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
             return fail(error, "Save file is missing valid economy data.");
         candidate.hasEmployer = hasEmployer != 0;
         candidate.shiftActive = shiftActive != 0;
+    }
+    if (version >= 5) {
+        int playerOnBus = 0;
+        if (!(in >> tag >> candidate.busX >> candidate.busZ >> candidate.busYaw >>
+              candidate.busSpeed >> candidate.busDwellSeconds >> candidate.busRouteProgress >>
+              candidate.busCurrentStop >> candidate.busPassengers >> playerOnBus) ||
+            tag != "TRANSIT" || (playerOnBus != 0 && playerOnBus != 1))
+            return fail(error, "Save file is missing valid transit data.");
+        candidate.playerOnBus = playerOnBus != 0;
     }
 
     std::size_t count = 0;
