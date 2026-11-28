@@ -56,6 +56,16 @@ int main() {
     original.missionActive = true;
     original.missionCompleted = false;
     original.missionFailed = false;
+    original.emergencyService = 0;
+    original.emergencyX = -120.0f;
+    original.emergencyZ = 35.0f;
+    original.emergencyTargetX = 120.0f;
+    original.emergencyTargetZ = 35.0f;
+    original.emergencyHeading = 1.5707963f;
+    original.emergencySpeed = 19.0f;
+    original.emergencyElapsedSeconds = 12.5f;
+    original.emergencyActive = true;
+    original.emergencyArrived = false;
     original.wetness = 0.35f;
     original.snowCover = 0.72f;
     original.population = 0.8f;
@@ -115,6 +125,11 @@ int main() {
               restored.missionElapsedSeconds == 58.75f && restored.missionActive &&
               !restored.missionCompleted && !restored.missionFailed,
               "active mission progress should round-trip");
+        check(restored.emergencyService==0 && restored.emergencyX==-120.0f &&
+              restored.emergencyTargetX==120.0f && restored.emergencyHeading==1.5707963f &&
+              restored.emergencySpeed==19.0f && restored.emergencyElapsedSeconds==12.5f &&
+              restored.emergencyActive && !restored.emergencyArrived,
+              "active emergency response should round-trip");
 
     SaveGameData vehicleSave = original;
     vehicleSave.playerOnBus = false;
