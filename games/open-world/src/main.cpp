@@ -7,6 +7,7 @@
 #include "water_system.hpp"
 #include "vehicle_physics.hpp"
 #include "economy_system.hpp"
+#include "public_transport_system.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
@@ -227,6 +228,31 @@ void drawWaterBody(const open_world::WaterBody& body,Weather weather,Season seas
         const float offset=std::fmod(windTime*.22f+i*.17f,1.2f)-.6f;
         DrawCube({offset,1.34f,.16f+i*.09f},{.34f,.008f,.012f},Fade(WHITE,.13f));
     }
+    rlPopMatrix();
+}
+
+
+void drawTownBus(const open_world::BusState& bus){
+    rlPushMatrix();
+    rlTranslatef(bus.position.x,0.0f,bus.position.z);
+    rlRotatef(bus.yaw*RAD2DEG,0.0f,1.0f,0.0f);
+    const Color body={215,221,216,255};
+    DrawCube({0,1.45f,0},{2.55f,2.7f,9.0f},body);
+    DrawCube({0,2.42f,-.3f},{2.58f,.32f,8.5f},{58,117,137,255});
+    DrawCube({0,2.9f,0},{2.55f,.18f,8.5f},{53,70,76,255});
+    DrawCube({0,.62f,4.52f},{2.15f,.18f,.18f},{43,48,51,255});
+    DrawCube({0,.62f,-4.52f},{2.15f,.18f,.18f},{43,48,51,255});
+    for(float side:{-1.0f,1.0f}){
+        for(float z:{-3.35f,-1.75f,-.15f,1.45f,3.05f}){
+            DrawCube({side*1.29f,2.0f,z},{.07f,.85f,1.15f},{56,91,103,255});
+        }
+        for(float z:{-3.0f,3.0f}){
+            DrawCylinderEx({side*1.12f,.54f,z},{side*1.3f,.54f,z},.48f,.48f,16,BLACK);
+            DrawCylinderEx({side*1.13f,.54f,z},{side*1.31f,.54f,z},.24f,.24f,12,{145,154,157,255});
+        }
+    }
+    DrawCube({0,1.0f,4.57f},{1.7f,.65f,.12f},{230,232,216,255});
+    DrawCube({0,1.0f,-4.57f},{1.7f,.65f,.12f},{175,65,56,255});
     rlPopMatrix();
 }
 
@@ -562,6 +588,8 @@ int main(){
     int currentHouse=-1;
     Vector3 houseReturnPosition=player;
     open_world::EconomyState economy;
+    open_world::BusState townBus;
+    bool onBus=false;
     bool businessMenuOpen=false;
     int activeBusiness=-1;
     std::string businessMessage;
@@ -665,6 +693,7 @@ int main(){
         timeOfDay=std::fmod(timeOfDay+dt/60.0f,24.0f); // One in-game minute per real second.
         const int minuteOfDay=static_cast<int>(timeOfDay*60.0f)%1440;
         open_world::updateSurfaceConditions(season,weather,dt,wetness,snowCover);
+        open_world::advanceBus(townBus,dt);
         saveMessageTimer=std::max(0.0f,saveMessageTimer-dt);
         businessMessageTimer=std::max(0.0f,businessMessageTimer-dt);
         if(economy.shiftActive){
@@ -745,7 +774,22 @@ int main(){
         // Requested reversed horizontal mapping: A is right, D is left.
         const float steering=(IsKeyDown(KEY_A)?1.0f:0.0f)-(IsKeyDown(KEY_D)?1.0f:0.0f);
 
-        if(!settingsOpen&&IsKeyPressed(KEY_E)&&businessMenuOpen){
+        if(!settingsOpen&&IsKeyPressed(KEY_E)&&onBus){
+            if(open_world::leaveBus(townBus)){
+                onBus=false;
+                player={townBus.position.x+2.8f,0.0f,townBus.position.z};
+                businessMessage="YOU LEFT THE BUS";
+                businessMessageTimer=2.0f;
+            }
+        }else if(!settingsOpen&&IsKeyPressed(KEY_E)&&!onBus&&activeVehicle<0&&!insideHouse&&
+                 !businessMenuOpen&&open_world::canBoardBus(townBus,{player.x,player.z})){
+            if(open_world::boardBus(townBus,{player.x,player.z},economy.money)){
+                onBus=true;
+                player={townBus.position.x,0.0f,townBus.position.z};
+                businessMessage="BUS TICKET -$3  |  NEXT STOP: MARKET STREET";
+                businessMessageTimer=3.0f;
+            }
+        }else if(!settingsOpen&&IsKeyPressed(KEY_E)&&businessMenuOpen){
             if(economy.shiftActive){
                 businessMessage="FINISH YOUR ACTIVE SHIFT BEFORE LEAVING";
                 businessMessageTimer=3.0f;
@@ -793,7 +837,7 @@ int main(){
             }
         }
 
-        if(activeVehicle<0&&!businessMenuOpen&&!economy.shiftActive){
+        if(activeVehicle<0&&!onBus&&!businessMenuOpen&&!economy.shiftActive){
             const Vector3 f=forward(cameraYaw),right{f.z,0,-f.x};
             Vector3 wish=Vector3Zero();
             if(IsKeyDown(KEY_W))wish=Vector3Add(wish,f);
@@ -900,6 +944,7 @@ int main(){
             }
             if(ai.kind==VehicleKind::Bicycle)ai.pedalPhase+=ai.speed*dt*1.8f;
         }
+        if(onBus)player={townBus.position.x,0.0f,townBus.position.z};
         const Vector3 animalFocus=activeVehicle>=0?vehicles[static_cast<std::size_t>(activeVehicle)].position:player;
         for(open_world::AnimalAgent& animal:animals)
             open_world::updateAnimal(animal,dt,{animalFocus.x,animalFocus.z},activeVehicle>=0);
@@ -937,7 +982,11 @@ int main(){
         }
         for(Tree& t:gTrees)if(t.falling&&!t.fallen){t.fall=Clamp(t.fall+dt*1.2f,0.0f,1.0f);if(t.fall>=1)t.fallen=true;}
 
-        if(activeVehicle>=0){
+        if(onBus){
+            const Vector3 f{std::sin(townBus.yaw),0.0f,std::cos(townBus.yaw)};
+            camera.position=Vector3Add({townBus.position.x,0.0f,townBus.position.z},{-f.x*12.0f,4.0f,-f.z*12.0f});
+            camera.target={townBus.position.x,1.5f,townBus.position.z};
+        }else if(activeVehicle>=0){
             const Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
             const Vector3 f=forward(v.yaw);
             if(cameraMode==1){
@@ -968,6 +1017,7 @@ int main(){
         ClearBackground(sky);
         BeginMode3D(camera);
         drawWorld(windTime,windStrength,weather,season,wetness,snowCover,currentHouse);
+        drawTownBus(townBus);
         if(insideHouse&&currentHouse>=0)drawHouseInterior(gBuildings[static_cast<std::size_t>(currentHouse)]);
         for(std::size_t i=0;i<walkers.size();++i)if(static_cast<int>(i)<activeWalkers&&walkers[i].visible)drawWalker(walkers[i]);
         for(const open_world::AnimalAgent& animal:animals)drawAnimal(animal);
@@ -983,7 +1033,7 @@ int main(){
             else if(v.kind==VehicleKind::Boat)drawBoat(v);
             else drawPlane(v);
         }
-        if(activeVehicle<0||mounting){
+        if((activeVehicle<0&&!onBus)||mounting){
             const bool swimming=!insideHouse&&open_world::isInWater({player.x,player.z});
             const float step=(mounting||walkSpeed>.2f)?std::sin(windTime*8.0f)*.24f:0.0f;
             if(swimming){
@@ -1013,11 +1063,12 @@ int main(){
         DrawText(TextFormat("MAP  5,000 x 5,000 m   POS  %.0f / %.0f",shown.x,shown.z),30,77,12,LIGHTGRAY);
         DrawText(TextFormat("TIME  %02.0f:%02.0f   WEATHER  %s",std::floor(timeOfDay),std::floor((timeOfDay-std::floor(timeOfDay))*60),weatherName(weather)),30,98,12,LIGHTGRAY);
         DrawText(TextFormat("SEASON  %s   WET  %.0f%%   SNOW  %.0f%%",open_world::seasonName(season),wetness*100,snowCover*100),30,119,12,LIGHTGRAY);
-        DrawText(TextFormat("MODE  %s   CAMERA  %s",insideHouse?"INTERIOR":activeVehicle<0?(open_world::isInWater({shown.x,shown.z})?"SWIMMING":"WALK"):vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Car?"CAR":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Bicycle?"BICYCLE":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Boat?"BOAT":"AIRCRAFT",cameraMode==0?"FOLLOW":cameraMode==1?"FIRST PERSON":"CINEMATIC"),30,140,12,SKYBLUE);
+        DrawText(TextFormat("MODE  %s   CAMERA  %s",onBus?"BUS PASSENGER":insideHouse?"INTERIOR":activeVehicle<0?(open_world::isInWater({shown.x,shown.z})?"SWIMMING":"WALK"):vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Car?"CAR":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Bicycle?"BICYCLE":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Boat?"BOAT":"AIRCRAFT",cameraMode==0?"FOLLOW":cameraMode==1?"FIRST PERSON":"CINEMATIC"),30,140,12,SKYBLUE);
         DrawText(TextFormat("CASH $%d   GROCERIES %d   MEALS %d",economy.money,economy.groceries,economy.meals),30,162,12,{184,226,186,255});
+        if(onBus)DrawText(TextFormat("BUS  %s   PASSENGERS %d",open_world::currentBusStop(townBus).name,townBus.passengers),30,181,10,SKYBLUE);
         if(economy.shiftActive)
             DrawText(TextFormat("WORK SHIFT  %.0f / 120 sec",economy.shiftProgressSeconds),30,179,10,SKYBLUE);
-        const float shownSpeed=activeVehicle>=0?std::abs(vehicles[static_cast<std::size_t>(activeVehicle)].speed)*3.6f:walkSpeed*3.6f;
+        const float shownSpeed=onBus?townBus.speed*3.6f:activeVehicle>=0?std::abs(vehicles[static_cast<std::size_t>(activeVehicle)].speed)*3.6f:walkSpeed*3.6f;
         DrawRectangle(GetScreenWidth()-192,GetScreenHeight()-100,176,80,Fade({5,15,23,255},.9f));
         DrawText(TextFormat("%03.0f",shownSpeed),GetScreenWidth()-170,GetScreenHeight()-89,34,RAYWHITE);
         DrawText("KM/H",GetScreenWidth()-66,GetScreenHeight()-64,12,SKYBLUE);
@@ -1031,7 +1082,7 @@ int main(){
         drawMinimap({shown.x,shown.z});
         if(helpOpen){
             DrawRectangle(14,GetScreenHeight()-90,960,72,Fade({5,15,23,255},.88f));
-            DrawText("W/S MOVE / DRIVE    A RIGHT    D LEFT    SHIFT SPRINT    E ENTER / EXIT    F DOOR    L LIGHTS",26,GetScreenHeight()-80,11,RAYWHITE);
+            DrawText("W/S MOVE / DRIVE    A RIGHT    D LEFT    SHIFT SPRINT    E INTERACT / BUS    F DOOR    L LIGHTS",26,GetScreenHeight()-80,11,RAYWHITE);
             DrawText("O SETTINGS    1 WEATHER    2 TIME    3/4 POPULATION    5/6 TRAFFIC    7 SEASON    F1 HELP",26,GetScreenHeight()-58,11,LIGHTGRAY);
             DrawText("F5 SAVE GAME    F9 LOAD GAME    SAVE FILE: open_world_save.dat",26,GetScreenHeight()-36,11,SKYBLUE);
         }
