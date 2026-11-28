@@ -244,7 +244,7 @@ function makeTrafficLights(){
   addBox(scene,x,6.1,z,.9,2.0,.9,mats.dark);
   const red=new THREE.Mesh(new THREE.SphereGeometry(.22,8,6),mat(0x551e1a));red.position.set(x,6.55,z+.47);scene.add(red);
   const green=new THREE.Mesh(new THREE.SphereGeometry(.22,8,6),mat(0x164a2a));green.position.set(x,5.65,z+.47);scene.add(green);
-  signalMeshes.push({red,green});
+  signalMeshes.push({red,green,axis:x===0?'z':'x'});
  }
 }
 const signalMeshes=[];
@@ -362,8 +362,12 @@ addTraffic();
 function addPedestrians(){
  for(let i=0;i<40;i++){
   const actor=makeCharacter([0x3c7187,0x9a694b,0x617e59,0x7a668f,0xb28a51][i%5]);scene.add(actor.group);
-  const axis=i%2?'x':'z',lane=(Math.floor(i/2)%2?14:-14),start=-680+(i*97)%1320;
-  const p={actor,axis,lane,pos:start,direction:i%4<2?1:-1,speed:.8+(i%5)*.12,phase:i};
+  const axis=i%2?'x':'z';
+  const suburban=i>=28;
+  const lane=suburban?(axis==='x'?600+Math.floor((i-28)/2)*140+12:850+Math.floor((i-28)/2)*140+12):(Math.floor(i/2)%2?14:-14);
+  const min=suburban?(axis==='x'?850:600):-680,max=suburban?(axis==='x'?1650:1640):680;
+  const start=suburban?min+((i*47)%(Math.max(1,max-min))):-680+(i*97)%1320;
+  const p={actor,axis,lane,pos:start,direction:i%4<2?1:-1,speed:.8+(i%5)*.12,phase:i,min,max};
   if(axis==='x')actor.group.position.set(start,0,lane);else actor.group.position.set(lane,0,start);
   pedestrians.push(p);
  }
@@ -558,7 +562,7 @@ function updatePedestrians(dt,now){
  for(let i=0;i<pedestrians.length;i++){
   const p=pedestrians[i],visible=i<visibleCount;p.actor.group.visible=visible;if(!visible)continue;
   p.pos+=p.direction*p.speed*dt;
-  if(p.pos>760)p.direction=-1;if(p.pos< -760)p.direction=1;
+  if(p.pos>p.max)p.direction=-1;if(p.pos<p.min)p.direction=1;
   if(p.axis==='x'){p.actor.group.position.x=p.pos;p.actor.group.position.z=p.lane;p.actor.group.rotation.y=p.direction>0?Math.PI/2:-Math.PI/2;}
   else{p.actor.group.position.x=p.lane;p.actor.group.position.z=p.pos;p.actor.group.rotation.y=p.direction>0?0:Math.PI;}
   const swing=Math.sin(now*.006+p.phase)*.36;p.actor.leftLeg.rotation.x=swing;p.actor.rightLeg.rotation.x=-swing;
@@ -587,6 +591,11 @@ function updateWeather(dt){
  scene.fog.near=near;scene.fog.far=far;
  mats.road.color.set(weather==='rain'?0x202b31:0x333a3d);
  mats.road.roughness=weather==='rain'?.28:.96;
+ for(const light of signalMeshes){
+  const active=trafficSignal(light.axis)==='green';
+  light.red.material.color.set(active?0x451b18:0xff3026);
+  light.green.material.color.set(active?0x31e879:0x183d26);
+ }
  for(const drop of rainDrops){
   drop.position.y-=dt*(weather==='rain'?95:0);
   if(drop.position.y<1)drop.position.y=90+Math.random()*90;
