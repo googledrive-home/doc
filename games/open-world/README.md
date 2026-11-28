@@ -1,32 +1,43 @@
 # Open world
 
-A first playable slice of a larger C++ open-world project. The initial layout is 2,000 m × 2,000 m and is designed to grow system by system.
+The Open world project is a C++17 / raylib game foundation with a browser 3D preview for rapid iteration.
 
-## Project layout
+## Project files
 
-- src/main.cpp — native C++ / raylib prototype.
-- src/world_layout.hpp — world dimensions and zone definitions.
-- tests/world_layout_tests.cpp — small layout tests.
-- preview.html — browser 3D preview for quick play-testing from the Home game hub.
+- src/main.cpp — native C++ game prototype.
+- src/world_layout.hpp — 5,000 m × 5,000 m world bounds and zones.
+- tests/world_layout_tests.cpp — fast world-layout tests.
+- preview.html — browser-based Three.js preview opened from the Home game hub.
 
-The browser preview is a rapid iteration sandbox; the C++ executable is the native-code foundation. The first pass uses procedural placeholder geometry. The visual style and assets can be replaced when reference screenshots arrive.
+## Build the native C++ project
 
-## Native build
-
-Requires CMake 3.20+, a C++17 compiler and an internet connection on the first configure so CMake can download raylib 5.5.
+Requires CMake 3.20+, a C++17 compiler and an internet connection on the first configure (CMake downloads raylib 5.5).
 
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --config Release
     ctest --test-dir build --output-on-failure
 
-Run the OpenWorld executable from the build directory.
+## Browser preview controls
 
-## First slice
+- WASD to walk / drive; the requested reversed horizontal layout is used: A moves right and D moves left.
+- Shift to sprint.
+- E to enter or leave a nearby car or bicycle.
+- C cycles camera modes; the Settings panel also selects the mode.
+- Right mouse button / click captures the mouse; Escape releases it.
+- Car and bicycle: W/S accelerate and brake, A/D steer.
+- Aircraft: W/S throttle, A/D turn, Up/Down pitch.
 
-- Procedural 2 km × 2 km world layout with downtown, residential streets, countryside, woodland and a small airport.
-- Third-person player movement.
-- Enterable car and bicycle, plus a basic aircraft model at the airfield.
-- Ambient pedestrians and simple moving road traffic.
-- Low-cost placeholder geometry to establish world scale and input feel.
+## Implemented in this iteration
 
-The initial vehicle movement is a simple prototype, not a finished realistic physics simulation. Later iterations will add collision, suspension, tyre grip, bicycle balance, aircraft handling, NPC schedules, house interiors, streamed assets, level of detail, weather, day/night and graphics settings.
+- Expanded world bounds to 5 km × 5 km.
+- Reworked city/residential block placement to leave roads and pavements clear.
+- Higher-detail procedural car body, glass, grille, lamps, wheels and rims.
+- Bicycle rider with visible mount / dismount transition, pedalling and planted-foot idle pose; lean while steering.
+- Vehicle collision response, vehicle damage and damaged building surfaces.
+- Trees sway with wind and can fall after sufficiently fast vehicle impacts.
+- Ambient pedestrian walkers, AI road traffic, AI cyclists, pavement routes and a signalised junction.
+- Live settings for graphics quality, time of day, weather, pedestrian density, traffic density, wind and driving assists.
+- Third-person, first-person and close camera modes.
+- Low-cost default rendering with no real-time shadows.
+
+This remains an evolving prototype, not a finished realism simulation. The browser preview is the fast test bed; the native C++ project will continue to receive equivalent core systems. The supplied art is procedural placeholder geometry until visual-reference screenshots and licensed assets are added.
