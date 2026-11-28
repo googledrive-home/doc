@@ -14,6 +14,7 @@
 #include "property_system.hpp"
 #include "aircraft_physics.hpp"
 #include "vehicle_damage.hpp"
+#include "world_editor.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
@@ -66,6 +67,7 @@ struct Walker {
 
 std::vector<Building> gBuildings;
 std::vector<Tree> gTrees;
+std::vector<open_world::WorldObject> gEditorObjects;
 
 Vector3 forward(float yaw){return {std::sin(yaw),0.0f,std::cos(yaw)};}
 
@@ -365,6 +367,43 @@ void drawPlane(const Vehicle& v,float visualTime){
     rlPopMatrix();
 }
 
+
+void drawEditorObjects(float windTime,float windStrength,Season season,float snowCover){
+    for(const open_world::WorldObject& object:gEditorObjects){
+        const Vector3 p{object.position.x,0.0f,object.position.z};
+        if(object.type==open_world::WorldObjectType::Tree){
+            Tree tree{p.x,p.z,object.scale,object.yaw};
+            drawTree(tree,windTime,windStrength,season,snowCover);
+        }else if(object.type==open_world::WorldObjectType::Bench){
+            const float scale=object.scale;
+            box({p.x,.58f*scale,p.z},{1.9f*scale,.16f*scale,.48f*scale},{135,95,57,255},object.yaw);
+            box({p.x,.98f*scale,p.z-.18f*scale},{1.9f*scale,.66f*scale,.14f*scale},{116,79,48,255},object.yaw);
+            for(float side:{-1.0f,1.0f}){
+                box({p.x+side*.72f*scale,.28f*scale,p.z},{.12f*scale,.58f*scale,.38f*scale},{62,66,67,255},object.yaw);
+            }
+        }else if(object.type==open_world::WorldObjectType::StreetLamp){
+            DrawCylinder({p.x,3.7f*object.scale,p.z},.09f*object.scale,.065f*object.scale,
+                         7.4f*object.scale,8,{64,72,76,255});
+            box({p.x,7.25f*object.scale,p.z},{1.25f*object.scale,.12f*object.scale,.18f*object.scale},
+                {63,71,75,255},object.yaw);
+            DrawSphere({p.x+.48f*object.scale,7.1f*object.scale,p.z},
+                       .22f*object.scale,{224,210,151,255});
+        }else if(object.type==open_world::WorldObjectType::SmallBuilding){
+            const float scale=object.scale;
+            box({p.x,3.8f*scale,p.z},{9.0f*scale,7.6f*scale,9.0f*scale},
+                {161,151,132,255},object.yaw);
+            box({p.x,7.75f*scale,p.z},{9.35f*scale,.3f*scale,9.35f*scale},
+                {78,69,62,255},object.yaw);
+            box({p.x,2.0f*scale,p.z+4.56f*scale},{1.35f*scale,2.7f*scale,.12f*scale},
+                {63,92,103,255},object.yaw);
+            box({p.x-2.5f*scale,4.2f*scale,p.z+4.58f*scale},{1.55f*scale,1.35f*scale,.1f*scale},
+                {69,111,128,255},object.yaw);
+            box({p.x+2.5f*scale,4.2f*scale,p.z+4.58f*scale},{1.55f*scale,1.35f*scale,.1f*scale},
+                {69,111,128,255},object.yaw);
+        }
+    }
+}
+
 void drawWalker(const Walker& w){
     const Vector3 p=w.position;
     DrawCylinder({p.x,p.y+.96f,p.z},.27f,.21f,.98f,8,{72,126,155,255});
@@ -584,6 +623,22 @@ void drawHouseInterior(const Building& house){
         house.lightsOn?Color{210,190,118,255}:trim);
 }
 
+
+bool editorPlacementClear(open_world::WorldObjectType type,open_world::Point2 position,float scale){
+    const float half=open_world::worldObjectFootprint(type)*scale*.5f;
+    for(const Building& building:gBuildings){
+        if(std::abs(position.x-building.x)<building.w*.5f+half&&
+           std::abs(position.z-building.z)<building.d*.5f+half)return false;
+    }
+    if(type!=open_world::WorldObjectType::Tree){
+        for(const Tree& tree:gTrees){
+            if(!tree.fallen&&!tree.falling&&
+               std::hypot(position.x-tree.x,position.z-tree.z)<half+tree.scale*1.8f)return false;
+        }
+    }
+    return true;
+}
+
 bool collidesBuilding(Vector3 p,float radius){
     for(const Building& b:gBuildings){
         if(std::abs(p.x-b.x)<b.w*.5f+radius&&std::abs(p.z-b.z)<b.d*.5f+radius)return true;
@@ -606,6 +661,26 @@ bool collidesTree(Vector3 p,float radius,Vehicle* vehicle){
     return false;
 }
 
+
+bool collidesEditorObjects(Vector3 p,float radius,Vehicle* vehicle){
+    for(const open_world::WorldObject& object:gEditorObjects){
+        const float dx=p.x-object.position.x;
+        const float dz=p.z-object.position.z;
+        const float half=open_world::worldObjectFootprint(object.type)*object.scale*.5f;
+        bool hit=false;
+        if(object.type==open_world::WorldObjectType::SmallBuilding)
+            hit=std::abs(dx)<half+radius&&std::abs(dz)<half+radius;
+        else
+            hit=std::hypot(dx,dz)<half+radius;
+        if(hit){
+            if(vehicle&&std::abs(vehicle->speed)>1.0f)
+                vehicle->damage=Clamp(vehicle->damage+std::abs(vehicle->speed)*.18f,0.0f,100.0f);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool blocked(Vector3 p,float radius,Vehicle* vehicle){
     if(collidesBuilding(p,radius)){
         if(vehicle&&std::abs(vehicle->speed)>1.0f){
@@ -618,7 +693,7 @@ bool blocked(Vector3 p,float radius,Vehicle* vehicle){
         }
         return true;
     }
-    return collidesTree(p,radius,vehicle);
+    return collidesTree(p,radius,vehicle)||collidesEditorObjects(p,radius,vehicle);
 }
 
 void drawMinimap(Vector2 player){
@@ -643,6 +718,8 @@ int main(){
     InitWindow(kWidth,kHeight,"Open world | 5 km C++ prototype");
     SetTargetFPS(60);SetExitKey(KEY_NULL);
     makeWorldData();
+    std::string editorLoadError;
+    open_world::loadWorldEditorLayout("open_world_world_edit.dat",gEditorObjects,&editorLoadError);
     const int starterHome=starterHomeIndex();
     for(std::size_t i=0;i<gBuildings.size();++i)
         if(isEnterableHouse(gBuildings[i]))gBuildings[i].doorLocked=static_cast<int>(i)!=starterHome;
@@ -724,6 +801,12 @@ int main(){
     bool emergencyMenuOpen=false;
     open_world::PropertyState property;
     bool propertyMenuOpen=false;
+    bool worldEditorOpen=false;
+    int selectedEditorType=0;
+    float editorObjectScale=1.0f;
+    float editorObjectYaw=0.0f;
+    std::string editorMessage;
+    float editorMessageTimer=0.0f;
     int selectedPropertyHouse=-1;
     std::string propertyMessage;
     float propertyMessageTimer=0.0f;
@@ -892,6 +975,7 @@ int main(){
         missionMessageTimer=std::max(0.0f,missionMessageTimer-dt);
         emergencyMessageTimer=std::max(0.0f,emergencyMessageTimer-dt);
         propertyMessageTimer=std::max(0.0f,propertyMessageTimer-dt);
+        editorMessageTimer=std::max(0.0f,editorMessageTimer-dt);
         if(property.rentedHouseIndex>=0){
             const int expiredHouse=property.rentedHouseIndex;
             if(open_world::advancePropertyTime(property,dt)){
@@ -1048,6 +1132,46 @@ int main(){
             }
         }
         if(IsKeyPressed(KEY_F1))helpOpen=!helpOpen;
+
+        if(IsKeyPressed(KEY_F4)&&!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&
+           !propertyMenuOpen&&!businessMenuOpen&&!tuningMenuOpen){
+            worldEditorOpen=!worldEditorOpen;
+            if(worldEditorOpen){captured=false;EnableCursor();editorMessage="WORLD EDITOR OPEN";}
+            else editorMessage="WORLD EDITOR CLOSED";
+            editorMessageTimer=2.5f;
+        }
+        if(worldEditorOpen){
+            if(IsKeyPressed(KEY_LEFT))selectedEditorType=(selectedEditorType+3)%4;
+            if(IsKeyPressed(KEY_RIGHT))selectedEditorType=(selectedEditorType+1)%4;
+            if(IsKeyPressed(KEY_UP))editorObjectScale=std::min(2.5f,editorObjectScale+.1f);
+            if(IsKeyPressed(KEY_DOWN))editorObjectScale=std::max(.5f,editorObjectScale-.1f);
+            if(IsKeyPressed(KEY_A))editorObjectYaw-=15.0f*DEG2RAD;
+            if(IsKeyPressed(KEY_D))editorObjectYaw+=15.0f*DEG2RAD;
+            if(IsKeyPressed(KEY_E)){
+                const Vector3 direction=forward(cameraYaw);
+                const open_world::Point2 target{player.x+direction.x*14.0f,player.z+direction.z*14.0f};
+                const auto type=static_cast<open_world::WorldObjectType>(selectedEditorType);
+                if(editorPlacementClear(type,target,editorObjectScale)&&
+                   open_world::placeWorldObject(gEditorObjects,type,target,editorObjectYaw,editorObjectScale))
+                    editorMessage=TextFormat("PLACED: %s",open_world::worldObjectName(type));
+                else editorMessage="CANNOT PLACE HERE: CHECK SPACE, WATER OR OBJECT LIMIT";
+                editorMessageTimer=3.0f;
+            }
+            if(IsKeyPressed(KEY_U)){
+                if(open_world::removeNearestWorldObject(gEditorObjects,{player.x,player.z},30.0f))
+                    editorMessage="NEAREST EDITOR OBJECT REMOVED";
+                else editorMessage="NO EDITOR OBJECT NEARBY";
+                editorMessageTimer=3.0f;
+            }
+            if(IsKeyPressed(KEY_K)){
+                std::string error;
+                if(open_world::saveWorldEditorLayout("open_world_world_edit.dat",gEditorObjects,&error))
+                    editorMessage="WORLD LAYOUT SAVED";
+                else editorMessage="LAYOUT SAVE FAILED";
+                editorMessageTimer=3.5f;
+            }
+        }
+
         for(Building& b:gBuildings)if(isEnterableHouse(b))
             b.doorAngle=open_world::animateDoorAngle(b.doorAngle,b.doorOpen,dt);
         if(activeVehicle<0&&(IsKeyPressed(KEY_F)||IsKeyPressed(KEY_L)||IsKeyPressed(KEY_K))){
@@ -1168,14 +1292,14 @@ int main(){
             propertyMenuOpen=false;selectedPropertyHouse=-1;
         }else if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&tuningMenuOpen){
             tuningMenuOpen=false;businessMenuOpen=true;
-        }else if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&onBus){
+        }else if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&!worldEditorOpen&&IsKeyPressed(KEY_E)&&onBus){
             if(open_world::leaveBus(townBus)){
                 onBus=false;
                 player={townBus.position.x+2.8f,0.0f,townBus.position.z};
                 businessMessage="YOU LEFT THE BUS";
                 businessMessageTimer=2.0f;
             }
-        }else if(!settingsOpen&&!emergencyMenuOpen&&!propertyMenuOpen&&IsKeyPressed(KEY_E)&&!onBus&&activeVehicle<0&&!insideHouse&&
+        }else if(!settingsOpen&&!emergencyMenuOpen&&!worldEditorOpen&&!propertyMenuOpen&&IsKeyPressed(KEY_E)&&!onBus&&activeVehicle<0&&!insideHouse&&
                  !businessMenuOpen&&open_world::canBoardBus(townBus,{player.x,player.z})){
             if(open_world::boardBus(townBus,{player.x,player.z},economy.money)){
                 onBus=true;
@@ -1183,7 +1307,7 @@ int main(){
                 businessMessage="BUS TICKET -$3  |  NEXT STOP: MARKET STREET";
                 businessMessageTimer=3.0f;
             }
-        }else if(!settingsOpen&&!emergencyMenuOpen&&!propertyMenuOpen&&IsKeyPressed(KEY_E)&&businessMenuOpen){
+        }else if(!settingsOpen&&!emergencyMenuOpen&&!worldEditorOpen&&!propertyMenuOpen&&IsKeyPressed(KEY_E)&&businessMenuOpen){
             if(economy.shiftActive){
                 businessMessage="FINISH YOUR ACTIVE SHIFT BEFORE LEAVING";
                 businessMessageTimer=3.0f;
@@ -1234,7 +1358,7 @@ int main(){
             }
         }
 
-        if(activeVehicle<0&&!onBus&&!businessMenuOpen&&!tuningMenuOpen&&!propertyMenuOpen&&!economy.shiftActive&&!missionMenuOpen&&!emergencyMenuOpen){
+        if(activeVehicle<0&&!onBus&&!businessMenuOpen&&!tuningMenuOpen&&!propertyMenuOpen&&!worldEditorOpen&&!economy.shiftActive&&!missionMenuOpen&&!emergencyMenuOpen){
             const Vector3 f=forward(cameraYaw),right{f.z,0,-f.x};
             Vector3 wish=Vector3Zero();
             if(IsKeyDown(KEY_W))wish=Vector3Add(wish,f);
@@ -1259,7 +1383,7 @@ int main(){
                     }
                 }else if(!blocked(next,.65f,nullptr))player=next;
             }else walkSpeed=Lerp(walkSpeed,0.0f,6.0f*dt);
-        }else if(activeVehicle>=0&&!mounting&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen&&!propertyMenuOpen&&!missionMenuOpen&&!emergencyMenuOpen){
+        }else if(activeVehicle>=0&&!mounting&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen&&!propertyMenuOpen&&!worldEditorOpen&&!missionMenuOpen&&!emergencyMenuOpen){
             Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
             if(v.kind==VehicleKind::Plane){
                 if(IsKeyPressed(KEY_I))v.aircraftEngineOn=!v.aircraftEngineOn;
@@ -1459,6 +1583,7 @@ int main(){
         ClearBackground(sky);
         BeginMode3D(camera);
         drawWorld(windTime,windStrength,weather,season,wetness,snowCover,currentHouse);
+        drawEditorObjects(windTime,windStrength,season,snowCover);
         drawTownBus(townBus);
         drawEmergencyVehicle(emergency,windTime);
         if(insideHouse&&currentHouse>=0)drawHouseInterior(gBuildings[static_cast<std::size_t>(currentHouse)]);
@@ -1572,6 +1697,26 @@ int main(){
             DrawRectangle(GetScreenWidth()/2-width/2,22,width,34,Fade({5,15,23,255},.94f));
             DrawRectangleLines(GetScreenWidth()/2-width/2,22,width,34,{105,171,181,255});
             DrawText(saveMessage.c_str(),GetScreenWidth()/2-width/2+17,32,15,RAYWHITE);
+        }
+
+        if(worldEditorOpen){
+            const auto type=static_cast<open_world::WorldObjectType>(selectedEditorType);
+            DrawRectangle(18,GetScreenHeight()-176,590,145,Fade({5,14,23,255},.94f));
+            DrawRectangleLines(18,GetScreenHeight()-176,590,145,{105,171,181,255});
+            DrawText("WORLD EDITOR",34,GetScreenHeight()-158,19,RAYWHITE);
+            DrawText(TextFormat("Object: %s",open_world::worldObjectName(type)),34,GetScreenHeight()-127,14,{244,210,130,255});
+            DrawText(TextFormat("Scale: %.1f   Rotation: %.0f deg   Objects: %d / %d",
+                editorObjectScale,editorObjectYaw*RAD2DEG,static_cast<int>(gEditorObjects.size()),
+                static_cast<int>(open_world::kWorldEditorObjectLimit)),
+                34,GetScreenHeight()-102,12,LIGHTGRAY);
+            DrawText("LEFT/RIGHT TYPE   UP/DOWN SCALE   A/D ROTATE   E PLACE   U REMOVE   K SAVE",
+                34,GetScreenHeight()-76,11,SKYBLUE);
+            DrawText("F4 CLOSE EDITOR",34,GetScreenHeight()-52,11,RAYWHITE);
+        }
+        if(editorMessageTimer>0.0f){
+            const int width=MeasureText(editorMessage.c_str(),14)+34;
+            DrawRectangle(GetScreenWidth()/2-width/2,146,width,32,Fade({5,15,23,255},.93f));
+            DrawText(editorMessage.c_str(),GetScreenWidth()/2-width/2+17,155,14,RAYWHITE);
         }
         if(emergencyMenuOpen){
             const auto service=static_cast<open_world::EmergencyService>(selectedEmergencyService);
