@@ -24,4 +24,8 @@ if(BUILD_TESTING)
     add_executable(OpenWorldTests tests/world_layout_tests.cpp)
     target_include_directories(OpenWorldTests PRIVATE src)
     add_test(NAME world_layout_tests COMMAND OpenWorldTests)
+
+    add_executable(OpenWorldSaveTests tests/save_system_tests.cpp)
+    target_include_directories(OpenWorldSaveTests PRIVATE src)
+    add_test(NAME save_system_tests COMMAND OpenWorldSaveTests)
 endif()
