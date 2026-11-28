@@ -87,8 +87,11 @@ inline bool stepAircraftDynamics(AircraftDynamicsState& state,const AircraftCont
 
     const float flapLift=state.flapsExtended?1.28f:1.0f;
     const float gearLift=state.landingGearDown?0.97f:1.0f;
+    const float speedRatio=state.speed/tuning.stallSpeed;
+    const float stallPenalty=state.speed<tuning.stallSpeed?
+        std::max(0.04f,speedRatio*speedRatio):1.0f;
     const float liftAcceleration=state.speed*state.speed*tuning.liftFactor*
-        std::max(0.0f,std::cos(state.pitch))*flapLift*gearLift;
+        std::max(0.0f,std::cos(state.pitch))*flapLift*gearLift*stallPenalty;
     const float pitchClimb=state.speed*std::sin(state.pitch)*0.32f;
     const float verticalAcceleration=liftAcceleration-9.81f+pitchClimb;
     state.verticalSpeed+=verticalAcceleration*dt;
