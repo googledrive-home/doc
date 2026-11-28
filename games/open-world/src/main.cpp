@@ -701,6 +701,8 @@ int main(){
         data.emergencyActive=emergency.active;data.emergencyArrived=emergency.arrived;
         data.ownedHouseIndex=property.ownedHouseIndex;
         data.propertyPurchaseValue=property.purchaseValue;
+        data.rentedHouseIndex=property.rentedHouseIndex;
+        data.rentalMinutesRemaining=property.rentalMinutesRemaining;
         for(const Vehicle& v:vehicles){
             data.vehicles.push_back({static_cast<int>(v.kind),v.position.x,v.position.y,v.position.z,
                 v.yaw,v.speed,v.lean,v.pedalPhase,v.damage,v.axis,v.direction,v.lane,v.usable,v.traffic,
@@ -742,6 +744,8 @@ int main(){
         emergency.active=data.emergencyActive;emergency.arrived=data.emergencyArrived;
         property.ownedHouseIndex=data.ownedHouseIndex;
         property.purchaseValue=data.propertyPurchaseValue;
+        property.rentedHouseIndex=data.rentedHouseIndex;
+        property.rentalMinutesRemaining=data.rentalMinutesRemaining;
         propertyMenuOpen=false;selectedPropertyHouse=-1;
         emergencyMenuOpen=false;
         selectedEmergencyService=data.emergencyService>=0?data.emergencyService:0;
@@ -811,6 +815,16 @@ int main(){
         missionMessageTimer=std::max(0.0f,missionMessageTimer-dt);
         emergencyMessageTimer=std::max(0.0f,emergencyMessageTimer-dt);
         propertyMessageTimer=std::max(0.0f,propertyMessageTimer-dt);
+        if(property.rentedHouseIndex>=0){
+            const int expiredHouse=property.rentedHouseIndex;
+            if(open_world::advancePropertyTime(property,dt)){
+                if(expiredHouse!=starterHomeIndex()&&
+                   static_cast<std::size_t>(expiredHouse)<gBuildings.size())
+                    gBuildings[static_cast<std::size_t>(expiredHouse)].doorLocked=true;
+                propertyMessage="RENTAL EXPIRED - HOUSE KEY RETURNED";
+                propertyMessageTimer=5.0f;
+            }
+        }
         if(emergency.active&&!emergency.arrived){
             if(open_world::advanceEmergency(emergency,dt)&&emergency.arrived){
                 emergencyMessage=TextFormat("%s ARRIVED AT THE INCIDENT",
@@ -868,12 +882,20 @@ int main(){
                 DrawText(TextFormat("Purchase value: $%d",property.purchaseValue),GetScreenWidth()/2-215,GetScreenHeight()/2+25,13,RAYWHITE);
                 DrawText(TextFormat("S  Sell for $%d",property.purchaseValue*7/10),GetScreenWidth()/2-215,GetScreenHeight()/2+67,13,{244,210,130,255});
                 DrawText("K  Lock / unlock your front door",GetScreenWidth()/2-215,GetScreenHeight()/2+95,12,LIGHTGRAY);
+            }else if(open_world::rentsProperty(property,selectedPropertyHouse)){
+                DrawText("YOU RENT THIS HOME - TEMPORARY KEY ACTIVE",GetScreenWidth()/2-215,GetScreenHeight()/2-5,13,GREEN);
+                DrawText(TextFormat("Lease remaining: %.1f in-game days",property.rentalMinutesRemaining/1440.0f),
+                    GetScreenWidth()/2-215,GetScreenHeight()/2+25,13,RAYWHITE);
+                DrawText("X  End rental early (no refund)",GetScreenWidth()/2-215,GetScreenHeight()/2+67,13,{244,210,130,255});
+                DrawText("K  Lock / unlock the front door",GetScreenWidth()/2-215,GetScreenHeight()/2+95,12,LIGHTGRAY);
             }else{
                 DrawText(TextFormat("Purchase price: $%d",price),GetScreenWidth()/2-215,GetScreenHeight()/2-5,15,RAYWHITE);
-                if(property.ownedHouseIndex>=0)
-                    DrawText("You already own another home. Sell it first.",GetScreenWidth()/2-215,GetScreenHeight()/2+25,12,YELLOW);
+                DrawText(TextFormat("R  Rent for 7 in-game days ($%d)",open_world::weeklyRentPrice(selectedPropertyHouse)),
+                    GetScreenWidth()/2-215,GetScreenHeight()/2+25,13,SKYBLUE);
+                if(property.ownedHouseIndex>=0||property.rentedHouseIndex>=0)
+                    DrawText("You already have a home. Sell or end it first.",GetScreenWidth()/2-215,GetScreenHeight()/2+53,12,YELLOW);
                 else
-                    DrawText("B  Buy this house and receive its key",GetScreenWidth()/2-215,GetScreenHeight()/2+34,13,GREEN);
+                    DrawText("B  Buy this house and receive its key",GetScreenWidth()/2-215,GetScreenHeight()/2+53,13,GREEN);
             }
             DrawText("E  Close property panel",GetScreenWidth()/2-215,GetScreenHeight()/2+116,12,SKYBLUE);
             if(propertyMessageTimer>0.0f)
@@ -914,6 +936,26 @@ int main(){
                 }else{
                     propertyMessage="NOT ENOUGH CASH TO BUY THIS HOUSE";
                 }
+                propertyMessageTimer=4.0f;
+            }
+            if(IsKeyPressed(KEY_R)){
+                if(open_world::rentProperty(property,selectedPropertyHouse,economy.money)){
+                    gBuildings[static_cast<std::size_t>(selectedPropertyHouse)].doorLocked=false;
+                    propertyMessage="HOUSE RENTED FOR SEVEN IN-GAME DAYS";
+                }else if(property.ownedHouseIndex>=0||property.rentedHouseIndex>=0){
+                    propertyMessage="YOU ALREADY HAVE A HOME - MOVE OUT FIRST";
+                }else{
+                    propertyMessage="NOT ENOUGH CASH TO PAY THE RENT";
+                }
+                propertyMessageTimer=4.0f;
+            }
+            if(IsKeyPressed(KEY_X)){
+                const int rented=property.rentedHouseIndex;
+                if(open_world::endRental(property,rented)){
+                    if(rented!=starterHomeIndex()&&static_cast<std::size_t>(rented)<gBuildings.size())
+                        gBuildings[static_cast<std::size_t>(rented)].doorLocked=true;
+                    propertyMessage="RENTAL ENDED - NO REFUND";
+                }else propertyMessage="NO ACTIVE RENTAL TO END";
                 propertyMessageTimer=4.0f;
             }
             if(IsKeyPressed(KEY_S)){
@@ -1393,6 +1435,8 @@ int main(){
             DrawText(TextFormat("WORK SHIFT  %.0f / 120 sec",economy.shiftProgressSeconds),30,179,10,SKYBLUE);
         if(property.ownedHouseIndex>=0)
             DrawText(TextFormat("HOME OWNED  HOUSE %d  KEY IN INVENTORY",property.ownedHouseIndex),30,246,10,{191,220,165,255});
+        else if(property.rentedHouseIndex>=0)
+            DrawText(TextFormat("HOME RENTED  HOUSE %d  %.1f DAYS LEFT",property.rentedHouseIndex,property.rentalMinutesRemaining/1440.0f),30,246,10,{191,220,165,255});
         if(activeVehicle==0||tuningMenuOpen)
             DrawText(TextFormat("CAR UPGRADES  ENGINE %d  TYRES %d  SUSPENSION %d",
                 vehicles[0].engineUpgrade,vehicles[0].tyreUpgrade,vehicles[0].suspensionUpgrade),30,218,10,LIGHTGRAY);
