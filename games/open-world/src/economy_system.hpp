@@ -127,6 +127,10 @@ inline bool applyForJob(EconomyState& state,BusinessKind business,int minuteOfDa
 inline bool startWorkShift(EconomyState& state,BusinessKind business,int minuteOfDay) {
     if(state.shiftActive||!state.hasEmployer||state.employer!=business||
        state.job!=jobForBusiness(business)||!businessIsOpen(business,minuteOfDay))return false;
+    minuteOfDay=(minuteOfDay%1440+1440)%1440;
+    for(const BusinessSite& site:kBusinessSites){
+        if(site.kind==business&&site.closingMinute-minuteOfDay<120)return false;
+    }
     state.shiftProgressSeconds=0.0f;
     state.shiftActive=true;
     return true;
