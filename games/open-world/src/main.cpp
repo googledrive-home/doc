@@ -14,7 +14,6 @@
 
 namespace {
 constexpr int kWidth=1440,kHeight=900;
-constexpr float kPi=3.14159265f;
 
 enum class VehicleKind { Car, Bicycle, Plane };
 using open_world::Season;
@@ -441,6 +440,7 @@ int main(){
     while(!WindowShouldClose()){
         const float dt=std::min(GetFrameTime(),.04f);
         windTime+=dt;trafficClock+=dt;
+        timeOfDay=std::fmod(timeOfDay+dt/60.0f,24.0f); // One in-game minute per real second.
         open_world::updateSurfaceConditions(season,weather,dt,wetness,snowCover);
         saveMessageTimer=std::max(0.0f,saveMessageTimer-dt);
         if(IsKeyPressed(KEY_F5))saveNow();
