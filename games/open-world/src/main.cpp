@@ -6,6 +6,7 @@
 #include "interior_system.hpp"
 #include "water_system.hpp"
 #include "vehicle_physics.hpp"
+#include "economy_system.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
