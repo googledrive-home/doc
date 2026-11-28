@@ -6,7 +6,8 @@ The Open world project is a C++17 / raylib game foundation with a browser 3D pre
 
 - src/main.cpp — native C++ game prototype.
 - src/world_layout.hpp — 5,000 m × 5,000 m world bounds and zones.
-- src/save_system.hpp — versioned native save format with validation.
+- src/save_system.hpp — versioned native save format with validation and safe replacement.
+- src/environment_system.hpp — season, weather, daylight, surface and road-grip rules.
 - tests/world_layout_tests.cpp — fast world-layout tests.
 - preview.html — browser-based Three.js preview opened from the Home game hub.
 
@@ -40,7 +41,10 @@ Requires CMake 3.20+, a C++17 compiler and an internet connection on the first c
 - Third-person, first-person and close camera modes for both walking and vehicles.
 - Low-cost default rendering; optional high-quality shadows in the browser preview.
 - Native C++ settings shortcuts: O opens settings, 1 cycles weather, 2 advances time, 3/4 change pedestrians, 5/6 change traffic, C cycles cameras.
-- Native save/load: F5 saves and F9 loads; the most recent session is also restored at startup and saved on exit. The versioned save preserves player/camera state, world settings, all vehicle state, building condition and fallen-tree state.
+- Native save/load: F5 saves and F9 loads; the most recent session is also restored at startup and saved on exit. Version 2 preserves player/camera state, world settings, all vehicle state, building condition, fallen-tree state, season, surface wetness and snow cover. Version 1 saves remain readable.
+- Four seasonal palettes and daylight lengths, six selectable weather states (clear, cloudy, rain, fog, snow and storm), visible snowfall, winter roof/tree cover, accumulating wetness/snow and weather/season-dependent road grip in the native simulation.
+- Native key 7 cycles spring, summer, autumn and winter; key 1 cycles weather. Seasonal and surface state appear in the HUD and are saved with the session.
+- World-layout and environment tests use explicit checks that remain active in Release builds.
 - Save files are written as `open_world_save.dat` in the game working directory. Saves are validated before being applied; incompatible world object counts are rejected.
 - Automated save-system tests cover round-trip persistence, object state, invalid settings and corrupt-file rejection.
 
