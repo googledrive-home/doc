@@ -29,8 +29,12 @@ int main(){
     check(startWorkShift(account,BusinessKind::Cafe,12*60),"player should be able to start a shift");
     check(!startWorkShift(account,BusinessKind::Cafe,12*60),"duplicate shift should be rejected");
     int paid=0;
-    check(!advanceWorkShift(account,60.0f,&paid),"unfinished shift should not pay");
-    check(advanceWorkShift(account,60.0f,&paid),"completed shift should pay");
+    check(!advanceWorkShift(account,0.5f,&paid),"a partial shift should not pay");
+    check(!advanceWorkShift(account,0.5f,&paid),"a short shift should still be in progress");
+    bool shiftCompleted=false;
+    for(int frame=0;frame<3000&&!shiftCompleted;++frame)
+        shiftCompleted=advanceWorkShift(account,0.04f,&paid);
+    check(shiftCompleted,"a 120-second shift should complete using normal frame-sized updates");
     check(paid==75&&account.money==2545&&account.shiftsCompleted==1,
           "completed shift should pay correct wage and update statistics");
 
