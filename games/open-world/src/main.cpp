@@ -328,13 +328,13 @@ void drawPlane(const Vehicle& v,float visualTime){
         for(float side:{-1.0f,1.0f}){
             DrawCylinderEx({side*3.5f,-.08f,-.1f},{side*3.5f,-.82f,-.1f},
                            .07f,.06f,8,{70,76,79,255});
-            DrawCylinderEx({side*3.5f,-.82f,-.1f},{side*3.5f,-.82f,-.1f},
+            DrawCylinderEx({side*3.5f-.14f,-.82f,-.1f},{side*3.5f+.14f,-.82f,-.1f},
                            .28f,.28f,14,BLACK);
-            DrawCylinderEx({side*3.5f,-.82f,-.1f},{side*3.5f,-.82f,-.1f},
+            DrawCylinderEx({side*3.5f-.15f,-.82f,-.1f},{side*3.5f+.15f,-.82f,-.1f},
                            .13f,.13f,12,{160,168,170,255});
         }
         DrawCylinderEx({0,-.05f,3.65f},{0,-.65f,3.65f},.055f,.05f,8,{70,76,79,255});
-        DrawCylinderEx({0,-.65f,3.65f},{0,-.65f,3.65f},.2f,.2f,12,BLACK);
+        DrawCylinderEx({-.1f,-.65f,3.65f},{.1f,-.65f,3.65f},.2f,.2f,12,BLACK);
     }
 
     // Nose propeller visibly spins while the engine is running.
@@ -1248,7 +1248,10 @@ int main(){
             Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
             if(v.kind==VehicleKind::Plane){
                 if(IsKeyPressed(KEY_I))v.aircraftEngineOn=!v.aircraftEngineOn;
-                if(IsKeyPressed(KEY_G))v.landingGearDown=!v.landingGearDown;
+                if(IsKeyPressed(KEY_G)){
+                    if(!v.landingGearDown || (v.position.y>5.0f && v.speed>open_world::AircraftTuning{}.stallSpeed*1.15f))
+                        v.landingGearDown=!v.landingGearDown;
+                }
                 if(IsKeyPressed(KEY_F))v.flapsExtended=!v.flapsExtended;
                 open_world::AircraftDynamicsState flight;
                 flight.speed=v.speed;flight.altitude=v.position.y;flight.yaw=v.yaw;
