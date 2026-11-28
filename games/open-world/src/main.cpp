@@ -364,6 +364,12 @@ void drawWorld(float windTime,float windStrength,Weather weather,Season season,f
             box({b.x,b.h*.42f,b.z+b.d*.51f},{b.w*.22f,b.h*.12f,.08f},{54,49,47,255});
         }
     }
+    // Bus stop poles and boards make the route locations visible to pedestrians.
+    for(const open_world::BusStop& stop:open_world::kTownBusStops){
+        box({stop.position.x,1.0f,stop.position.z+3.0f},{.12f,2.0f,.12f},{69,77,79,255});
+        box({stop.position.x,2.25f,stop.position.z+3.0f},{1.25f,.85f,.16f},{41,94,119,255});
+        DrawText("BUS",static_cast<int>(stop.position.x-.48f),static_cast<int>(2.05f),0,WHITE);
+    }
     // Small signposts mark the three usable town businesses.
     for(const open_world::BusinessSite& site:open_world::kBusinessSites){
         const Color sign=site.kind==open_world::BusinessKind::GroceryStore?Color{79,145,102,255}:
@@ -1073,7 +1079,7 @@ int main(){
         DrawText(TextFormat("SEASON  %s   WET  %.0f%%   SNOW  %.0f%%",open_world::seasonName(season),wetness*100,snowCover*100),30,119,12,LIGHTGRAY);
         DrawText(TextFormat("MODE  %s   CAMERA  %s",onBus?"BUS PASSENGER":insideHouse?"INTERIOR":activeVehicle<0?(open_world::isInWater({shown.x,shown.z})?"SWIMMING":"WALK"):vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Car?"CAR":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Bicycle?"BICYCLE":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Boat?"BOAT":"AIRCRAFT",cameraMode==0?"FOLLOW":cameraMode==1?"FIRST PERSON":"CINEMATIC"),30,140,12,SKYBLUE);
         DrawText(TextFormat("CASH $%d   GROCERIES %d   MEALS %d",economy.money,economy.groceries,economy.meals),30,162,12,{184,226,186,255});
-        if(onBus)DrawText(TextFormat("BUS  %s   PASSENGERS %d",open_world::currentBusStop(townBus).name,townBus.passengers),30,181,10,SKYBLUE);
+        if(onBus)DrawText(TextFormat("BUS  NEXT: %s   PASSENGERS %d",open_world::nextBusStop(townBus).name,townBus.passengers),30,181,10,SKYBLUE);
         if(economy.shiftActive)
             DrawText(TextFormat("WORK SHIFT  %.0f / 120 sec",economy.shiftProgressSeconds),30,179,10,SKYBLUE);
         const float shownSpeed=onBus?townBus.speed*3.6f:activeVehicle>=0?std::abs(vehicles[static_cast<std::size_t>(activeVehicle)].speed)*3.6f:walkSpeed*3.6f;
