@@ -24,6 +24,9 @@ struct SavedVehicle {
 
 struct SavedBuilding {
     float health = 100.0f;
+    float doorAngle = 0.0f;
+    bool doorOpen = false;
+    bool lightsOn = true;
 };
 
 struct SavedTree {
@@ -91,8 +94,8 @@ inline bool validateSaveGame(const SaveGameData& data, std::string* error = null
         }
     }
     for (const SavedBuilding& b : data.buildings) {
-        if (!between(b.health, 0.0f, 100.0f))
-            return fail(error, "Save contains invalid building condition.");
+        if (!between(b.health, 0.0f, 100.0f) || !between(b.doorAngle, 0.0f, 90.0f))
+            return fail(error, "Save contains invalid building or door condition.");
     }
     for (const SavedTree& t : data.trees) {
         if (!between(t.fall, 0.0f, 1.0f))
@@ -112,7 +115,7 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
     if (!out) return fail(error, "Could not open the temporary save file for writing.");
 
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
-    out << "OPEN_WORLD_SAVE 2\n";
+    out << "OPEN_WORLD_SAVE 3\n";
     out << "PLAYER " << data.playerX << ' ' << data.playerY << ' ' << data.playerZ << '\n';
     out << "CAMERA " << data.cameraYaw << ' ' << data.cameraPitch << ' '
         << data.cameraMode << ' ' << data.walkSpeed << '\n';
@@ -130,7 +133,9 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
             << (v.usable ? 1 : 0) << ' ' << (v.traffic ? 1 : 0) << '\n';
     }
     out << "BUILDINGS " << data.buildings.size() << '\n';
-    for (const SavedBuilding& b : data.buildings) out << "B " << b.health << '\n';
+    for (const SavedBuilding& b : data.buildings)
+        out << "B " << b.health << ' ' << b.doorAngle << ' '
+            << (b.doorOpen ? 1 : 0) << ' ' << (b.lightsOn ? 1 : 0) << '\n';
     out << "TREES " << data.trees.size() << '\n';
     for (const SavedTree& t : data.trees)
         out << "T " << t.fall << ' ' << (t.falling ? 1 : 0) << ' ' << (t.fallen ? 1 : 0) << '\n';
@@ -191,7 +196,7 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
     SaveGameData candidate;
     std::string tag, magic;
     int version = 0;
-    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version != 1 && version != 2))
+    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version != 1 && version != 2 && version != 3))
         return fail(error, "Save file header or version is not supported.");
 
     if (!(in >> tag >> candidate.playerX >> candidate.playerY >> candidate.playerZ) || tag != "PLAYER")
@@ -226,8 +231,17 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
         return fail(error, "Save file has an invalid building count.");
     candidate.buildings.resize(count);
     for (SavedBuilding& b : candidate.buildings) {
-        if (!(in >> tag >> b.health) || tag != "B")
-            return fail(error, "Save file contains an invalid building record.");
+        int doorOpen = 0, lightsOn = 1;
+        if (version >= 3) {
+            if (!(in >> tag >> b.health >> b.doorAngle >> doorOpen >> lightsOn) || tag != "B" ||
+                (doorOpen != 0 && doorOpen != 1) || (lightsOn != 0 && lightsOn != 1))
+                return fail(error, "Save file contains an invalid building record.");
+        } else {
+            if (!(in >> tag >> b.health) || tag != "B")
+                return fail(error, "Save file contains an invalid building record.");
+        }
+        b.doorOpen = doorOpen != 0;
+        b.lightsOn = lightsOn != 0;
     }
 
     if (!(in >> tag >> count) || tag != "TREES" || count > 20000)
