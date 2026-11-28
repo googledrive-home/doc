@@ -40,9 +40,12 @@ int main(){
           "completed shift should pay correct wage and update statistics");
 
     float damage=35.0f;
+    check(!repairVehicle(account,BusinessKind::Garage,damage,12*60),
+          "repair should require a repair part");
+    account.repairParts=1;
     check(repairVehicle(account,BusinessKind::Garage,damage,12*60),
           "garage should repair a damaged vehicle when affordable");
-    check(damage==0.0f&&account.money==2475,"repair should restore condition and deduct its cost");
+    check(damage==0.0f&&account.money==2475&&account.repairParts==0,"repair should restore condition, deduct cost and consume a part");
     if(failures){std::cerr<<failures<<" economy test(s) failed.\n";return 1;}
     std::cout<<"Open world economy tests passed.\n";
     return 0;
