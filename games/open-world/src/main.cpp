@@ -477,8 +477,6 @@ int main(){
 
         const float daylight=Clamp((std::sin(timeOfDay/24.0f*2*kPi-kPi/2)+.16f)*1.08f,.08f,1.0f);
         const Color sky=weather==Weather::Fog?Color{140,153,151,255}:weather==Weather::Cloudy?Color{117,143,154,255}:daylight<.25f?Color{23,37,57,255}:Color{151,190,210,255};
-        if(weather==Weather::Rain)ClearBackground({91,116,128,255});else ClearBackground(sky);
-
         BeginDrawing();
         ClearBackground(sky);
         BeginMode3D(camera);
@@ -496,7 +494,7 @@ int main(){
             else drawPlane(v);
         }
         if(activeVehicle<0||mounting){
-            const float step=std::sin(windTime*8.0f)*.24f;
+            const float step=(mounting||walkSpeed>.2f)?std::sin(windTime*8.0f)*.24f:0.0f;
             DrawCylinder({player.x,.95f,player.z},.26f,.2f,1.0f,8,{50,126,146,255});
             DrawSphere({player.x,1.65f,player.z},.2f,{224,188,153,255});
             DrawLine3D({player.x-.12f,.55f,player.z},{player.x-.12f+step,.05f,player.z},DARKBLUE);
@@ -506,11 +504,12 @@ int main(){
 
         const Vector3 shown=activeVehicle>=0?vehicles[static_cast<std::size_t>(activeVehicle)].position:player;
         const auto zone=open_world::zoneAt({shown.x,shown.z});
-        DrawRectangle(14,14,370,122,Fade({5,15,23,255},.88f));
+        DrawRectangle(14,14,390,142,Fade({5,15,23,255},.88f));
         DrawText("OPEN WORLD",28,25,23,RAYWHITE);
         DrawText(open_world::zoneName(zone),30,55,13,SKYBLUE);
         DrawText(TextFormat("MAP  5,000 x 5,000 m   POS  %.0f / %.0f",shown.x,shown.z),30,77,12,LIGHTGRAY);
         DrawText(TextFormat("TIME  %02.0f:%02.0f   WEATHER  %s",std::floor(timeOfDay),std::floor((timeOfDay-std::floor(timeOfDay))*60),weatherName(weather)),30,98,12,LIGHTGRAY);
+        DrawText(TextFormat("MODE  %s   CAMERA  %s",activeVehicle<0?"WALK":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Car?"CAR":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Bicycle?"BICYCLE":"AIRCRAFT",cameraMode==0?"FOLLOW":cameraMode==1?"FIRST PERSON":"CINEMATIC"),30,119,12,SKYBLUE);
         const float shownSpeed=activeVehicle>=0?std::abs(vehicles[static_cast<std::size_t>(activeVehicle)].speed)*3.6f:walkSpeed*3.6f;
         DrawRectangle(GetScreenWidth()-192,GetScreenHeight()-100,176,80,Fade({5,15,23,255},.9f));
         DrawText(TextFormat("%03.0f",shownSpeed),GetScreenWidth()-170,GetScreenHeight()-89,34,RAYWHITE);
