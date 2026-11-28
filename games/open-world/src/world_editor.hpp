@@ -3,6 +3,7 @@
 #include "water_system.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -100,8 +101,13 @@ inline bool saveWorldEditorLayout(const std::string& path,
     };
     if(path.empty()||objects.size()>kWorldEditorObjectLimit)
         return fail("World editor layout path or object count is invalid.");
-    for(const WorldObject& object:objects)
-        if(!validWorldObject(object))return fail("World editor layout contains an invalid object.");
+    std::vector<WorldObject> validated;
+    validated.reserve(objects.size());
+    for(const WorldObject& object:objects) {
+        if(!canPlaceWorldObject(object.type,object.position,object.yaw,object.scale,validated))
+            return fail("World editor layout contains an invalid or overlapping object.");
+        validated.push_back(object);
+    }
 
     const std::string temporary=path+".tmp";
     std::ofstream out(temporary,std::ios::out|std::ios::trunc);
