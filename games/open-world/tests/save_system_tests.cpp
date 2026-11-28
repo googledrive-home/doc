@@ -98,15 +98,15 @@ int main() {
     // Version 1 did not store season or surface fields; it should still load safely.
     {
         std::ofstream legacy(path, std::ios::trunc);
-        legacy << "OPEN_WORLD_SAVE 1\\n"
-               << "PLAYER 0 0 0\\n"
-               << "CAMERA 0 0.24 0 0\\n"
-               << "WORLD 12 0 0.65 0.6 0.45 0 0\\n"
-               << "SESSION -1\\n"
-               << "VEHICLES 0\\n"
-               << "BUILDINGS 0\\n"
-               << "TREES 0\\n"
-               << "END\\n";
+        legacy << "OPEN_WORLD_SAVE 1\n"
+               << "PLAYER 0 0 0\n"
+               << "CAMERA 0 0.24 0 0\n"
+               << "WORLD 12 0 0.65 0.6 0.45 0 0\n"
+               << "SESSION -1\n"
+               << "VEHICLES 0\n"
+               << "BUILDINGS 0\n"
+               << "TREES 0\n"
+               << "END\n";
     }
     SaveGameData legacySave;
     check(loadGame(path, legacySave, &error), "version 1 save files should remain readable");
