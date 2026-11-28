@@ -42,15 +42,25 @@ inline float approach(float value, float target, float maximumDelta) {
 
 inline bool stepCarDynamics(CarDynamicsState& state, const CarControls& controls,
                             const CarTuning& tuning, float dt, float tyreGrip) {
-    const std::array<float, 6> gearRatios{{3.40f, 2.25f, 1.58f, 1.22f, 1.00f, 0.82f}};
+    static constexpr std::array<float, 6> gearRatios{{3.40f, 2.25f, 1.58f, 1.22f, 1.00f, 0.82f}};
+    static constexpr std::array<float, 5> upshiftSpeed{{12.0f,20.0f,29.0f,38.0f,46.0f}};
+    static constexpr std::array<float, 5> downshiftSpeed{{9.0f,16.0f,24.0f,33.0f,41.0f}};
     if (!std::isfinite(dt) || dt < 0.0f || dt > 0.1f ||
         !std::isfinite(controls.throttle) || !std::isfinite(controls.steering) ||
         !std::isfinite(controls.brake) || !std::isfinite(tyreGrip) ||
         !std::isfinite(state.speed) || !std::isfinite(state.yaw) ||
         !std::isfinite(state.lateralSpeed) || !std::isfinite(state.engineRpm) ||
+        state.gear < 0 || state.gear > 6 ||
+        !std::isfinite(tuning.massKg) || !std::isfinite(tuning.peakPowerWatts) ||
+        !std::isfinite(tuning.wheelbaseMetres) || !std::isfinite(tuning.wheelRadiusMetres) ||
+        !std::isfinite(tuning.maxSteeringRadians) || !std::isfinite(tuning.frontalDragArea) ||
+        !std::isfinite(tuning.rollingResistance) || !std::isfinite(tuning.maxBrakeDeceleration) ||
+        !std::isfinite(tuning.maxForwardSpeed) || !std::isfinite(tuning.maxReverseSpeed) ||
         tuning.massKg <= 0.0f || tuning.peakPowerWatts <= 0.0f ||
         tuning.wheelbaseMetres <= 0.1f || tuning.wheelRadiusMetres <= 0.05f ||
-        tuning.maxSteeringRadians <= 0.0f)
+        tuning.maxSteeringRadians <= 0.0f || tuning.frontalDragArea < 0.0f ||
+        tuning.rollingResistance < 0.0f || tuning.maxBrakeDeceleration < 0.0f ||
+        tuning.maxForwardSpeed <= 0.0f || tuning.maxReverseSpeed < 0.0f)
         return false;
 
     const float throttle = std::max(-1.0f, std::min(1.0f, controls.throttle));
@@ -62,16 +72,14 @@ inline bool stepCarDynamics(CarDynamicsState& state, const CarControls& controls
         state.gear = 0;
     } else {
         state.gear = std::max(1, std::min(6, state.gear));
-        while (state.gear < 6 && state.speed > gearRatios.size() * 0.0f +
-               std::array<float,5>{{12.0f,20.0f,29.0f,38.0f,46.0f}}[static_cast<std::size_t>(state.gear-1)])
+        while (state.gear < 6 && state.speed > upshiftSpeed[static_cast<std::size_t>(state.gear-1)])
             ++state.gear;
-        while (state.gear > 1 && state.speed <
-               std::array<float,5>{{9.0f,16.0f,24.0f,33.0f,41.0f}}[static_cast<std::size_t>(state.gear-2)])
+        while (state.gear > 1 && state.speed < downshiftSpeed[static_cast<std::size_t>(state.gear-2)])
             --state.gear;
     }
 
     const float absoluteSpeed = std::abs(state.speed);
-    const float engineForce = throttle * tuning.peakPowerWatts /
+    const float engineForce = throttle * (1.0f - brake) * tuning.peakPowerWatts /
         (tuning.massKg * std::max(absoluteSpeed, 4.0f));
     const float rollingAcceleration = tuning.rollingResistance * 9.81f;
     constexpr float airDensity = 1.225f;
@@ -81,10 +89,13 @@ inline bool stepCarDynamics(CarDynamicsState& state, const CarControls& controls
     float acceleration = engineForce - aerodynamicAcceleration -
         (state.speed > 0.1f ? rollingAcceleration : state.speed < -0.1f ? -rollingAcceleration : 0.0f);
 
-    if (brakingAcceleration > 0.0f)
-        acceleration -= std::copysign(brakingAcceleration, state.speed == 0.0f ? throttle : state.speed);
+    const float previousSpeed = state.speed;
+    if (brakingAcceleration > 0.0f && std::abs(state.speed) > 0.001f)
+        acceleration -= std::copysign(brakingAcceleration, state.speed);
 
     state.speed += acceleration * dt;
+    if (brake > 0.0f && previousSpeed * state.speed < 0.0f)
+        state.speed = 0.0f;
     state.speed = std::max(-tuning.maxReverseSpeed,
                            std::min(tuning.maxForwardSpeed, state.speed));
     if (std::abs(state.speed) < 0.025f && (brake > 0.0f || std::abs(throttle) < 0.01f))
