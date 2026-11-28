@@ -45,6 +45,7 @@ Requires CMake 3.20+, a C++17 compiler and an internet connection on the first c
 - Four seasonal palettes and daylight lengths, six selectable weather states (clear, cloudy, rain, fog, snow and storm), visible snowfall, winter roof/tree cover, accumulating wetness/snow and weather/season-dependent road grip in the native simulation.
 - Native key 7 cycles spring, summer, autumn and winter; key 1 cycles weather. Seasonal and surface state appear in the HUD and are saved with the session.
 - World-layout and environment tests use explicit checks that remain active in Release builds.
+- Save tests cover both save replacement and reading legacy version-1 saves.
 - Save files are written as `open_world_save.dat` in the game working directory. Saves are validated before being applied; incompatible world object counts are rejected.
 - Automated save-system tests cover round-trip persistence, object state, invalid settings and corrupt-file rejection.
 
