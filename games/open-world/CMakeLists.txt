@@ -36,4 +36,8 @@ if(BUILD_TESTING)
     add_executable(OpenWorldNpcTests tests/npc_system_tests.cpp)
     target_include_directories(OpenWorldNpcTests PRIVATE src)
     add_test(NAME npc_system_tests COMMAND OpenWorldNpcTests)
+
+    add_executable(OpenWorldAnimalTests tests/animal_system_tests.cpp)
+    target_include_directories(OpenWorldAnimalTests PRIVATE src)
+    add_test(NAME animal_system_tests COMMAND OpenWorldAnimalTests)
 endif()
