@@ -6,306 +6,536 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <vector>
 
 namespace {
-constexpr int kWidth = 1440;
-constexpr int kHeight = 900;
-constexpr float kPi = 3.14159265f;
+constexpr int kWidth=1440,kHeight=900;
+constexpr float kPi=3.14159265f;
 
 enum class VehicleKind { Car, Bicycle, Plane };
+enum class Weather { Clear, Cloudy, Rain, Fog };
 
+struct Building {
+    float x,z,w,d,h;
+    float health=100.0f;
+};
+struct Tree {
+    float x,z,scale,phase;
+    float sway=0.0f,fall=0.0f;
+    bool falling=false,fallen=false;
+};
 struct Vehicle {
     VehicleKind kind;
     Vector3 position;
-    float yaw = 0.0f;
-    float speed = 0.0f;
-    bool usable = true;
-    bool traffic = false;
+    float yaw=0.0f,speed=0.0f,lean=0.0f,pedalPhase=0.0f,damage=0.0f;
+    float axis=0.0f,direction=1.0f,lane=0.0f;
+    bool usable=true,traffic=false;
 };
-
 struct Walker {
     Vector3 position;
-    float phase = 0.0f;
-    float direction = 1.0f;
+    float direction=1.0f,phase=0.0f,lane=0.0f;
+    bool alongX=true;
 };
 
-Vector3 forward(float yaw) {
-    return {std::sin(yaw), 0.0f, std::cos(yaw)};
-}
+std::vector<Building> gBuildings;
+std::vector<Tree> gTrees;
 
-void box(Vector3 p, Vector3 size, Color color, float yaw = 0.0f) {
+Vector3 forward(float yaw){return {std::sin(yaw),0.0f,std::cos(yaw)};}
+
+void box(Vector3 p,Vector3 size,Color color,float yaw=0.0f){
     rlPushMatrix();
-    rlTranslatef(p.x, p.y, p.z);
-    rlRotatef(yaw * RAD2DEG, 0.0f, 1.0f, 0.0f);
-    DrawCube({0, 0, 0}, size.x, size.y, size.z, color);
+    rlTranslatef(p.x,p.y,p.z);
+    rlRotatef(yaw*RAD2DEG,0.0f,1.0f,0.0f);
+    DrawCube({0,0,0},size.x,size.y,size.z,color);
     rlPopMatrix();
 }
 
-void drawCar(const Vehicle& v, Color paint) {
-    box({v.position.x, v.position.y + 0.72f, v.position.z}, {4.2f, 0.9f, 1.95f}, paint, v.yaw);
-    box({v.position.x, v.position.y + 1.35f, v.position.z - 0.12f}, {2.2f, 0.7f, 1.55f}, {133, 183, 195, 255}, v.yaw);
-    const Vector3 f = forward(v.yaw);
-    const Vector3 r{f.z, 0.0f, -f.x};
-    for (float side : {-1.0f, 1.0f}) {
-        for (float end : {-1.0f, 1.0f}) {
-            const Vector3 p = Vector3Add(v.position, Vector3Add(Vector3Scale(f, end * 1.28f), Vector3Scale(r, side * 1.0f)));
-            box({p.x, v.position.y + 0.42f, p.z}, {0.28f, 0.76f, 0.44f}, BLACK, v.yaw);
+void makeWorldData(){
+    gBuildings.clear();gTrees.clear();
+    for(int x=-800;x<=600;x+=200){
+        for(int z=-800;z<=600;z+=200){
+            const float cx=static_cast<float>(x)+100.0f;
+            const float cz=static_cast<float>(z)+100.0f;
+            const bool downtown=std::abs(cx)<500.0f&&std::abs(cz)<500.0f;
+            const float h=downtown?18.0f+static_cast<float>((std::abs(x/200)+std::abs(z/200))%5)*7.0f:7.0f;
+            gBuildings.push_back({cx,cz,downtown?54.0f:43.0f,downtown?55.0f:43.0f,h,100.0f});
         }
+    }
+    for(int x=850;x<1650;x+=140){
+        for(int z=600;z<1640;z+=140){
+            gBuildings.push_back({static_cast<float>(x)+70.0f,static_cast<float>(z)+70.0f,34.0f,38.0f,6.0f,100.0f});
+        }
+    }
+    unsigned int seed=321;
+    auto random01=[&seed](){seed=seed*1664525u+1013904223u;return static_cast<float>(seed&0x00ffffffu)/16777216.0f;};
+    for(int i=0;i<660;++i){
+        float x=0,z=0;
+        if(i<380){x=-2250.0f+random01()*550.0f;z=250.0f+random01()*1900.0f;}
+        else if(i<500){x=900.0f+random01()*1100.0f;z=-2200.0f+random01()*800.0f;}
+        else{x=-2350.0f+random01()*4700.0f;z=-2350.0f+random01()*4700.0f;}
+        if(std::abs(x)<850.0f&&std::abs(z)<850.0f)continue;
+        if(x>780&&x<1700&&z>530&&z<1700)continue;
+        if(std::hypot(x-1850.0f,z-1750.0f)<430.0f)continue;
+        gTrees.push_back({x,z,0.75f+random01()*1.1f,random01()*6.28f});
     }
 }
 
-void drawBicycle(const Vehicle& v) {
-    const Vector3 f = forward(v.yaw);
-    const Vector3 rear = Vector3Subtract(v.position, f);
-    const Vector3 front = Vector3Add(v.position, f);
-    DrawCylinderEx({rear.x - 0.08f, 0.55f, rear.z}, {rear.x + 0.08f, 0.55f, rear.z}, 0.47f, 0.47f, 12, DARKGRAY);
-    DrawCylinderEx({front.x - 0.08f, 0.55f, front.z}, {front.x + 0.08f, 0.55f, front.z}, 0.47f, 0.47f, 12, DARKGRAY);
-    DrawLine3D({rear.x, 0.55f, rear.z}, {v.position.x, 1.05f, v.position.z}, BLUE);
-    DrawLine3D({front.x, 0.55f, front.z}, {v.position.x, 1.05f, v.position.z}, BLUE);
-    DrawLine3D({v.position.x, 1.05f, v.position.z}, {rear.x, 0.55f, rear.z}, BLUE);
-    DrawCylinder({v.position.x, 1.22f, v.position.z}, 0.1f, 0.1f, 0.15f, 8, MAROON);
-}
-
-void drawPlane(const Vehicle& v) {
-    box(v.position, {1.3f, 0.9f, 10.0f}, WHITE, v.yaw);
-    box({v.position.x, v.position.y + 0.08f, v.position.z + 0.3f}, {16.0f, 0.22f, 1.8f}, SKYBLUE, v.yaw);
-    box({v.position.x, v.position.y + 0.12f, v.position.z - 4.1f}, {5.0f, 0.18f, 1.1f}, SKYBLUE, v.yaw);
-    box({v.position.x, v.position.y + 0.58f, v.position.z - 1.2f}, {1.1f, 0.72f, 2.0f}, {82, 126, 150, 255}, v.yaw);
-}
-
-void drawWorld() {
-    DrawPlane({0, -0.08f, 0}, {open_world::kWorldSize, open_world::kWorldSize}, {99, 137, 94, 255});
-    const Color asphalt{49, 56, 61, 255};
-    const Color centreLine{204, 197, 157, 255};
-
-    for (int i = -4; i <= 4; ++i) {
-        const float p = static_cast<float>(i) * 140.0f;
-        box({p, 0.0f, 0}, {open_world::kRoadWidth, 0.08f, 1180.0f}, asphalt);
-        box({0, 0.0f, p}, {1180.0f, 0.08f, open_world::kRoadWidth}, asphalt);
-        for (int d = -5; d <= 5; ++d) {
-            const float mark = static_cast<float>(d) * 92.0f;
-            box({p, 0.06f, mark}, {0.16f, 0.025f, 7.0f}, centreLine);
-            box({mark, 0.06f, p}, {7.0f, 0.025f, 0.16f}, centreLine);
+void drawCar(const Vehicle& v,Color base){
+    const float d=Clamp(v.damage/100.0f,0.0f,1.0f);
+    Color paint=ColorLerp(base,{80,49,42,255},d*.78f);
+    rlPushMatrix();
+    rlTranslatef(v.position.x,v.position.y,v.position.z);
+    rlRotatef(v.yaw*RAD2DEG,0,1,0);
+    DrawCube({0,.70f,0},4.55f,.68f,2.05f,paint);
+    DrawCube({0,1.10f,.75f},1.65f,.42f,.52f,paint);
+    DrawCube({0,1.08f,-.75f},1.05f,.38f,.5f,paint);
+    DrawCube({0,1.58f,-.06f},2.28f,.9f,1.7f,{115,155,164,255});
+    DrawCube({0,2.04f,-.06f},2.04f,.12f,1.54f,paint);
+    DrawCube({0,.42f,1.04f},4.15f,.18f,.15f,{27,31,34,255});
+    DrawCube({0,.42f,-1.04f},4.15f,.18f,.15f,{27,31,34,255});
+    DrawCube({0,.73f,1.10f},1.18f,.29f,.08f,{28,31,34,255});
+    DrawCube({0,.50f,1.12f},1.55f,.13f,.14f,{171,183,185,255});
+    for(float side:{-1.0f,1.0f}){
+        DrawCube({side*1.2f,1.53f,.02f},.14f,.28f,.3f,paint);
+        DrawCube({side*1.65f,.91f,1.08f},.47f,.18f,.09f,{230,229,202,255});
+        DrawCube({side*1.65f,.91f,-1.08f},.44f,.14f,.08f,{177,55,43,255});
+        DrawCube({side*2.29f,.84f,.68f},.08f,.2f,.32f,{225,226,208,255});
+        for(float z:{-.95f,.95f}){
+            const float wx=side*1.58f;
+            DrawCylinderEx({wx-.16f,.43f,z},{wx+.16f,.43f,z},.43f,.43f,16,BLACK);
+            DrawCylinderEx({wx-.17f,.43f,z},{wx+.17f,.43f,z},.23f,.23f,12,{155,166,170,255});
         }
     }
-
-    // Downtown buildings and a ring of smaller homes.
-    for (int x = -4; x <= 4; ++x) {
-        for (int z = -4; z <= 4; ++z) {
-            const float px = static_cast<float>(x) * 78.0f + 34.0f;
-            const float pz = static_cast<float>(z) * 78.0f + 34.0f;
-            const bool central = std::abs(px) < 190.0f && std::abs(pz) < 190.0f;
-            const float h = central ? 18.0f + static_cast<float>((x * x + z * z) % 5) * 5.0f : 6.2f;
-            const Color wall = central ? Color{125, 143, 154, 255} : Color{199, 178, 143, 255};
-            box({px, h * 0.5f, pz}, central ? Vector3{29, h, 27} : Vector3{23, h, 24}, wall);
-            box({px, h + 0.15f, pz}, {central ? 29.0f : 23.0f, 0.3f, central ? 27.0f : 24.0f}, {66, 78, 87, 255});
-        }
-    }
-
-    // The residential district has short pavements and front gardens.
-    for (int i = 0; i < 28; ++i) {
-        const float x = 240.0f + static_cast<float>(i % 7) * 48.0f;
-        const float z = -260.0f + static_cast<float>(i / 7) * 105.0f;
-        box({x, 3.0f, z}, {19, 6, 22}, {194, 177, 144, 255});
-        box({x, 6.15f, z}, {20, 0.3f, 23}, {77, 68, 60, 255});
-    }
-
-    // Airport runway, taxi lane, terminal and hangar.
-    box({650, 0.0f, 650}, {390, 0.06f, 36}, asphalt);
-    for (int i = -8; i <= 8; ++i)
-        box({650.0f + static_cast<float>(i) * 20.0f, 0.06f, 650}, {10, 0.025f, 0.28f}, WHITE);
-    box({580, 0.0f, 690}, {145, 0.06f, 14}, asphalt);
-    box({480, 3.0f, 610}, {42, 6, 28}, {156, 174, 180, 255});
-    box({810, 5.0f, 650}, {56, 10, 40}, {145, 155, 161, 255});
-
-    // Woodland belt, with a deterministic scatter for repeatable layouts.
-    for (int i = 0; i < 210; ++i) {
-        const float x = -920.0f + static_cast<float>((i * 37) % 390);
-        const float z = 250.0f + static_cast<float>((i * 61) % 660);
-        DrawCylinder({x, 1.4f, z}, 0.34f, 0.25f, 2.8f, 7, {105, 77, 52, 255});
-        DrawSphere({x, 3.55f, z}, 2.25f + static_cast<float>(i % 4) * 0.25f, {53, 105, 65, 255});
-    }
-
-    DrawSphere({-760, 1, -610}, 110, {111, 146, 95, 255});
-    DrawSphere({-620, 1, -760}, 145, {106, 139, 90, 255});
-    DrawSphere({880, 1, -650}, 120, {116, 149, 98, 255});
+    DrawCube({0,.77f,1.15f},3.8f,.11f,.09f,ColorLerp(paint,{95,55,48,255},d));
+    rlPopMatrix();
 }
 
-void drawWalker(const Walker& w) {
-    DrawCylinder({w.position.x, 0.92f, w.position.z}, 0.26f, 0.2f, 0.95f, 7, {67, 127, 158, 255});
-    DrawSphere({w.position.x, 1.63f, w.position.z}, 0.2f, {221, 185, 151, 255});
-    const float step = std::sin(w.phase) * 0.22f;
-    DrawLine3D({w.position.x - 0.12f, 0.55f, w.position.z}, {w.position.x - 0.12f + step, 0.05f, w.position.z}, DARKBLUE);
-    DrawLine3D({w.position.x + 0.12f, 0.55f, w.position.z}, {w.position.x + 0.12f - step, 0.05f, w.position.z}, DARKBLUE);
+void drawBike(const Vehicle& v,bool ridden){
+    rlPushMatrix();
+    rlTranslatef(v.position.x,v.position.y,v.position.z);
+    rlRotatef(v.yaw*RAD2DEG,0,1,0);
+    rlRotatef(v.lean*RAD2DEG,0,0,1);
+    const Color frame={48,150,164,255};
+    for(float z:{-1.05f,1.05f}){
+        DrawCylinderEx({-.09f,.52f,z},{.09f,.52f,z},.46f,.46f,16,BLACK);
+        DrawCylinderEx({-.1f,.52f,z},{.1f,.52f,z},.07f,.07f,10,{166,177,178,255});
+    }
+    DrawLine3D({0,.52f,-1.05f},{0,.52f,1.05f},frame);
+    DrawLine3D({0,.52f,-1.05f},{0,1.08f,0},frame);
+    DrawLine3D({0,.52f,1.05f},{0,1.08f,0},frame);
+    DrawLine3D({0,1.08f,0},{0,1.15f,-.65f},frame);
+    DrawCylinder({0,1.22f,-.48f},.06f,.06f,.35f,8,BLACK);
+    DrawLine3D({-.35f,1.35f,.95f},{.35f,1.35f,.95f},BLACK);
+    if(ridden){
+        DrawCylinder({0,1.55f,-.12f},.25f,.22f,.68f,{48,102,121,255});
+        DrawSphere({0,2.02f,-.18f},.19f,{220,185,151,255});
+        if(std::abs(v.speed)>.8f){
+            const float swing=std::sin(v.pedalPhase)*.48f;
+            DrawLine3D({-.13f,1.38f,-.12f},{-.22f,1.00f+swing,-.42f},DARKBLUE);
+            DrawLine3D({.13f,1.38f,-.12f},{.22f,1.00f-swing,.42f},DARKBLUE);
+            DrawLine3D({-.22f,1.00f+swing,-.42f},{-.22f,.62f,-.2f},BLACK);
+            DrawLine3D({.22f,1.00f-swing,.42f},{.22f,.62f,.22f},BLACK);
+        }else{
+            DrawLine3D({-.13f,1.38f,-.12f},{-.24f,.92f,-.33f},DARKBLUE);
+            DrawLine3D({-.24f,.92f,-.33f},{-.3f,.08f,-.48f},BLACK);
+            DrawLine3D({.13f,1.38f,-.12f},{.22f,.98f,.25f},DARKBLUE);
+            DrawLine3D({.22f,.98f,.25f},{.22f,.62f,.48f},BLACK);
+        }
+        DrawLine3D({-.2f,1.72f,.12f},{-.34f,1.38f,.84f},BEIGE);
+        DrawLine3D({.2f,1.72f,.12f},{.34f,1.38f,.84f},BEIGE);
+    }
+    rlPopMatrix();
 }
-} // namespace
 
-int main() {
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
-    InitWindow(kWidth, kHeight, "Open world | C++ prototype");
-    SetTargetFPS(60);
-    SetExitKey(KEY_NULL);
+void drawPlane(const Vehicle& v){
+    box(v.position,{1.35f,1.1f,10.0f},WHITE,v.yaw);
+    box({v.position.x,v.position.y+.1f,v.position.z+.35f},{16.0f,.22f,1.8f},{100,153,164,255},v.yaw);
+    box({v.position.x,v.position.y+.15f,v.position.z-4.1f},{5.0f,.18f,1.1f},{100,153,164,255},v.yaw);
+    box({v.position.x,v.position.y+.62f,v.position.z-1.15f},{1.25f,.82f,2.1f},{105,148,159,255},v.yaw);
+}
 
-    Camera3D camera{};
-    camera.position = {0.0f, 7.0f, -14.0f};
-    camera.target = {0.0f, 1.0f, 0.0f};
-    camera.up = {0.0f, 1.0f, 0.0f};
-    camera.fovy = 70.0f;
-    camera.projection = CAMERA_PERSPECTIVE;
+void drawWalker(const Walker& w){
+    const Vector3 p=w.position;
+    DrawCylinder({p.x,p.y+.96f,p.z},.27f,.21f,.98f,8,{72,126,155,255});
+    DrawSphere({p.x,p.y+1.66f,p.z},.2f,{221,185,151,255});
+    const float step=std::sin(w.phase)*.25f;
+    DrawLine3D({p.x-.12f,p.y+.55f,p.z},{p.x-.12f+step,p.y+.05f,p.z},DARKBLUE);
+    DrawLine3D({p.x+.12f,p.y+.55f,p.z},{p.x+.12f-step,p.y+.05f,p.z},DARKBLUE);
+}
 
-    Vector3 player{-10.0f, 0.0f, 5.0f};
-    float playerYaw = 0.0f;
-    float cameraYaw = 0.0f;
-    float cameraPitch = 0.25f;
-    float walkSpeed = 0.0f;
-    int activeVehicle = -1;
-    bool captured = false;
+void drawTree(const Tree& tree,float windTime,float windStrength){
+    rlPushMatrix();
+    rlTranslatef(tree.x,0,tree.z);
+    const float fallAngle=tree.falling?tree.fall*1.25f:0.0f;
+    rlRotatef(fallAngle*RAD2DEG,1,0,0);
+    DrawCylinder({0,1.8f*tree.scale,0},.27f*tree.scale,.18f*tree.scale,3.6f*tree.scale,7,{109,79,53,255});
+    rlPushMatrix();
+    const float sway=tree.falling?0.0f:std::sin(windTime*.8f+tree.phase)*.055f*windStrength;
+    rlRotatef(sway*RAD2DEG*8.0f,0,0,1);
+    DrawSphere({0,4.3f*tree.scale,0},2.45f*tree.scale,{54,105,65,255});
+    DrawSphere({.5f*tree.scale,5.35f*tree.scale,.1f},1.65f*tree.scale,{64,119,72,255});
+    DrawSphere({-.55f*tree.scale,5.0f*tree.scale,-.25f},1.7f*tree.scale,{61,112,68,255});
+    rlPopMatrix();
+    rlPopMatrix();
+}
 
-    std::vector<Vehicle> vehicles{
-        {VehicleKind::Car, {0, 0, 0}, 0.0f, 0.0f, true, false},
-        {VehicleKind::Bicycle, {-4, 0, 10}, 0.0f, 0.0f, true, false},
-        {VehicleKind::Plane, {650, 1, 650}, 1.5708f, 0.0f, true, false},
-    };
-    for (int i = 0; i < 8; ++i) {
-        vehicles.push_back({VehicleKind::Car, {-420.0f + i * 115.0f, 0, -280.0f}, 1.5708f, 5.0f + (i % 3), false, true});
-    }
-
-    std::vector<Walker> walkers;
-    for (int i = 0; i < 24; ++i) {
-        const float x = -330.0f + static_cast<float>((i * 53) % 660);
-        const float z = -310.0f + static_cast<float>((i * 71) % 620);
-        walkers.push_back({{x, 0, z}, static_cast<float>(i), (i % 2) ? 1.0f : -1.0f});
-    }
-
-    while (!WindowShouldClose()) {
-        const float dt = std::min(GetFrameTime(), 0.04f);
-        const Vector2 mouse = GetMouseDelta();
-
-        if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
-            captured = !captured;
-            if (captured) DisableCursor(); else EnableCursor();
+void drawWorld(float windTime,float windStrength,Weather weather){
+    DrawPlane({0,-.15f,0},{open_world::kWorldSize,open_world::kWorldSize},{104,137,91,255});
+    const Color asphalt=weather==Weather::Rain?Color{35,45,51,255}:Color{49,56,61,255};
+    const Color lane={205,198,160,255};
+    for(int i=-8;i<=8;++i){
+        const float p=static_cast<float>(i)*200.0f;
+        box({p,0,0},{16,.1f,1700},asphalt);
+        box({0,0,p},{1700,.1f,16},asphalt);
+        for(int j=-8;j<=8;++j){
+            const float m=static_cast<float>(j)*96.0f;
+            box({p,.06f,m},{.16f,.025f,7},lane);
+            box({m,.06f,p},{7,.025f,.16f},lane);
         }
-        if (captured) {
-            cameraYaw -= mouse.x * 0.0025f;
-            cameraPitch = Clamp(cameraPitch + mouse.y * 0.002f, 0.08f, 0.85f);
+    }
+    // Residential district streets and connecting lanes.
+    for(int x=850;x<=1650;x+=140)box({static_cast<float>(x),0,1120},{12,.1f,1120},asphalt);
+    for(int z=600;z<=1640;z+=140)box({1250,0,static_cast<float>(z)},{1000,.1f,12},asphalt);
+    box({1650,0,1120},{12,.1f,1100},asphalt);
+    box({1820,0,1380},{620,.1f,12},asphalt);
+
+    for(const Building& b:gBuildings){
+        Color wall=b.h>10?Color{135,151,157,255}:Color{194,181,151,255};
+        wall=ColorLerp(wall,{77,59,51,255},1.0f-b.health/100.0f);
+        box({b.x,b.h*.5f,b.z},{b.w,b.h,b.d},wall);
+        box({b.x,b.h+.15f,b.z},{b.w*1.05f,.3f,b.d*1.05f},{69,77,80,255});
+        if(b.health<65){
+            box({b.x,b.h*.42f,b.z+b.d*.51f},{b.w*.22f,b.h*.12f,.08f},{54,49,47,255});
         }
+    }
+    // Runway, apron, terminal and hangars, kept clear of the road network.
+    box({1850,.02f,1750},{720,.12f,68},asphalt);
+    for(int i=-12;i<=12;++i)box({1850.0f+i*27.0f,.09f,1750},{13,.025f,.35f},WHITE);
+    box({1510,.02f,1810},{180,.1f,17},asphalt);
+    box({1530,4.0f,1680},{68,8,43},{156,174,180,255});
+    box({2150,6.0f,1780},{76,12,58},{145,155,161,255});
+    for(const Tree& t:gTrees)drawTree(t,windTime,windStrength);
 
-        const float throttle = (IsKeyDown(KEY_W) ? 1.0f : 0.0f) - (IsKeyDown(KEY_S) ? 1.0f : 0.0f);
-        const float steering = (IsKeyDown(KEY_D) ? 1.0f : 0.0f) - (IsKeyDown(KEY_A) ? 1.0f : 0.0f);
+    // Main junction traffic signal housings and phase lamps.
+    const float phase=std::fmod(windTime,24.0f);
+    const bool eastWestGreen=phase<10.0f;
+    for(const Vector3 p: {Vector3{-22,0,-22},Vector3{22,0,22}}){
+        box({p.x,3,p.z},{.3f,6,.3f},{44,52,55,255});
+        box({p.x,6.1f,p.z},{.85f,1.9f,.85f},{26,29,31,255});
+        DrawSphere({p.x,6.6f,p.z+.45f},.22f,eastWestGreen?DARKGRAY:RED);
+        DrawSphere({p.x,5.7f,p.z+.45f},.22f,eastWestGreen?GREEN:DARKGRAY);
+    }
+    // Low rolling terrain away from the built-up districts.
+    DrawSphere({-2050,2,-1600},190,{111,146,95,255});
+    DrawSphere({-1850,2,-1920},230,{106,139,90,255});
+    DrawSphere({2200,2,-1750},185,{116,149,98,255});
+}
 
-        if (IsKeyPressed(KEY_E)) {
-            if (activeVehicle >= 0) {
-                const Vehicle& v = vehicles[static_cast<std::size_t>(activeVehicle)];
-                const Vector3 f = forward(v.yaw);
-                player = Vector3Add(v.position, Vector3{f.z * 2.5f, 0.0f, -f.x * 2.5f});
-                activeVehicle = -1;
-            } else {
-                float nearest = 10.0f;
-                for (std::size_t i = 0; i < 3; ++i) {
-                    const float d = Vector3Distance(player, vehicles[i].position);
-                    if (d < nearest && (vehicles[i].kind != VehicleKind::Plane || vehicles[i].position.y < 3.0f)) {
-                        nearest = d;
-                        activeVehicle = static_cast<int>(i);
-                    }
+bool collidesBuilding(Vector3 p,float radius){
+    for(const Building& b:gBuildings){
+        if(std::abs(p.x-b.x)<b.w*.5f+radius&&std::abs(p.z-b.z)<b.d*.5f+radius)return true;
+    }
+    return false;
+}
+
+bool collidesTree(Vector3 p,float radius,Vehicle* vehicle){
+    for(Tree& t:gTrees){
+        if(t.fallen)continue;
+        if(std::hypot(p.x-t.x,p.z-t.z)<radius+1.0f){
+            if(vehicle&&std::abs(vehicle->speed)>16.0f){
+                t.falling=true;t.fall=0.0f;t.fallen=false;
+                vehicle->damage=Clamp(vehicle->damage+8.0f,0.0f,100.0f);
+                return false;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+bool blocked(Vector3 p,float radius,Vehicle* vehicle){
+    if(collidesBuilding(p,radius)){
+        if(vehicle&&std::abs(vehicle->speed)>1.0f){
+            vehicle->damage=Clamp(vehicle->damage+std::abs(vehicle->speed)*.32f,0.0f,100.0f);
+            for(Building& b:gBuildings){
+                if(std::abs(p.x-b.x)<b.w*.5f+radius&&std::abs(p.z-b.z)<b.d*.5f+radius){
+                    b.health=std::max(0.0f,b.health-std::abs(vehicle->speed)*.12f);break;
                 }
             }
         }
+        return true;
+    }
+    return collidesTree(p,radius,vehicle);
+}
 
-        if (activeVehicle < 0) {
-            const Vector3 f = forward(cameraYaw);
-            const Vector3 r{f.z, 0.0f, -f.x};
-            Vector3 wish = Vector3Zero();
-            if (IsKeyDown(KEY_W)) wish = Vector3Add(wish, f);
-            if (IsKeyDown(KEY_S)) wish = Vector3Subtract(wish, f);
-            if (IsKeyDown(KEY_D)) wish = Vector3Add(wish, r);
-            if (IsKeyDown(KEY_A)) wish = Vector3Subtract(wish, r);
-            if (Vector3LengthSqr(wish) > 0.001f) {
-                wish = Vector3Normalize(wish);
-                const float maximum = IsKeyDown(KEY_LEFT_SHIFT) ? 8.0f : 4.8f;
-                walkSpeed = Lerp(walkSpeed, maximum, 7.0f * dt);
-                player = Vector3Add(player, Vector3Scale(wish, walkSpeed * dt));
-                playerYaw = Lerp(playerYaw, std::atan2(wish.x, wish.z), 10.0f * dt);
-            } else {
-                walkSpeed = Lerp(walkSpeed, 0.0f, 6.0f * dt);
+void drawMinimap(Vector2 player){
+    const int x=GetScreenWidth()-180,y=18,s=160;
+    DrawRectangle(x,y,s,s,{16,31,36,235});
+    for(int p=-800;p<=800;p+=200){
+        const float a=(p+2500.0f)/5000.0f*s;
+        DrawRectangle(x+static_cast<int>(a)-1,y,2,s,{70,83,82,255});
+        DrawRectangle(x,y+static_cast<int>(a)-1,s,2,{70,83,82,255});
+    }
+    const int px=x+static_cast<int>((player.x+2500.0f)/5000.0f*s);
+    const int pz=y+static_cast<int>((player.y+2500.0f)/5000.0f*s);
+    DrawCircle(px,pz,4,{146,227,231,255});
+    DrawRectangleLines(x,y,s,s,{120,155,160,255});
+}
+
+const char* weatherName(Weather w){
+    switch(w){case Weather::Cloudy:return "CLOUDY";case Weather::Rain:return "RAIN";case Weather::Fog:return "FOG";default:return "CLEAR";}
+}
+} // namespace
+
+int main(){
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_MSAA_4X_HINT);
+    InitWindow(kWidth,kHeight,"Open world | 5 km C++ prototype");
+    SetTargetFPS(60);SetExitKey(KEY_NULL);
+    makeWorldData();
+
+    Camera3D camera{};
+    camera.position={0,7,-14};camera.target={0,1,0};camera.up={0,1,0};
+    camera.fovy=70;camera.projection=CAMERA_PERSPECTIVE;
+
+    Vector3 player{-35,0,28};
+    float cameraYaw=0,cameraPitch=.24f,walkSpeed=0,windTime=0,trafficClock=0;
+    float timeOfDay=12.0f,population=.65f,trafficDensity=.6f,windStrength=.45f;
+    int cameraMode=0;bool captured=false,settingsOpen=false,helpOpen=true;
+    Weather weather=Weather::Clear;
+    int activeVehicle=-1,mountTicks=0;
+    bool mounting=false;
+
+    std::vector<Vehicle> vehicles{
+        {VehicleKind::Car,{-18,0,0},0,0,0,0,0,0,0,true,false},
+        {VehicleKind::Bicycle,{-28,0,25},0,0,0,0,0,0,0,true,false},
+        {VehicleKind::Plane,{1850,1,1750},1.5708f,0,0,0,0,0,0,true,false}
+    };
+    for(int i=0;i<14;++i){
+        Vehicle v{};
+        v.kind=i%3==0?VehicleKind::Bicycle:VehicleKind::Car;
+        v.traffic=true;v.usable=false;v.axis=i%2==0?0.0f:1.0f;
+        v.direction=i%4<2?1.0f:-1.0f;v.lane=(i/2%2==0?4.0f:-4.0f);
+        v.position=v.axis==0?Vector3{-900.0f+i*130.0f,0,v.lane}:Vector3{v.lane,0,-900.0f+i*130.0f};
+        v.speed=v.kind==VehicleKind::Car?7.0f+(i%4)*1.5f:3.4f+(i%3)*.5f;
+        vehicles.push_back(v);
+    }
+
+    std::vector<Walker> walkers;
+    for(int i=0;i<40;++i){
+        Walker w{};w.alongX=i%2==0;w.lane=(i/2%2==0?14.0f:-14.0f);
+        w.direction=i%4<2?1.0f:-1.0f;w.position=w.alongX?Vector3{-700.0f+(i*83)%1400,0,w.lane}:Vector3{w.lane,0,-700.0f+(i*71)%1400};
+        w.phase=static_cast<float>(i);walkers.push_back(w);
+    }
+
+    while(!WindowShouldClose()){
+        const float dt=std::min(GetFrameTime(),.04f);
+        windTime+=dt;trafficClock+=dt;
+        const Vector2 mouse=GetMouseDelta();
+        if(IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)){captured=!captured;if(captured)DisableCursor();else EnableCursor();}
+        if(captured&&!settingsOpen){cameraYaw-=mouse.x*.0025f;cameraPitch=Clamp(cameraPitch+mouse.y*.002f,.08f,.85f);}
+        if(IsKeyPressed(KEY_ESCAPE)){if(captured){captured=false;EnableCursor();}}
+        if(IsKeyPressed(KEY_O)){settingsOpen=!settingsOpen;if(settingsOpen){captured=false;EnableCursor();}}
+        if(IsKeyPressed(KEY_F1))helpOpen=!helpOpen;
+        if(IsKeyPressed(KEY_C))cameraMode=(cameraMode+1)%3;
+        if(IsKeyPressed(KEY_ONE))weather=static_cast<Weather>((static_cast<int>(weather)+1)%4);
+        if(IsKeyPressed(KEY_TWO))timeOfDay=std::fmod(timeOfDay+1.0f,24.0f);
+        if(IsKeyPressed(KEY_THREE))population=std::max(0.0f,population-.1f);
+        if(IsKeyPressed(KEY_FOUR))population=std::min(1.0f,population+.1f);
+        if(IsKeyPressed(KEY_FIVE))trafficDensity=std::max(0.0f,trafficDensity-.1f);
+        if(IsKeyPressed(KEY_SIX))trafficDensity=std::min(1.0f,trafficDensity+.1f);
+        if(settingsOpen){if(IsKeyPressed(KEY_LEFT))timeOfDay=std::fmod(timeOfDay+23.75f,24.0f);if(IsKeyPressed(KEY_RIGHT))timeOfDay=std::fmod(timeOfDay+.25f,24.0f);}
+
+        const float throttle=(IsKeyDown(KEY_W)?1.0f:0.0f)-(IsKeyDown(KEY_S)?1.0f:0.0f);
+        // Requested reversed horizontal mapping: A is right, D is left.
+        const float steering=(IsKeyDown(KEY_A)?1.0f:0.0f)-(IsKeyDown(KEY_D)?1.0f:0.0f);
+
+        if(!settingsOpen&&IsKeyPressed(KEY_E)&&activeVehicle<0){
+            float nearest=12.0f;int found=-1;
+            for(int i=0;i<3;++i){
+                const float d=Vector3Distance(player,vehicles[static_cast<std::size_t>(i)].position);
+                if(d<nearest){nearest=d;found=i;}
             }
-        } else {
-            Vehicle& v = vehicles[static_cast<std::size_t>(activeVehicle)];
-            if (v.kind == VehicleKind::Plane) {
-                v.speed = Clamp(v.speed + throttle * 9.0f * dt, 0.0f, 70.0f);
-                v.yaw += steering * dt * (v.position.y > 3.0f ? 0.5f : 0.22f);
-                if (IsKeyDown(KEY_SPACE) && v.speed > 18.0f) v.position.y += 7.0f * dt;
-                if (IsKeyDown(KEY_LEFT_CONTROL)) v.position.y -= 7.0f * dt;
-                v.position.y = Clamp(v.position.y, 1.0f, 420.0f);
-            } else {
-                const float accel = v.kind == VehicleKind::Car ? 14.0f : 7.0f;
-                const float limit = v.kind == VehicleKind::Car ? 42.0f : 18.0f;
-                v.speed = Clamp(v.speed + throttle * accel * dt, -5.0f, limit);
-                v.speed *= std::max(0.0f, 1.0f - (std::abs(throttle) < 0.1f ? 0.8f : 0.16f) * dt);
-                v.yaw += steering * dt * (0.35f + std::abs(v.speed) * 0.035f) * (v.speed < 0 ? -1.0f : 1.0f);
+            if(found>=0){
+                activeVehicle=found;
+                if(vehicles[static_cast<std::size_t>(found)].kind==VehicleKind::Bicycle){mounting=true;mountTicks=0;}
             }
-            const Vector3 f = forward(v.yaw);
-            v.position.x += f.x * v.speed * dt;
-            v.position.z += f.z * v.speed * dt;
-            v.position.x = Clamp(v.position.x, -990.0f, 990.0f);
-            v.position.z = Clamp(v.position.z, -990.0f, 990.0f);
-            player = v.position;
-            playerYaw = v.yaw;
+        }else if(!settingsOpen&&IsKeyPressed(KEY_E)&&activeVehicle>=0){
+            Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
+            if(v.kind!=VehicleKind::Plane||v.position.y<5.0f){
+                const Vector3 f=forward(v.yaw);
+                player=Vector3Add(v.position,{f.z*2.4f,0,-f.x*2.4f});
+                activeVehicle=-1;mounting=false;cameraMode=0;
+            }
         }
 
-        for (std::size_t i = 3; i < vehicles.size(); ++i) {
-            Vehicle& ai = vehicles[i];
-            ai.position.x += ai.speed * dt;
-            if (ai.position.x > 500.0f) ai.position.x = -500.0f;
+        if(activeVehicle<0){
+            const Vector3 f=forward(cameraYaw),right{f.z,0,-f.x};
+            Vector3 wish=Vector3Zero();
+            if(IsKeyDown(KEY_W))wish=Vector3Add(wish,f);
+            if(IsKeyDown(KEY_S))wish=Vector3Subtract(wish,f);
+            if(IsKeyDown(KEY_A))wish=Vector3Add(wish,right);
+            if(IsKeyDown(KEY_D))wish=Vector3Subtract(wish,right);
+            if(Vector3LengthSqr(wish)>.001f){
+                wish=Vector3Normalize(wish);
+                const float maxSpeed=IsKeyDown(KEY_LEFT_SHIFT)?8.0f:4.8f;
+                walkSpeed=Lerp(walkSpeed,maxSpeed,7.0f*dt);
+                Vector3 next=Vector3Add(player,Vector3Scale(wish,walkSpeed*dt));
+                if(!blocked(next,.65f,nullptr))player=next;
+            }else walkSpeed=Lerp(walkSpeed,0.0f,6.0f*dt);
+        }else if(!mounting&&!settingsOpen){
+            Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
+            if(v.kind==VehicleKind::Plane){
+                v.speed=Clamp(v.speed+throttle*10.0f*dt,0.0f,75.0f);
+                v.yaw+=steering*dt*(v.position.y>5?.42f:.2f);
+                if(IsKeyDown(KEY_SPACE)&&v.speed>27)v.position.y+=8.0f*dt;
+                if(IsKeyDown(KEY_LEFT_CONTROL))v.position.y-=7.0f*dt;
+                v.position.y=Clamp(v.position.y,1.0f,600.0f);
+            }else{
+                const float top=v.kind==VehicleKind::Car?52.0f:23.0f;
+                const float accel=v.kind==VehicleKind::Car?13.0f:7.5f;
+                v.speed=Clamp(v.speed+throttle*accel*dt,-8.0f,top);
+                const float drag=(IsKeyDown(KEY_W)||IsKeyDown(KEY_S))?.14f:(v.kind==VehicleKind::Car?.95f:1.6f);
+                v.speed*=std::max(0.0f,1.0f-drag*dt);
+                const float grip=v.kind==VehicleKind::Car?1.0f:0.78f;
+                v.yaw+=steering*dt*(v.kind==VehicleKind::Car?.14f:.16f+std::abs(v.speed)*.018f)*(v.speed<0?-1.0f:1.0f)*grip;
+                v.lean=Lerp(v.lean,-steering*Clamp(std::abs(v.speed)/8.0f,0.0f,1.0f)*(v.kind==VehicleKind::Bicycle?.38f:.10f),dt*6.0f);
+                if(v.kind==VehicleKind::Bicycle)v.pedalPhase+=std::abs(v.speed)*dt*1.8f;
+            }
+            const Vector3 f=forward(v.yaw);
+            Vector3 next=v.position;
+            next.x+=f.x*v.speed*dt;next.z+=f.z*v.speed*dt;
+            if(v.kind==VehicleKind::Plane){
+                next.x=Clamp(next.x,-2490,2490);next.z=Clamp(next.z,-2490,2490);v.position=next;
+            }else if(!blocked(next,v.kind==VehicleKind::Car?2.3f:.9f,&v)){v.position=next;}
+            else{v.speed=-v.speed*.12f;v.yaw+=steering*.10f;}
+            if(v.kind==VehicleKind::Bicycle&&v.speed<.8f)v.lean=Lerp(v.lean,0.0f,dt*4.0f);
+            player=v.position;
         }
-        for (Walker& w : walkers) {
-            w.position.x += w.direction * dt * 0.8f;
-            if (w.position.x > 360.0f || w.position.x < -360.0f) w.direction *= -1.0f;
-            w.phase += dt * 5.0f;
+        if(mounting){
+            ++mountTicks;
+            player=vehicles[static_cast<std::size_t>(activeVehicle)].position;
+            if(mountTicks>45)mounting=false;
         }
 
-        if (activeVehicle >= 0) {
-            const Vehicle& v = vehicles[static_cast<std::size_t>(activeVehicle)];
-            const Vector3 back = Vector3Scale(forward(cameraYaw), -10.0f);
-            camera.position = Vector3Add(v.position, Vector3{back.x, 5.5f + v.position.y * 0.15f, back.z});
-            camera.target = Vector3Add(v.position, {0, 1.1f, 0});
-        } else {
-            const Vector3 back{-std::sin(cameraYaw) * 8.0f, 3.8f + cameraPitch * 3.0f, -std::cos(cameraYaw) * 8.0f};
-            camera.position = Vector3Add(player, back);
-            camera.target = Vector3Add(player, {0, 1.2f, 0});
+        // Lightweight traffic that cruises on marked lanes and waits for its turn at the main signal.
+        const float phase=std::fmod(trafficClock,24.0f);
+        for(std::size_t i=3;i<vehicles.size();++i){
+            Vehicle& ai=vehicles[i];
+            const bool horizontal=ai.axis==0.0f;
+            const float along=horizontal?ai.position.x:ai.position.z;
+            const float across=horizontal?ai.position.z:ai.position.x;
+            const bool green=horizontal?phase<10.0f:(phase>=12.0f&&phase<22.0f);
+            float speed=ai.speed;
+            if(std::abs(across)<12&&std::abs(along)<48&&!green)speed=0.0f;
+            if(horizontal){
+                ai.position.x+=ai.direction*speed*dt;ai.position.z=ai.lane;
+                ai.yaw=ai.direction>0?1.5708f:-1.5708f;
+                if(ai.position.x>980)ai.position.x=-980;if(ai.position.x< -980)ai.position.x=980;
+            }else{
+                ai.position.z+=ai.direction*speed*dt;ai.position.x=ai.lane;
+                ai.yaw=ai.direction>0?0.0f:3.14159f;
+                if(ai.position.z>980)ai.position.z=-980;if(ai.position.z< -980)ai.position.z=980;
+            }
+            if(ai.kind==VehicleKind::Bicycle)ai.pedalPhase+=ai.speed*dt*1.8f;
         }
+        const int activeWalkers=static_cast<int>(walkers.size()*population);
+        for(std::size_t i=0;i<walkers.size();++i){
+            Walker& w=walkers[i];if(static_cast<int>(i)>=activeWalkers)continue;
+            if(w.alongX){w.position.x+=w.direction*1.05f*dt;if(w.position.x>760||w.position.x< -760)w.direction*=-1;}
+            else{w.position.z+=w.direction*1.05f*dt;if(w.position.z>760||w.position.z< -760)w.direction*=-1;}
+            w.phase+=dt*5.0f;
+        }
+        for(Tree& t:gTrees)if(t.falling&&!t.fallen){t.fall=Clamp(t.fall+dt*1.2f,0.0f,1.0f);if(t.fall>=1)t.fallen=true;}
+
+        if(activeVehicle>=0){
+            const Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
+            const Vector3 f=forward(v.yaw);
+            if(cameraMode==1){
+                camera.position=Vector3Add(v.position,{0,v.kind==VehicleKind::Car?1.55f:1.7f,0});
+                camera.target=Vector3Add(camera.position,Vector3Scale(f,10.0f));
+            }else{
+                const float distance=cameraMode==2?14.0f:9.5f;
+                camera.position=Vector3Add(v.position,Vector3{-f.x*distance,4.2f,-f.z*distance});
+                camera.target=Vector3Add(v.position,{0,1.1f,0});
+            }
+        }else{
+            if(cameraMode==1){
+                camera.position=Vector3Add(player,{0,1.65f,0});
+                camera.target=Vector3Add(camera.position,Vector3Scale(forward(cameraYaw),12.0f));
+            }else{
+                const float distance=cameraMode==2?13.0f:8.2f;
+                const Vector3 back{-std::sin(cameraYaw)*distance,3.8f+cameraPitch*3.0f,-std::cos(cameraYaw)*distance};
+                camera.position=Vector3Add(player,back);camera.target=Vector3Add(player,{0,1.2f,0});
+            }
+        }
+
+        const float daylight=Clamp((std::sin(timeOfDay/24.0f*2*kPi-kPi/2)+.16f)*1.08f,.08f,1.0f);
+        const Color sky=weather==Weather::Fog?Color{140,153,151,255}:weather==Weather::Cloudy?Color{117,143,154,255}:daylight<.25f?Color{23,37,57,255}:Color{151,190,210,255};
+        if(weather==Weather::Rain)ClearBackground({91,116,128,255});else ClearBackground(sky);
 
         BeginDrawing();
-        ClearBackground({151, 190, 210, 255});
+        ClearBackground(sky);
         BeginMode3D(camera);
-        drawWorld();
-        for (const Walker& w : walkers) drawWalker(w);
-        for (std::size_t i = 0; i < vehicles.size(); ++i) {
-            const Vehicle& v = vehicles[i];
-            if (v.kind == VehicleKind::Car) drawCar(v, i == 0 ? Color{43, 153, 183, 255} : RED);
-            else if (v.kind == VehicleKind::Bicycle) drawBicycle(v);
+        drawWorld(windTime,windStrength,weather);
+        for(std::size_t i=0;i<walkers.size();++i)if(static_cast<int>(i)<activeWalkers)drawWalker(walkers[i]);
+        for(std::size_t i=0;i<vehicles.size();++i){
+            const Vehicle& v=vehicles[i];
+            if(v.traffic&&i>=3){
+                const int trafficIndex=static_cast<int>(i)-3;
+                if(v.kind==VehicleKind::Car&&trafficIndex>=static_cast<int>(14*trafficDensity))continue;
+                if(v.kind==VehicleKind::Bicycle&&trafficIndex>=static_cast<int>(14*trafficDensity))continue;
+            }
+            if(v.kind==VehicleKind::Car)drawCar(v,i==0?Color{52,132,153,255}:Color{135,145,148,255});
+            else if(v.kind==VehicleKind::Bicycle)drawBike(v,i==1||i>=3&&static_cast<int>(i)%3==0);
             else drawPlane(v);
         }
-        if (activeVehicle < 0) {
-            DrawCylinder({player.x, 0.95f, player.z}, 0.26f, 0.2f, 1.0f, 8, GREEN);
-            DrawSphere({player.x, 1.65f, player.z}, 0.2f, {224, 188, 153, 255});
+        if(activeVehicle<0||mounting){
+            const float step=std::sin(windTime*8.0f)*.24f;
+            DrawCylinder({player.x,.95f,player.z},.26f,.2f,1.0f,8,{50,126,146,255});
+            DrawSphere({player.x,1.65f,player.z},.2f,{224,188,153,255});
+            DrawLine3D({player.x-.12f,.55f,player.z},{player.x-.12f+step,.05f,player.z},DARKBLUE);
+            DrawLine3D({player.x+.12f,.55f,player.z},{player.x+.12f-step,.05f,player.z},DARKBLUE);
         }
         EndMode3D();
 
-        const open_world::Zone zone = open_world::zoneAt({player.x, player.z});
-        DrawRectangle(16, 16, 330, 112, Fade({5, 15, 26, 255}, 0.9f));
-        DrawText("OPEN WORLD", 30, 26, 22, RAYWHITE);
-        DrawText(open_world::zoneName(zone), 32, 56, 13, SKYBLUE);
-        DrawText(TextFormat("POSITION  %.0f / %.0f", player.x, player.z), 32, 82, 13, LIGHTGRAY);
-        const float shownSpeed = activeVehicle >= 0 ? std::abs(vehicles[static_cast<std::size_t>(activeVehicle)].speed) * 3.6f : walkSpeed * 3.6f;
-        DrawRectangle(GetScreenWidth() - 188, GetScreenHeight() - 88, 170, 70, Fade({5, 15, 26, 255}, 0.9f));
-        DrawText(TextFormat("%03.0f", shownSpeed), GetScreenWidth() - 168, GetScreenHeight() - 76, 34, RAYWHITE);
-        DrawText("KM/H", GetScreenWidth() - 62, GetScreenHeight() - 51, 12, SKYBLUE);
-        DrawText("WASD move / drive   E enter or exit   Shift sprint   Right mouse look", 18, GetScreenHeight() - 29, 13, RAYWHITE);
+        const Vector3 shown=activeVehicle>=0?vehicles[static_cast<std::size_t>(activeVehicle)].position:player;
+        const auto zone=open_world::zoneAt({shown.x,shown.z});
+        DrawRectangle(14,14,370,122,Fade({5,15,23,255},.88f));
+        DrawText("OPEN WORLD",28,25,23,RAYWHITE);
+        DrawText(open_world::zoneName(zone),30,55,13,SKYBLUE);
+        DrawText(TextFormat("MAP  5,000 x 5,000 m   POS  %.0f / %.0f",shown.x,shown.z),30,77,12,LIGHTGRAY);
+        DrawText(TextFormat("TIME  %02.0f:%02.0f   WEATHER  %s",std::floor(timeOfDay),std::floor((timeOfDay-std::floor(timeOfDay))*60),weatherName(weather)),30,98,12,LIGHTGRAY);
+        const float shownSpeed=activeVehicle>=0?std::abs(vehicles[static_cast<std::size_t>(activeVehicle)].speed)*3.6f:walkSpeed*3.6f;
+        DrawRectangle(GetScreenWidth()-192,GetScreenHeight()-100,176,80,Fade({5,15,23,255},.9f));
+        DrawText(TextFormat("%03.0f",shownSpeed),GetScreenWidth()-170,GetScreenHeight()-89,34,RAYWHITE);
+        DrawText("KM/H",GetScreenWidth()-66,GetScreenHeight()-64,12,SKYBLUE);
+        if(activeVehicle>=0&&vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Car){
+            const float condition=100.0f-vehicles[static_cast<std::size_t>(activeVehicle)].damage;
+            DrawText(TextFormat("CAR CONDITION  %.0f%%",condition),GetScreenWidth()-275,GetScreenHeight()-18,11,condition<45?RED:GREEN);
+        }
+        drawMinimap({shown.x,shown.z});
+        if(helpOpen){
+            DrawRectangle(14,GetScreenHeight()-72,690,54,Fade({5,15,23,255},.88f));
+            DrawText("W/S MOVE / DRIVE    A RIGHT    D LEFT    SHIFT SPRINT    E ENTER / EXIT    C CAMERA",26,GetScreenHeight()-61,11,RAYWHITE);
+            DrawText("O SETTINGS    1 WEATHER    2 TIME    3/4 POPULATION    5/6 TRAFFIC    F1 HELP",26,GetScreenHeight()-39,11,LIGHTGRAY);
+        }
+        if(settingsOpen){
+            DrawRectangle(GetScreenWidth()/2-235,GetScreenHeight()/2-145,470,290,Fade({5,14,23,255},.96f));
+            DrawRectangleLines(GetScreenWidth()/2-235,GetScreenHeight()/2-145,470,290,{105,171,181,255});
+            DrawText("WORLD SETTINGS",GetScreenWidth()/2-205,GetScreenHeight()/2-122,20,RAYWHITE);
+            DrawText("LEFT / RIGHT  change time by 15 minutes",GetScreenWidth()/2-205,GetScreenHeight()/2-78,13,SKYBLUE);
+            DrawText("1  cycle weather",GetScreenWidth()/2-205,GetScreenHeight()/2-48,13,LIGHTGRAY);
+            DrawText("3 / 4  reduce / increase pedestrians",GetScreenWidth()/2-205,GetScreenHeight()/2-18,13,LIGHTGRAY);
+            DrawText("5 / 6  reduce / increase traffic",GetScreenWidth()/2-205,GetScreenHeight()/2+12,13,LIGHTGRAY);
+            DrawText(TextFormat("Time %.2f  |  %s  |  Population %.0f%%  |  Traffic %.0f%%",timeOfDay,weatherName(weather),population*100,trafficDensity*100),GetScreenWidth()/2-205,GetScreenHeight()/2+52,12,RAYWHITE);
+            DrawText("Press O to close",GetScreenWidth()/2-205,GetScreenHeight()/2+104,12,SKYBLUE);
+        }
+        if(weather==Weather::Rain){
+            for(int i=0;i<90;++i){const int x=GetRandomValue(0,GetScreenWidth()),y=GetRandomValue(0,GetScreenHeight());DrawLine(x,y,x-3,y+9,Fade(SKYBLUE,.32f));}
+        }
         EndDrawing();
     }
 
-    EnableCursor();
-    CloseWindow();
-    return 0;
+    EnableCursor();CloseWindow();return 0;
 }
