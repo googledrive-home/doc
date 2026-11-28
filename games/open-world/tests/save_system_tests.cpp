@@ -43,7 +43,7 @@ int main() {
                                  22.0f, 0.0f, 0.0f, -4.0f, true, false});
     original.vehicles.push_back({1, -12.0f, 0.0f, 8.0f, 2.0f, 4.0f, -0.1f, 9.0f,
                                  0.0f, 0.0f, -1.0f, 0.0f, false, true});
-    original.buildings = {{100.0f}, {73.5f}, {0.0f}};
+    original.buildings = {{100.0f, 0.0f, false, true}, {73.5f, 35.0f, true, false}, {0.0f, 78.0f, true, true}};
     original.trees = {{0.0f, false, false}, {0.6f, true, false}, {1.0f, true, true}};
 
     std::string error;
@@ -75,6 +75,9 @@ int main() {
         }
         check(restored.buildings.size() == 3 && restored.buildings[1].health == 73.5f,
               "building condition should round-trip");
+        check(restored.buildings.size() == 3 && restored.buildings[1].doorAngle == 35.0f &&
+              restored.buildings[1].doorOpen && !restored.buildings[1].lightsOn,
+              "door and light state should round-trip");
         check(restored.trees.size() == 3 && restored.trees[1].falling && !restored.trees[1].fallen,
               "partially fallen tree state should round-trip");
         check(restored.trees.size() == 3 && restored.trees[2].fallen,
