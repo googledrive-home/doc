@@ -12,6 +12,7 @@
 #include "vehicle_customization_system.hpp"
 #include "emergency_system.hpp"
 #include "property_system.hpp"
+#include "aircraft_physics.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
@@ -49,6 +50,9 @@ struct Vehicle {
     float lateralSpeed=0.0f,engineRpm=850.0f,wheelRotation=0.0f,steeringAngle=0.0f;
     int gear=1;
     int paintId=0,engineUpgrade=0,tyreUpgrade=0,suspensionUpgrade=0;
+    float aircraftPitch=0.0f,aircraftRoll=0.0f,aircraftVerticalSpeed=0.0f;
+    float aircraftThrottle=0.0f,aircraftEngineRpm=0.0f;
+    bool aircraftEngineOn=false,landingGearDown=true,flapsExtended=false;
 };
 struct Walker {
     Vector3 position;
@@ -287,11 +291,63 @@ void drawEmergencyVehicle(const open_world::EmergencyResponse& response,float vi
     rlPopMatrix();
 }
 
-void drawPlane(const Vehicle& v){
-    box(v.position,{1.35f,1.1f,10.0f},WHITE,v.yaw);
-    box({v.position.x,v.position.y+.1f,v.position.z+.35f},{16.0f,.22f,1.8f},{100,153,164,255},v.yaw);
-    box({v.position.x,v.position.y+.15f,v.position.z-4.1f},{5.0f,.18f,1.1f},{100,153,164,255},v.yaw);
-    box({v.position.x,v.position.y+.62f,v.position.z-1.15f},{1.25f,.82f,2.1f},{105,148,159,255},v.yaw);
+void drawPlane(const Vehicle& v,float visualTime){
+    rlPushMatrix();
+    rlTranslatef(v.position.x,v.position.y,v.position.z);
+    rlRotatef(v.yaw*RAD2DEG,0.0f,1.0f,0.0f);
+    rlRotatef(v.aircraftRoll*RAD2DEG,0.0f,0.0f,1.0f);
+    rlRotatef(-v.aircraftPitch*RAD2DEG,1.0f,0.0f,0.0f);
+
+    // Fuselage, wings, tail plane and stabiliser.
+    DrawCube({0,0,0},{1.28f,1.0f,9.8f},WHITE);
+    DrawCube({0,.06f,.25f},{15.5f,.19f,1.75f},{100,153,164,255});
+    DrawCube({0,.08f,-4.05f},{5.0f,.16f,1.12f},{100,153,164,255});
+    DrawCube({0,.52f,-4.05f},{.18f,1.5f,1.08f},{100,153,164,255});
+
+    // Cabin and windscreen.
+    DrawCube({0,.62f,-1.15f},{1.32f,.95f,2.28f},{105,148,159,255});
+    DrawCube({0,1.0f,-.45f},{1.18f,.16f,.82f},{55,100,116,255});
+    DrawCube({-.64f,.68f,-1.15f},{.05f,.58f,1.3f},{62,112,128,255});
+    DrawCube({.64f,.68f,-1.15f},{.05f,.58f,1.3f},{62,112,128,255});
+
+    // Ailerons and flaps move with the flight-control surfaces.
+    const float flapAngle=v.flapsExtended?-.18f:0.0f;
+    rlPushMatrix();
+    rlTranslatef(-5.0f,.01f,.82f);
+    rlRotatef(flapAngle*RAD2DEG,1,0,0);
+    DrawCube({0,0,.28f},{4.6f,.11f,.62f},{65,105,119,255});
+    rlPopMatrix();
+    rlPushMatrix();
+    rlTranslatef(5.0f,.01f,.82f);
+    rlRotatef(flapAngle*RAD2DEG,1,0,0);
+    DrawCube({0,0,.28f},{4.6f,.11f,.62f},{65,105,119,255});
+    rlPopMatrix();
+
+    // Landing gear retracts into the wings and nose.
+    if(v.landingGearDown){
+        for(float side:{-1.0f,1.0f}){
+            DrawCylinderEx({side*3.5f,-.08f,-.1f},{side*3.5f,-.82f,-.1f},
+                           .07f,.06f,8,{70,76,79,255});
+            DrawCylinderEx({side*3.5f,-.82f,-.1f},{side*3.5f,-.82f,-.1f},
+                           .28f,.28f,14,BLACK);
+            DrawCylinderEx({side*3.5f,-.82f,-.1f},{side*3.5f,-.82f,-.1f},
+                           .13f,.13f,12,{160,168,170,255});
+        }
+        DrawCylinderEx({0,-.05f,3.65f},{0,-.65f,3.65f},.055f,.05f,8,{70,76,79,255});
+        DrawCylinderEx({0,-.65f,3.65f},{0,-.65f,3.65f},.2f,.2f,12,BLACK);
+    }
+
+    // Nose propeller visibly spins while the engine is running.
+    if(v.aircraftEngineOn){
+        rlPushMatrix();
+        rlTranslatef(0,0,4.98f);
+        rlRotatef(std::fmod(visualTime*1800.0f,360.0f),0,0,1);
+        DrawCube({0,0,0},{.12f,2.2f,.12f},{45,53,57,255});
+        rlPopMatrix();
+    }else{
+        DrawCylinder({0,0,4.98f},.11f,.11f,.25f,10,{45,53,57,255});
+    }
+    rlPopMatrix();
 }
 
 void drawWalker(const Walker& w){
@@ -706,7 +762,9 @@ int main(){
         for(const Vehicle& v:vehicles){
             data.vehicles.push_back({static_cast<int>(v.kind),v.position.x,v.position.y,v.position.z,
                 v.yaw,v.speed,v.lean,v.pedalPhase,v.damage,v.axis,v.direction,v.lane,v.usable,v.traffic,
-                v.paintId,v.engineUpgrade,v.tyreUpgrade,v.suspensionUpgrade});
+                v.paintId,v.engineUpgrade,v.tyreUpgrade,v.suspensionUpgrade,
+                v.aircraftPitch,v.aircraftRoll,v.aircraftVerticalSpeed,v.aircraftThrottle,v.aircraftEngineRpm,
+                v.aircraftEngineOn,v.landingGearDown,v.flapsExtended});
         }
         for(const Building& b:gBuildings)data.buildings.push_back({b.health,b.doorAngle,b.doorOpen,b.lightsOn,b.doorLocked});
         for(const Tree& t:gTrees)data.trees.push_back({t.fall,t.falling,t.fallen});
@@ -763,6 +821,10 @@ int main(){
             v.usable=saved.usable;v.traffic=saved.traffic;
             v.paintId=saved.paintId;v.engineUpgrade=saved.engineUpgrade;
             v.tyreUpgrade=saved.tyreUpgrade;v.suspensionUpgrade=saved.suspensionUpgrade;
+            v.aircraftPitch=saved.aircraftPitch;v.aircraftRoll=saved.aircraftRoll;
+            v.aircraftVerticalSpeed=saved.aircraftVerticalSpeed;v.aircraftThrottle=saved.aircraftThrottle;
+            v.aircraftEngineRpm=saved.aircraftEngineRpm;v.aircraftEngineOn=saved.aircraftEngineOn;
+            v.landingGearDown=saved.landingGearDown;v.flapsExtended=saved.flapsExtended;
         }
         for(std::size_t i=0;i<gBuildings.size();++i){
             gBuildings[i].health=data.buildings[i].health;
@@ -973,7 +1035,7 @@ int main(){
         if(IsKeyPressed(KEY_F1))helpOpen=!helpOpen;
         for(Building& b:gBuildings)if(isEnterableHouse(b))
             b.doorAngle=open_world::animateDoorAngle(b.doorAngle,b.doorOpen,dt);
-        if(IsKeyPressed(KEY_F)||IsKeyPressed(KEY_L)||IsKeyPressed(KEY_K)){
+        if(activeVehicle<0&&(IsKeyPressed(KEY_F)||IsKeyPressed(KEY_L)||IsKeyPressed(KEY_K))){
             int targetHouse=insideHouse?currentHouse:nearestHouseDoor(player);
             if(targetHouse>=0&&static_cast<std::size_t>(targetHouse)<gBuildings.size()){
                 Building& b=gBuildings[static_cast<std::size_t>(targetHouse)];
@@ -1185,11 +1247,25 @@ int main(){
         }else if(activeVehicle>=0&&!mounting&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen&&!propertyMenuOpen&&!missionMenuOpen&&!emergencyMenuOpen){
             Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
             if(v.kind==VehicleKind::Plane){
-                v.speed=Clamp(v.speed+throttle*10.0f*dt,0.0f,75.0f);
-                v.yaw+=steering*dt*(v.position.y>5?.42f:.2f);
-                if(IsKeyDown(KEY_SPACE)&&v.speed>27)v.position.y+=8.0f*dt;
-                if(IsKeyDown(KEY_LEFT_CONTROL))v.position.y-=7.0f*dt;
-                v.position.y=Clamp(v.position.y,1.0f,600.0f);
+                if(IsKeyPressed(KEY_I))v.aircraftEngineOn=!v.aircraftEngineOn;
+                if(IsKeyPressed(KEY_G))v.landingGearDown=!v.landingGearDown;
+                if(IsKeyPressed(KEY_F))v.flapsExtended=!v.flapsExtended;
+                open_world::AircraftDynamicsState flight;
+                flight.speed=v.speed;flight.altitude=v.position.y;flight.yaw=v.yaw;
+                flight.pitch=v.aircraftPitch;flight.roll=v.aircraftRoll;
+                flight.verticalSpeed=v.aircraftVerticalSpeed;flight.throttle=v.aircraftThrottle;
+                flight.engineRpm=v.aircraftEngineRpm;flight.wheelRotation=v.wheelRotation;
+                flight.engineOn=v.aircraftEngineOn;flight.landingGearDown=v.landingGearDown;
+                flight.flapsExtended=v.flapsExtended;
+                const float pitchInput=(IsKeyDown(KEY_UP)?1.0f:0.0f)-(IsKeyDown(KEY_DOWN)?1.0f:0.0f);
+                const open_world::AircraftControls flightControls{throttle,pitchInput,steering};
+                if(open_world::stepAircraftDynamics(flight,flightControls,open_world::AircraftTuning{},
+                                                     dt,weather,windStrength)){
+                    v.speed=flight.speed;v.position.y=flight.altitude;v.yaw=flight.yaw;
+                    v.aircraftPitch=flight.pitch;v.aircraftRoll=flight.roll;
+                    v.aircraftVerticalSpeed=flight.verticalSpeed;v.aircraftThrottle=flight.throttle;
+                    v.aircraftEngineRpm=flight.engineRpm;v.wheelRotation=flight.wheelRotation;
+                }
             }else if(v.kind==VehicleKind::Boat){
                 const float top=open_world::boatSpeedLimit(weather,season);
                 v.speed=Clamp(v.speed+throttle*5.2f*dt,-top*.45f,top);
@@ -1227,8 +1303,10 @@ int main(){
             const Vector3 f=forward(v.yaw);
             Vector3 next=v.position;
             const Vector3 right{f.z,0.0f,-f.x};
-            next.x+=(f.x*v.speed+right.x*v.lateralSpeed)*dt;
-            next.z+=(f.z*v.speed+right.z*v.lateralSpeed)*dt;
+            const float forwardSpeed=v.kind==VehicleKind::Plane?
+                v.speed*std::cos(v.aircraftPitch):v.speed;
+            next.x+=(f.x*forwardSpeed+right.x*v.lateralSpeed)*dt;
+            next.z+=(f.z*forwardSpeed+right.z*v.lateralSpeed)*dt;
             if(v.kind==VehicleKind::Plane){
                 next.x=Clamp(next.x,-2490,2490);next.z=Clamp(next.z,-2490,2490);v.position=next;
             }else if(v.kind==VehicleKind::Boat){
@@ -1385,7 +1463,7 @@ int main(){
             }
             else if(v.kind==VehicleKind::Bicycle)drawBike(v,(i==1&&activeVehicle==1&&!mounting)||(i>=3&&v.traffic));
             else if(v.kind==VehicleKind::Boat)drawBoat(v);
-            else drawPlane(v);
+            else drawPlane(v,windTime);
         }
         if((activeVehicle<0&&!onBus)||mounting){
             const bool swimming=!insideHouse&&open_world::isInWater({player.x,player.z});
@@ -1444,6 +1522,16 @@ int main(){
         DrawRectangle(GetScreenWidth()-192,GetScreenHeight()-100,176,80,Fade({5,15,23,255},.9f));
         DrawText(TextFormat("%03.0f",shownSpeed),GetScreenWidth()-170,GetScreenHeight()-89,34,RAYWHITE);
         DrawText("KM/H",GetScreenWidth()-66,GetScreenHeight()-64,12,SKYBLUE);
+        if(activeVehicle>=0&&vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Plane){
+            const Vehicle& plane=vehicles[static_cast<std::size_t>(activeVehicle)];
+            DrawText(TextFormat("ENGINE %s  RPM %04.0f  THROTTLE %.0f%%",
+                plane.aircraftEngineOn?"ON":"OFF",plane.aircraftEngineRpm,plane.aircraftThrottle*100.0f),
+                GetScreenWidth()-360,GetScreenHeight()-58,11,RAYWHITE);
+            DrawText(TextFormat("ALTITUDE %.0f m  SPEED %.0f km/h  GEAR %s  FLAPS %s",
+                plane.position.y,plane.speed*3.6f,plane.landingGearDown?"DOWN":"UP",
+                plane.flapsExtended?"EXTENDED":"RETRACTED"),
+                GetScreenWidth()-360,GetScreenHeight()-38,11,SKYBLUE);
+        }
         if(activeVehicle>=0&&vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Car){
             const Vehicle& car=vehicles[static_cast<std::size_t>(activeVehicle)];
             const float condition=100.0f-car.damage;
@@ -1454,8 +1542,11 @@ int main(){
         drawMinimap({shown.x,shown.z});
         if(helpOpen){
             DrawRectangle(14,GetScreenHeight()-90,960,72,Fade({5,15,23,255},.88f));
-            DrawText("W/S MOVE    A RIGHT    D LEFT    E INTERACT    F DOOR    L LIGHTS    K LOCK    P PROPERTY",26,GetScreenHeight()-80,11,RAYWHITE);
-            DrawText("O SETTINGS    F2 ACTIVITIES    F3 EMERGENCY    K DISPATCH    1 WEATHER    7 SEASON",26,GetScreenHeight()-58,11,LIGHTGRAY);
+            DrawText("W/S MOVE    A RIGHT    D LEFT    E INTERACT    F DOOR/FLAPS    L LIGHTS    K LOCK    P PROPERTY",26,GetScreenHeight()-80,11,RAYWHITE);
+            DrawText(activeVehicle>=0&&vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Plane?
+                "PLANE: I ENGINE    G LANDING GEAR    F FLAPS    UP/DOWN PITCH    A/D BANK":
+                "O SETTINGS    F2 ACTIVITIES    F3 EMERGENCY    K DISPATCH    1 WEATHER    7 SEASON",
+                26,GetScreenHeight()-58,11,LIGHTGRAY);
             DrawText("F5 SAVE GAME    F9 LOAD GAME    SAVE FILE: open_world_save.dat",26,GetScreenHeight()-36,11,SKYBLUE);
         }
         if(saveMessageTimer>0.0f){
