@@ -72,4 +72,8 @@ if(BUILD_TESTING)
     add_executable(OpenWorldEmergencyTests tests/emergency_system_tests.cpp)
     target_include_directories(OpenWorldEmergencyTests PRIVATE src)
     add_test(NAME emergency_system_tests COMMAND OpenWorldEmergencyTests)
+
+    add_executable(OpenWorldPropertyTests tests/property_system_tests.cpp)
+    target_include_directories(OpenWorldPropertyTests PRIVATE src)
+    add_test(NAME property_system_tests COMMAND OpenWorldPropertyTests)
 endif()
