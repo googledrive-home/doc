@@ -46,6 +46,25 @@ int main(){
           "storm-weather thrust should work");
     check(wet.speed<=storm.speed,"storm weather should reduce thrust performance");
 
+    AircraftDynamicsState stalled;
+    stalled.speed=8.0f;
+    stalled.altitude=100.0f;
+    check(stepAircraftDynamics(stalled,{0.0f,0.0f,0.0f},tuning,.1f,Weather::Clear,0.0f),
+          "low-speed stall update should succeed");
+    check(stalled.altitude<100.0f&&stalled.verticalSpeed<0.0f,
+          "aircraft below stall speed should lose lift and descend");
+
+    AircraftDynamicsState takeoff;
+    takeoff.engineOn=true;
+    takeoff.speed=24.0f;
+    takeoff.altitude=1.0f;
+    takeoff.landingGearDown=true;
+    takeoff.flapsExtended=true;
+    check(stepAircraftDynamics(takeoff,{0.4f,0.08f,0.0f},tuning,.1f,Weather::Clear,0.0f),
+          "takeoff configuration should update");
+    check(takeoff.altitude>=1.0f&&takeoff.speed>24.0f,
+          "powered takeoff run should accelerate without dropping below ground");
+
     AircraftDynamicsState invalid;
     const float before=invalid.altitude;
     check(!stepAircraftDynamics(invalid,{1,0,0},tuning,-.1f,Weather::Clear,0),
