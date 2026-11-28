@@ -11,6 +11,7 @@ The Open world project is a C++17 / raylib game foundation with a browser 3D pre
 - src/npc_system.hpp — deterministic daily NPC activity and destination schedules.
 - src/animal_system.hpp — lightweight wildlife and companion-pet behaviour.
 - src/interior_system.hpp — interior movement boundaries and animated door state.
+- src/water_system.hpp — lake/pond bounds, depth, swimming and boat handling rules.
 - tests/world_layout_tests.cpp — fast world-layout tests.
 - preview.html — browser-based Three.js preview opened from the Home game hub.
 
@@ -46,11 +47,12 @@ Requires CMake 3.20+, a C++17 compiler and an internet connection on the first c
 - Native C++ settings shortcuts: O opens settings, 1 cycles weather, 2 advances time, 3/4 change pedestrians, 5/6 change traffic, C cycles cameras.
 - Native save/load: F5 saves and F9 loads; the most recent session is also restored at startup and saved on exit. Version 2 preserves player/camera state, world settings, all vehicle state, building condition, fallen-tree state, season, surface wetness and snow cover. Version 1 saves remain readable.
 - Four seasonal palettes and daylight lengths, six selectable weather states (clear, cloudy, rain, fog, snow and storm), visible snowfall, winter roof/tree cover, accumulating wetness/snow and weather/season-dependent road grip in the native simulation.
+- First native water/boat pass: a main lake and woodland pond have visible water surfaces; the player can swim through them at a reduced pace, and a motorboat can be boarded with E, steered with A/D and driven with W/S. Boat movement is constrained to navigable water, while storm, fog, rain and winter conditions change handling and speed. Water and boats use simple procedural geometry and are not full fluid physics.
 - First native home-interior pass: the 56 residential plots are recognised as enterable homes; approach a front door and press E to open it, then E again after the animation to enter. The interior contains a living area, kitchen, bedroom and bathroom furnishings. F toggles the door, L toggles interior lights, and E exits after the door opens. Door angle, open/closed state and lighting persist in save files.
 - First native wildlife/pet pass: deer, foxes, rabbits, birds, dogs and cats spawn in simple habitat/residential areas. Animals have low-cost roaming, startle/flee behaviour, birds gain altitude, and a dog companion follows the player. These are procedural placeholder models and basic behaviours, not full animal AI.
 - First native NPC schedule pass: existing pedestrians now switch between sleeping, home, commuting, work, lunch, shopping and evening leisure based on the in-game clock. Time advances continuously at one in-game minute per real second (a 24-minute game day), with key 2 still available for an hour jump. Each pedestrian has a small deterministic schedule offset and moves between simple home/work/cafe/shop waypoints; wet and snowy conditions slow walking.
 - Native key 7 cycles spring, summer, autumn and winter; key 1 cycles weather. Seasonal and surface state appear in the HUD and are saved with the session.
-- World-layout, environment, NPC schedule, animal behaviour and interior/door tests use explicit checks that remain active in Release builds.
+- World-layout, environment, NPC schedule, animal behaviour, interior/door and water tests use explicit checks that remain active in Release builds.
 - Save tests cover both save replacement and reading legacy version-1 saves.
 - Save files are written as `open_world_save.dat` in the game working directory. Saves are validated before being applied; incompatible world object counts are rejected.
 - Automated save-system tests cover round-trip persistence, object state, invalid settings and corrupt-file rejection.
