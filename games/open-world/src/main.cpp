@@ -338,6 +338,15 @@ void drawWorld(float windTime,float windStrength,Weather weather,Season season,f
             box({b.x,b.h*.42f,b.z+b.d*.51f},{b.w*.22f,b.h*.12f,.08f},{54,49,47,255});
         }
     }
+    // Small signposts mark the three usable town businesses.
+    for(const open_world::BusinessSite& site:open_world::kBusinessSites){
+        const Color sign=site.kind==open_world::BusinessKind::GroceryStore?Color{79,145,102,255}:
+            site.kind==open_world::BusinessKind::Cafe?Color{177,112,67,255}:Color{76,119,157,255};
+        DrawCylinder({site.location.x,.08f,site.location.z},2.0f,2.0f,.16f,16,sign);
+        box({site.location.x,2.0f,site.location.z},{.28f,3.8f,.28f},{58,64,65,255});
+        box({site.location.x,4.2f,site.location.z},{5.4f,1.45f,.42f},sign);
+        box({site.location.x,4.2f,site.location.z+.25f},{4.6f,.12f,.04f},WHITE);
+    }
     // Freshwater lake and woodland pond, with gently animated surface highlights.
     drawWaterBody(open_world::kMainLake,weather,season,windTime);
     drawWaterBody(open_world::kWoodlandPond,weather,season,windTime);
@@ -552,6 +561,11 @@ int main(){
     bool insideHouse=false;
     int currentHouse=-1;
     Vector3 houseReturnPosition=player;
+    open_world::EconomyState economy;
+    bool businessMenuOpen=false;
+    int activeBusiness=-1;
+    std::string businessMessage;
+    float businessMessageTimer=0.0f;
 
     // Versioned save/load for the native simulation. The static layout is regenerated
     // deterministically, while mutable vehicle, building and tree state is restored.
@@ -567,6 +581,11 @@ int main(){
         data.season=static_cast<int>(season);data.wetness=wetness;data.snowCover=snowCover;
         data.windStrength=windStrength; data.windTime=windTime; data.trafficClock=trafficClock;
         data.cameraMode=cameraMode; data.weather=static_cast<int>(weather); data.activeVehicle=activeVehicle;
+        data.money=economy.money;data.groceries=economy.groceries;data.meals=economy.meals;
+        data.repairParts=economy.repairParts;data.jobRole=static_cast<int>(economy.job);
+        data.jobBusiness=static_cast<int>(economy.employer);data.hasEmployer=economy.hasEmployer;
+        data.shiftsCompleted=economy.shiftsCompleted;data.lifetimeEarnings=economy.lifetimeEarnings;
+        data.shiftProgressSeconds=economy.shiftProgressSeconds;data.shiftActive=economy.shiftActive;
         for(const Vehicle& v:vehicles){
             data.vehicles.push_back({static_cast<int>(v.kind),v.position.x,v.position.y,v.position.z,
                 v.yaw,v.speed,v.lean,v.pedalPhase,v.damage,v.axis,v.direction,v.lane,v.usable,v.traffic});
@@ -585,6 +604,14 @@ int main(){
         season=static_cast<Season>(data.season);wetness=data.wetness;snowCover=data.snowCover;
         windStrength=data.windStrength;windTime=data.windTime;trafficClock=data.trafficClock;
         cameraMode=data.cameraMode;weather=static_cast<Weather>(data.weather);activeVehicle=data.activeVehicle;
+        economy.money=data.money;economy.groceries=data.groceries;economy.meals=data.meals;
+        economy.repairParts=data.repairParts;economy.job=static_cast<open_world::JobRole>(data.jobRole);
+        economy.employer=static_cast<open_world::BusinessKind>(data.jobBusiness);
+        economy.hasEmployer=data.hasEmployer;economy.shiftsCompleted=data.shiftsCompleted;
+        economy.lifetimeEarnings=data.lifetimeEarnings;economy.shiftProgressSeconds=data.shiftProgressSeconds;
+        economy.shiftActive=data.shiftActive;
+        businessMenuOpen=economy.shiftActive;
+        activeBusiness=economy.hasEmployer?static_cast<int>(economy.employer):-1;
         mounting=false;mountTicks=0;
         for(std::size_t i=0;i<vehicles.size();++i){
             const auto& saved=data.vehicles[i];Vehicle& v=vehicles[i];
@@ -636,8 +663,17 @@ int main(){
         const float dt=std::min(GetFrameTime(),.04f);
         windTime+=dt;trafficClock+=dt;
         timeOfDay=std::fmod(timeOfDay+dt/60.0f,24.0f); // One in-game minute per real second.
+        const int minuteOfDay=static_cast<int>(timeOfDay*60.0f)%1440;
         open_world::updateSurfaceConditions(season,weather,dt,wetness,snowCover);
         saveMessageTimer=std::max(0.0f,saveMessageTimer-dt);
+        businessMessageTimer=std::max(0.0f,businessMessageTimer-dt);
+        if(economy.shiftActive){
+            int wage=0;
+            if(open_world::advanceWorkShift(economy,dt,&wage)){
+                businessMessage=TextFormat("SHIFT COMPLETE  +$%d",wage);
+                businessMessageTimer=5.0f;
+            }
+        }
         if(IsKeyPressed(KEY_F5))saveNow();
         if(IsKeyPressed(KEY_F9))loadNow();
         const Vector2 mouse=GetMouseDelta();
@@ -666,11 +702,55 @@ int main(){
         if(IsKeyPressed(KEY_SIX))trafficDensity=std::min(1.0f,trafficDensity+.1f);
         if(settingsOpen){if(IsKeyPressed(KEY_LEFT))timeOfDay=std::fmod(timeOfDay+23.75f,24.0f);if(IsKeyPressed(KEY_RIGHT))timeOfDay=std::fmod(timeOfDay+.25f,24.0f);}
 
+        if(businessMenuOpen&&activeBusiness>=0&&activeBusiness<3){
+            const auto business=static_cast<open_world::BusinessKind>(activeBusiness);
+            if(IsKeyPressed(KEY_B)){
+                const auto product=business==open_world::BusinessKind::GroceryStore?open_world::Product::Groceries:
+                    business==open_world::BusinessKind::Cafe?open_world::Product::Meal:open_world::Product::RepairParts;
+                const int quantity=business==open_world::BusinessKind::GroceryStore?3:1;
+                const bool bought=open_world::purchaseProduct(economy,business,product,quantity,minuteOfDay);
+                businessMessage=bought?"PURCHASE COMPLETE":open_world::businessIsOpen(business,minuteOfDay)?
+                    "NOT ENOUGH CASH OR STOCK LIMIT":"BUSINESS IS CLOSED";
+                businessMessageTimer=3.0f;
+            }
+            if(IsKeyPressed(KEY_J)){
+                if(!economy.hasEmployer){
+                    if(open_world::applyForJob(economy,business,minuteOfDay))
+                        businessMessage=TextFormat("HIRED: %s",open_world::jobName(economy.job));
+                    else businessMessage="JOB APPLICATION NOT AVAILABLE RIGHT NOW";
+                }else if(economy.employer!=business){
+                    businessMessage="YOU ALREADY HAVE A DIFFERENT JOB";
+                }else if(open_world::startWorkShift(economy,business,minuteOfDay)){
+                    businessMessage="SHIFT STARTED  (2 MINUTES)";
+                }else{
+                    businessMessage="SHIFT CANNOT START: CHECK OPENING HOURS";
+                }
+                businessMessageTimer=4.0f;
+            }
+            if(IsKeyPressed(KEY_R)){
+                if(business==open_world::BusinessKind::Garage){
+                    float& damage=vehicles[0].damage;
+                    if(damage<=0.0f){
+                        businessMessage="YOUR CAR DOES NOT NEED REPAIR";
+                    }else if(open_world::repairVehicle(economy,business,damage,minuteOfDay)){
+                        businessMessage="VEHICLE REPAIRED";
+                    }else{
+                        businessMessage="REPAIR UNAVAILABLE OR NOT ENOUGH CASH";
+                    }
+                }else businessMessage="REPAIRS ARE ONLY AVAILABLE AT THE GARAGE";
+                businessMessageTimer=4.0f;
+            }
+        }
         const float throttle=(IsKeyDown(KEY_W)?1.0f:0.0f)-(IsKeyDown(KEY_S)?1.0f:0.0f);
         // Requested reversed horizontal mapping: A is right, D is left.
         const float steering=(IsKeyDown(KEY_A)?1.0f:0.0f)-(IsKeyDown(KEY_D)?1.0f:0.0f);
 
-        if(!settingsOpen&&IsKeyPressed(KEY_E)&&insideHouse&&currentHouse>=0){
+        if(!settingsOpen&&IsKeyPressed(KEY_E)&&businessMenuOpen){
+            if(economy.shiftActive){
+                businessMessage="FINISH YOUR ACTIVE SHIFT BEFORE LEAVING";
+                businessMessageTimer=3.0f;
+            }else{businessMenuOpen=false;activeBusiness=-1;}
+        }else if(!settingsOpen&&IsKeyPressed(KEY_E)&&insideHouse&&currentHouse>=0){
             Building& house=gBuildings[static_cast<std::size_t>(currentHouse)];
             if(house.doorAngle>=65.0f){
                 insideHouse=false;currentHouse=-1;player=houseReturnPosition;cameraMode=0;
@@ -696,6 +776,12 @@ int main(){
                         insideHouse=true;currentHouse=houseIndex;cameraMode=0;
                         player={house.x,0.0f,house.z+house.d*.5f-5.0f};
                     }
+                }else{
+                    const int businessIndex=open_world::nearestBusiness({player.x,player.z});
+                    if(businessIndex>=0){
+                        activeBusiness=businessIndex;
+                        businessMenuOpen=true;
+                    }
                 }
             }
         }else if(!settingsOpen&&IsKeyPressed(KEY_E)&&activeVehicle>=0){
@@ -707,7 +793,7 @@ int main(){
             }
         }
 
-        if(activeVehicle<0){
+        if(activeVehicle<0&&!businessMenuOpen&&!economy.shiftActive){
             const Vector3 f=forward(cameraYaw),right{f.z,0,-f.x};
             Vector3 wish=Vector3Zero();
             if(IsKeyDown(KEY_W))wish=Vector3Add(wish,f);
@@ -732,7 +818,7 @@ int main(){
                     }
                 }else if(!blocked(next,.65f,nullptr))player=next;
             }else walkSpeed=Lerp(walkSpeed,0.0f,6.0f*dt);
-        }else if(!mounting&&!settingsOpen){
+        }else if(activeVehicle>=0&&!mounting&&!settingsOpen&&!businessMenuOpen){
             Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
             if(v.kind==VehicleKind::Plane){
                 v.speed=Clamp(v.speed+throttle*10.0f*dt,0.0f,75.0f);
@@ -818,7 +904,6 @@ int main(){
         for(open_world::AnimalAgent& animal:animals)
             open_world::updateAnimal(animal,dt,{animalFocus.x,animalFocus.z},activeVehicle>=0);
         const int activeWalkers=static_cast<int>(walkers.size()*population);
-        const int minuteOfDay=static_cast<int>(timeOfDay*60.0f)%1440;
         const float pedestrianSpeed=1.05f*(1.0f-wetness*.12f-snowCover*.18f);
         for(std::size_t i=0;i<walkers.size();++i){
             Walker& w=walkers[i];
@@ -922,13 +1007,16 @@ int main(){
 
         const Vector3 shown=activeVehicle>=0?vehicles[static_cast<std::size_t>(activeVehicle)].position:player;
         const auto zone=open_world::zoneAt({shown.x,shown.z});
-        DrawRectangle(14,14,410,166,Fade({5,15,23,255},.88f));
+        DrawRectangle(14,14,470,190,Fade({5,15,23,255},.88f));
         DrawText("OPEN WORLD",28,25,23,RAYWHITE);
         DrawText(open_world::zoneName(zone),30,55,13,SKYBLUE);
         DrawText(TextFormat("MAP  5,000 x 5,000 m   POS  %.0f / %.0f",shown.x,shown.z),30,77,12,LIGHTGRAY);
         DrawText(TextFormat("TIME  %02.0f:%02.0f   WEATHER  %s",std::floor(timeOfDay),std::floor((timeOfDay-std::floor(timeOfDay))*60),weatherName(weather)),30,98,12,LIGHTGRAY);
         DrawText(TextFormat("SEASON  %s   WET  %.0f%%   SNOW  %.0f%%",open_world::seasonName(season),wetness*100,snowCover*100),30,119,12,LIGHTGRAY);
         DrawText(TextFormat("MODE  %s   CAMERA  %s",insideHouse?"INTERIOR":activeVehicle<0?(open_world::isInWater({shown.x,shown.z})?"SWIMMING":"WALK"):vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Car?"CAR":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Bicycle?"BICYCLE":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Boat?"BOAT":"AIRCRAFT",cameraMode==0?"FOLLOW":cameraMode==1?"FIRST PERSON":"CINEMATIC"),30,140,12,SKYBLUE);
+        DrawText(TextFormat("CASH $%d   GROCERIES %d   MEALS %d",economy.money,economy.groceries,economy.meals),30,162,12,{184,226,186,255});
+        if(economy.shiftActive)
+            DrawText(TextFormat("WORK SHIFT  %.0f / 120 sec",economy.shiftProgressSeconds),30,179,10,SKYBLUE);
         const float shownSpeed=activeVehicle>=0?std::abs(vehicles[static_cast<std::size_t>(activeVehicle)].speed)*3.6f:walkSpeed*3.6f;
         DrawRectangle(GetScreenWidth()-192,GetScreenHeight()-100,176,80,Fade({5,15,23,255},.9f));
         DrawText(TextFormat("%03.0f",shownSpeed),GetScreenWidth()-170,GetScreenHeight()-89,34,RAYWHITE);
@@ -965,6 +1053,32 @@ int main(){
             DrawText(TextFormat("%s | Wet %.0f%% | Snow %.0f%%",open_world::seasonName(season),wetness*100,snowCover*100),GetScreenWidth()/2-205,GetScreenHeight()/2+48,12,RAYWHITE);
             DrawText(TextFormat("Time %.2f | %s | Population %.0f%% | Traffic %.0f%%",timeOfDay,weatherName(weather),population*100,trafficDensity*100),GetScreenWidth()/2-205,GetScreenHeight()/2+72,12,RAYWHITE);
             DrawText("Press O to close",GetScreenWidth()/2-205,GetScreenHeight()/2+125,12,SKYBLUE);
+        }
+        if(businessMenuOpen&&activeBusiness>=0&&activeBusiness<3){
+            const auto business=static_cast<open_world::BusinessKind>(activeBusiness);
+            const bool isOpen=open_world::businessIsOpen(business,minuteOfDay);
+            const char* stock=business==open_world::BusinessKind::GroceryStore?"Groceries x3 ($30)":
+                business==open_world::BusinessKind::Cafe?"Meal x1 ($14)":"Repair parts x1 ($35)";
+            DrawRectangle(GetScreenWidth()/2-245,GetScreenHeight()/2-155,490,310,Fade({5,14,23,255},.97f));
+            DrawRectangleLines(GetScreenWidth()/2-245,GetScreenHeight()/2-155,490,310,{105,171,181,255});
+            DrawText(open_world::businessName(business),GetScreenWidth()/2-215,GetScreenHeight()/2-130,22,RAYWHITE);
+            DrawText(isOpen?"OPEN NOW":"CLOSED",GetScreenWidth()/2+125,GetScreenHeight()/2-125,12,isOpen?GREEN:RED);
+            DrawText(TextFormat("Cash: $%d",economy.money),GetScreenWidth()/2-215,GetScreenHeight()/2-91,15,{184,226,186,255});
+            DrawText(TextFormat("Inventory: groceries %d | meals %d | repair parts %d",
+                economy.groceries,economy.meals,economy.repairParts),GetScreenWidth()/2-215,GetScreenHeight()/2-65,12,LIGHTGRAY);
+            DrawText(TextFormat("Your job: %s",open_world::jobName(economy.job)),GetScreenWidth()/2-215,GetScreenHeight()/2-38,13,SKYBLUE);
+            if(economy.hasEmployer)
+                DrawText(TextFormat("Employer: %s",open_world::businessName(economy.employer)),GetScreenWidth()/2-215,GetScreenHeight()/2-15,12,LIGHTGRAY);
+            DrawText(TextFormat("B  Buy %s",stock),GetScreenWidth()/2-215,GetScreenHeight()/2+22,13,RAYWHITE);
+            DrawText("J  Apply for a job / start your next shift",GetScreenWidth()/2-215,GetScreenHeight()/2+50,13,RAYWHITE);
+            if(business==open_world::BusinessKind::Garage)
+                DrawText("R  Repair your starter car (cost depends on damage)",GetScreenWidth()/2-215,GetScreenHeight()/2+78,12,RAYWHITE);
+            if(economy.shiftActive)
+                DrawText(TextFormat("SHIFT IN PROGRESS  %.0f / 120 seconds",economy.shiftProgressSeconds),
+                    GetScreenWidth()/2-215,GetScreenHeight()/2+104,12,SKYBLUE);
+            DrawText("E  Close business",GetScreenWidth()/2-215,GetScreenHeight()/2+131,12,SKYBLUE);
+            if(businessMessageTimer>0.0f)
+                DrawText(businessMessage.c_str(),GetScreenWidth()/2-215,GetScreenHeight()/2+151,11,YELLOW);
         }
         if(weather==Weather::Rain||weather==Weather::Storm){
             const int drops=weather==Weather::Storm?150:90;
