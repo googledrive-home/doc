@@ -40,4 +40,8 @@ if(BUILD_TESTING)
     add_executable(OpenWorldAnimalTests tests/animal_system_tests.cpp)
     target_include_directories(OpenWorldAnimalTests PRIVATE src)
     add_test(NAME animal_system_tests COMMAND OpenWorldAnimalTests)
+
+    add_executable(OpenWorldInteriorTests tests/interior_system_tests.cpp)
+    target_include_directories(OpenWorldInteriorTests PRIVATE src)
+    add_test(NAME interior_system_tests COMMAND OpenWorldInteriorTests)
 endif()
