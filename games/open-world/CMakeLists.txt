@@ -52,4 +52,8 @@ if(BUILD_TESTING)
     add_executable(OpenWorldVehiclePhysicsTests tests/vehicle_physics_tests.cpp)
     target_include_directories(OpenWorldVehiclePhysicsTests PRIVATE src)
     add_test(NAME vehicle_physics_tests COMMAND OpenWorldVehiclePhysicsTests)
+
+    add_executable(OpenWorldEconomyTests tests/economy_system_tests.cpp)
+    target_include_directories(OpenWorldEconomyTests PRIVATE src)
+    add_test(NAME economy_system_tests COMMAND OpenWorldEconomyTests)
 endif()
