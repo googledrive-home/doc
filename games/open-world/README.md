@@ -15,6 +15,7 @@ The Open world project is a C++17 / raylib game foundation with a browser 3D pre
 - src/vehicle_physics.hpp — lightweight car drivetrain, braking, steering, drag and tyre-grip model.
 - src/economy_system.hpp — store purchases, starter jobs, timed shifts and garage repair costs.
 - src/public_transport_system.hpp — timed town-bus route, stops, fares and passenger boarding rules.
+- src/mission_system.hpp — checkpoint activities, time limits and cash rewards.
 - tests/world_layout_tests.cpp — fast world-layout tests.
 - preview.html — browser-based Three.js preview opened from the Home game hub.
 
@@ -50,6 +51,7 @@ Requires CMake 3.20+, a C++17 compiler and an internet connection on the first c
 - Native C++ settings shortcuts: O opens settings, 1 cycles weather, 2 advances time, 3/4 change pedestrians, 5/6 change traffic, C cycles cameras.
 - Native save/load: F5 saves and F9 loads; the most recent session is also restored at startup and saved on exit. Version 2 preserves player/camera state, world settings, all vehicle state, building condition, fallen-tree state, season, surface wetness and snow cover. Version 1 saves remain readable.
 - Four seasonal palettes and daylight lengths, six selectable weather states (clear, cloudy, rain, fog, snow and storm), visible snowfall, winter roof/tree cover, accumulating wetness/snow and weather/season-dependent road grip in the native simulation.
+- First native mission/activity pass: City Loop, Airport Run and Woodland Trip provide checkpoint routes with time limits and cash rewards. F2 opens the activity panel, Left/Right select a route, K starts it and M cancels an active attempt. Progress and completion rewards are saved. A player-created mission editor is still outstanding.
 - First native public transport pass: one town bus loops through eight marked stops in the downtown grid, dwells at each stop, and can be boarded/exited with E. Tickets cost $3 and update the player wallet; the passenger camera follows the bus and the HUD shows its stop/passenger count. Save format version 5 also preserves the bus route position, stop timer and passenger state. This is one bus route only; taxis, trains and route planning remain future work.
 - First native economy pass: the downtown map now has a corner shop, cafe and garage interaction system, groceries/meals/repair parts inventory, job applications, 120-second starter shifts with wages and paid vehicle repair. Money, inventory, job and shift progress persist in save format version 5; versions 1–4 remain readable.
 - First native car-dynamics pass: the player car now uses a tested power/drag/rolling-resistance model, automatic six-speed gearing, brake input (Space), steering geometry, grip-limited yaw and low-grip lateral slip. Gear and RPM are shown in the HUD. This remains a lightweight approximation, not full suspension, differential or tyre-contact physics.
@@ -58,7 +60,7 @@ Requires CMake 3.20+, a C++17 compiler and an internet connection on the first c
 - First native wildlife/pet pass: deer, foxes, rabbits, birds, dogs and cats spawn in simple habitat/residential areas. Animals have low-cost roaming, startle/flee behaviour, birds gain altitude, and a dog companion follows the player. These are procedural placeholder models and basic behaviours, not full animal AI.
 - First native NPC schedule pass: existing pedestrians now switch between sleeping, home, commuting, work, lunch, shopping and evening leisure based on the in-game clock. Time advances continuously at one in-game minute per real second (a 24-minute game day), with key 2 still available for an hour jump. Each pedestrian has a small deterministic schedule offset and moves between simple home/work/cafe/shop waypoints; wet and snowy conditions slow walking.
 - Native key 7 cycles spring, summer, autumn and winter; key 1 cycles weather. Seasonal and surface state appear in the HUD and are saved with the session.
-- World-layout, environment, NPC schedule, animal behaviour, interior/door, water and car-physics, economy and bus-route tests use explicit checks that remain active in Release builds.
+- World-layout, environment, NPC schedule, animal behaviour, interior/door, water and car-physics, economy, bus-route and mission tests use explicit checks that remain active in Release builds.
 - Save tests cover save replacement, legacy version-1 migration, house state, wallet/job data, bus passenger state and active shift progress.
 - Save files are written as `open_world_save.dat` in the game working directory. Saves are validated before being applied; incompatible world object counts are rejected.
 - Automated save-system tests cover round-trip persistence, object state, invalid settings and corrupt-file rejection.
