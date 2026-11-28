@@ -5,6 +5,7 @@
 #include "animal_system.hpp"
 #include "interior_system.hpp"
 #include "water_system.hpp"
+#include "vehicle_physics.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
@@ -37,6 +38,8 @@ struct Vehicle {
     VehicleKind kind;
     Vector3 position;
     float yaw=0.0f,speed=0.0f,lean=0.0f,pedalPhase=0.0f,damage=0.0f;
+    float lateralSpeed=0.0f,engineRpm=850.0f,wheelRotation=0.0f,steeringAngle=0.0f;
+    int gear=1;
     float axis=0.0f,direction=1.0f,lane=0.0f;
     bool usable=true,traffic=false;
 };
@@ -581,6 +584,7 @@ int main(){
             v.kind=static_cast<VehicleKind>(saved.kind);v.position={saved.x,saved.y,saved.z};
             v.yaw=saved.yaw;v.speed=saved.speed;v.lean=saved.lean;v.pedalPhase=saved.pedalPhase;
             v.damage=saved.damage;v.axis=saved.axis;v.direction=saved.direction;v.lane=saved.lane;
+            v.lateralSpeed=0.0f;v.engineRpm=850.0f;v.wheelRotation=0.0f;v.steeringAngle=0.0f;v.gear=1;
             v.usable=saved.usable;v.traffic=saved.traffic;
         }
         for(std::size_t i=0;i<gBuildings.size();++i){
@@ -736,20 +740,32 @@ int main(){
                 v.speed*=std::max(0.0f,1.0f-drag*dt);
                 v.yaw+=steering*dt*open_world::boatTurnRate(weather,windStrength)*
                     Clamp(std::abs(v.speed)/4.0f,0.0f,1.0f)*(v.speed<0?-1.0f:1.0f);
+            }else if(v.kind==VehicleKind::Car){
+                open_world::CarDynamicsState dynamics{v.speed,v.yaw,v.lateralSpeed,
+                    v.engineRpm,v.wheelRotation,v.steeringAngle,v.gear};
+                const open_world::CarControls controls{throttle,steering,IsKeyDown(KEY_SPACE)?1.0f:0.0f};
+                const float tyreGrip=open_world::roadGrip(season,weather,wetness,snowCover);
+                if(open_world::stepCarDynamics(dynamics,controls,open_world::CarTuning{},dt,tyreGrip)){
+                    v.speed=dynamics.speed;v.yaw=dynamics.yaw;v.lateralSpeed=dynamics.lateralSpeed;
+                    v.engineRpm=dynamics.engineRpm;v.gear=dynamics.gear;
+                    v.wheelRotation=dynamics.wheelRotation;v.steeringAngle=dynamics.steeringAngle;
+                }
             }else{
-                const float top=v.kind==VehicleKind::Car?52.0f:23.0f;
-                const float accel=v.kind==VehicleKind::Car?13.0f:7.5f;
+                const float top=23.0f;
+                const float accel=7.5f;
                 v.speed=Clamp(v.speed+throttle*accel*dt,-8.0f,top);
-                const float drag=(IsKeyDown(KEY_W)||IsKeyDown(KEY_S))?.14f:(v.kind==VehicleKind::Car?.95f:1.6f);
+                const float drag=(IsKeyDown(KEY_W)||IsKeyDown(KEY_S))?.14f:1.6f;
                 v.speed*=std::max(0.0f,1.0f-drag*dt);
-                const float grip=(v.kind==VehicleKind::Car?1.0f:0.78f)*open_world::roadGrip(season,weather,wetness,snowCover);
-                v.yaw+=steering*dt*(v.kind==VehicleKind::Car?.14f:.16f+std::abs(v.speed)*.018f)*(v.speed<0?-1.0f:1.0f)*grip;
-                v.lean=Lerp(v.lean,-steering*Clamp(std::abs(v.speed)/8.0f,0.0f,1.0f)*(v.kind==VehicleKind::Bicycle?.38f:.10f),dt*6.0f);
-                if(v.kind==VehicleKind::Bicycle)v.pedalPhase+=std::abs(v.speed)*dt*1.8f;
+                const float grip=0.78f*open_world::roadGrip(season,weather,wetness,snowCover);
+                v.yaw+=steering*dt*(.16f+std::abs(v.speed)*.018f)*(v.speed<0?-1.0f:1.0f)*grip;
+                v.lean=Lerp(v.lean,-steering*Clamp(std::abs(v.speed)/8.0f,0.0f,1.0f)*.38f,dt*6.0f);
+                v.pedalPhase+=std::abs(v.speed)*dt*1.8f;
             }
             const Vector3 f=forward(v.yaw);
             Vector3 next=v.position;
-            next.x+=f.x*v.speed*dt;next.z+=f.z*v.speed*dt;
+            const Vector3 right{f.z,0.0f,-f.x};
+            next.x+=(f.x*v.speed+right.x*v.lateralSpeed)*dt;
+            next.z+=(f.z*v.speed+right.z*v.lateralSpeed)*dt;
             if(v.kind==VehicleKind::Plane){
                 next.x=Clamp(next.x,-2490,2490);next.z=Clamp(next.z,-2490,2490);v.position=next;
             }else if(v.kind==VehicleKind::Boat){
@@ -911,7 +927,10 @@ int main(){
         DrawText(TextFormat("%03.0f",shownSpeed),GetScreenWidth()-170,GetScreenHeight()-89,34,RAYWHITE);
         DrawText("KM/H",GetScreenWidth()-66,GetScreenHeight()-64,12,SKYBLUE);
         if(activeVehicle>=0&&vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Car){
-            const float condition=100.0f-vehicles[static_cast<std::size_t>(activeVehicle)].damage;
+            const Vehicle& car=vehicles[static_cast<std::size_t>(activeVehicle)];
+            const float condition=100.0f-car.damage;
+            DrawText(TextFormat("GEAR %s   RPM %04.0f",car.gear==0?"R":TextFormat("%d",car.gear),car.engineRpm),
+                GetScreenWidth()-275,GetScreenHeight()-34,11,RAYWHITE);
             DrawText(TextFormat("CAR CONDITION  %.0f%%",condition),GetScreenWidth()-275,GetScreenHeight()-18,11,condition<45?RED:GREEN);
         }
         drawMinimap({shown.x,shown.z});
