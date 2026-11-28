@@ -21,6 +21,7 @@ struct SavedVehicle {
     float yaw = 0.0f, speed = 0.0f, lean = 0.0f, pedalPhase = 0.0f, damage = 0.0f;
     float axis = 0.0f, direction = 1.0f, lane = 0.0f;
     bool usable = true, traffic = false;
+    int paintId = 0, engineUpgrade = 0, tyreUpgrade = 0, suspensionUpgrade = 0;
 };
 
 struct SavedBuilding {
@@ -133,7 +134,9 @@ inline bool validateSaveGame(const SaveGameData& data, std::string* error = null
             !between(v.speed, -100.0f, 100.0f) || !finite(v.lean) ||
             !finite(v.pedalPhase) || !between(v.damage, 0.0f, 100.0f) ||
             (v.axis != 0.0f && v.axis != 1.0f) ||
-            (!finite(v.direction) || (v.traffic && v.direction != -1.0f && v.direction != 1.0f)) || !finite(v.lane)) {
+            (!finite(v.direction) || (v.traffic && v.direction != -1.0f && v.direction != 1.0f)) || !finite(v.lane) ||
+            v.paintId < 0 || v.paintId > 4 || v.engineUpgrade < 0 || v.engineUpgrade > 3 ||
+            v.tyreUpgrade < 0 || v.tyreUpgrade > 3 || v.suspensionUpgrade < 0 || v.suspensionUpgrade > 2) {
             return fail(error, "Save contains invalid vehicle data.");
         }
     }
@@ -159,7 +162,7 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
     if (!out) return fail(error, "Could not open the temporary save file for writing.");
 
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
-    out << "OPEN_WORLD_SAVE 6\n";
+    out << "OPEN_WORLD_SAVE 7\n";
     out << "PLAYER " << data.playerX << ' ' << data.playerY << ' ' << data.playerZ << '\n';
     out << "CAMERA " << data.cameraYaw << ' ' << data.cameraPitch << ' '
         << data.cameraMode << ' ' << data.walkSpeed << '\n';
@@ -186,7 +189,9 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
         out << "V " << v.kind << ' ' << v.x << ' ' << v.y << ' ' << v.z << ' '
             << v.yaw << ' ' << v.speed << ' ' << v.lean << ' ' << v.pedalPhase << ' '
             << v.damage << ' ' << v.axis << ' ' << v.direction << ' ' << v.lane << ' '
-            << (v.usable ? 1 : 0) << ' ' << (v.traffic ? 1 : 0) << '\n';
+            << (v.usable ? 1 : 0) << ' ' << (v.traffic ? 1 : 0) << ' '
+            << v.paintId << ' ' << v.engineUpgrade << ' ' << v.tyreUpgrade << ' '
+            << v.suspensionUpgrade << '\n';
     }
     out << "BUILDINGS " << data.buildings.size() << '\n';
     for (const SavedBuilding& b : data.buildings)
@@ -252,7 +257,7 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
     SaveGameData candidate;
     std::string tag, magic;
     int version = 0;
-    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6))
+    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7))
         return fail(error, "Save file header or version is not supported.");
 
     if (!(in >> tag >> candidate.playerX >> candidate.playerY >> candidate.playerZ) || tag != "PLAYER")
@@ -312,6 +317,10 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
             return fail(error, "Save file contains an invalid vehicle record.");
         v.usable = usable != 0;
         v.traffic = traffic != 0;
+        if (version >= 7) {
+            if (!(in >> v.paintId >> v.engineUpgrade >> v.tyreUpgrade >> v.suspensionUpgrade))
+                return fail(error, "Save file contains an invalid vehicle customisation record.");
+        }
     }
 
     if (!(in >> tag >> count) || tag != "BUILDINGS" || count > 20000)
