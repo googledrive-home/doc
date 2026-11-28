@@ -197,6 +197,7 @@ void drawWorld(float windTime,float windStrength,Weather weather,Season season,f
     DrawPlane({0,-.15f,0},{open_world::kWorldSize,open_world::kWorldSize},ground);
     Color asphalt=(weather==Weather::Rain||weather==Weather::Storm)?Color{35,45,51,255}:Color{49,56,61,255};
     asphalt=ColorLerp(asphalt,Color{153,161,164,255},snowCover*.34f);
+    asphalt=ColorLerp(asphalt,Color{25,35,42,255},wetness*.62f);
     const Color lane={205,198,160,255};
     for(int i=-8;i<=8;++i){
         const float p=static_cast<float>(i)*200.0f;
@@ -575,6 +576,8 @@ int main(){
             daylight<.25f?Color{23,37,57,255}:Color{151,190,210,255};
         BeginDrawing();
         ClearBackground(sky);
+        const float fogWash=(1.0f-open_world::visibilityFactor(weather))*.24f;
+        if(fogWash>0.001f)DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),Fade(Color{184,196,202,255},fogWash));
         BeginMode3D(camera);
         drawWorld(windTime,windStrength,weather,season,wetness,snowCover);
         for(std::size_t i=0;i<walkers.size();++i)if(static_cast<int>(i)<activeWalkers)drawWalker(walkers[i]);
