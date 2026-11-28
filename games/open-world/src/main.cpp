@@ -1,6 +1,7 @@
 #include "world_layout.hpp"
 #include "save_system.hpp"
 #include "environment_system.hpp"
+#include "npc_system.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
@@ -37,7 +38,10 @@ struct Vehicle {
 };
 struct Walker {
     Vector3 position;
-    float direction=1.0f,phase=0.0f,lane=0.0f;
+    float phase=0.0f;
+    int scheduleOffset=0;
+    open_world::Point2 home{},workplace{},cafe{},shop{};
+    bool visible=true;
     bool alongX=true;
 };
 
@@ -343,9 +347,24 @@ int main(){
 
     std::vector<Walker> walkers;
     for(int i=0;i<40;++i){
-        Walker w{};w.alongX=i%2==0;w.lane=(i/2%2==0?14.0f:-14.0f);
-        w.direction=i%4<2?1.0f:-1.0f;w.position=w.alongX?Vector3{-700.0f+(i*83)%1400,0,w.lane}:Vector3{w.lane,0,-700.0f+(i*71)%1400};
-        w.phase=static_cast<float>(i);walkers.push_back(w);
+        Walker w{};
+        w.alongX=i%2==0;
+        const float lane=(i/2%2==0?14.0f:-14.0f);
+        w.position=w.alongX?Vector3{-700.0f+(i*83)%1400,0,lane}:Vector3{lane,0,-700.0f+(i*71)%1400};
+        w.home={w.position.x,w.position.z};
+        const float sign=i%4<2?1.0f:-1.0f;
+        if(w.alongX){
+            w.workplace={sign*520.0f,lane};
+            w.cafe={sign*260.0f,lane};
+            w.shop={sign*180.0f,lane};
+        }else{
+            w.workplace={lane,sign*520.0f};
+            w.cafe={lane,sign*260.0f};
+            w.shop={lane,sign*180.0f};
+        }
+        w.scheduleOffset=(i*17)%90;
+        w.phase=static_cast<float>(i);
+        walkers.push_back(w);
     }
 
     // Versioned save/load for the native simulation. The static layout is regenerated
@@ -539,10 +558,36 @@ int main(){
             if(ai.kind==VehicleKind::Bicycle)ai.pedalPhase+=ai.speed*dt*1.8f;
         }
         const int activeWalkers=static_cast<int>(walkers.size()*population);
+        const int minuteOfDay=static_cast<int>(timeOfDay*60.0f)%1440;
+        const float pedestrianSpeed=1.05f*(1.0f-wetness*.12f-snowCover*.18f);
         for(std::size_t i=0;i<walkers.size();++i){
-            Walker& w=walkers[i];if(static_cast<int>(i)>=activeWalkers)continue;
-            if(w.alongX){w.position.x+=w.direction*1.05f*dt;if(w.position.x>760||w.position.x< -760)w.direction*=-1;}
-            else{w.position.z+=w.direction*1.05f*dt;if(w.position.z>760||w.position.z< -760)w.direction*=-1;}
+            Walker& w=walkers[i];
+            if(static_cast<int>(i)>=activeWalkers){w.visible=false;continue;}
+            const open_world::NpcPlan plan=open_world::planForMinute(minuteOfDay,w.scheduleOffset);
+            w.visible=plan.visible;
+            open_world::Point2 target=w.home;
+            switch(plan.destination){
+                case open_world::NpcDestination::Workplace: target=w.workplace;break;
+                case open_world::NpcDestination::Cafe: target=w.cafe;break;
+                case open_world::NpcDestination::Shop: target=w.shop;break;
+                default: target=w.home;break;
+            }
+            if(plan.walking){
+                const float dx=target.x-w.position.x,dz=target.z-w.position.z;
+                const float distance=std::sqrt(dx*dx+dz*dz);
+                const float step=pedestrianSpeed*dt;
+                if(distance>0.01f){
+                    const float move=std::min(distance,step);
+                    w.position.x+=dx/distance*move;
+                    w.position.z+=dz/distance*move;
+                }
+            }else if(plan.activity==open_world::NpcActivity::Leisure){
+                w.position.x=Lerp(w.position.x,w.home.x,dt*.18f);
+                w.position.z=Lerp(w.position.z,w.home.z,dt*.18f);
+            }else{
+                w.position.x=target.x;
+                w.position.z=target.z;
+            }
             w.phase+=dt*5.0f;
         }
         for(Tree& t:gTrees)if(t.falling&&!t.fallen){t.fall=Clamp(t.fall+dt*1.2f,0.0f,1.0f);if(t.fall>=1)t.fallen=true;}
@@ -580,7 +625,7 @@ int main(){
         if(fogWash>0.001f)DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),Fade(Color{184,196,202,255},fogWash));
         BeginMode3D(camera);
         drawWorld(windTime,windStrength,weather,season,wetness,snowCover);
-        for(std::size_t i=0;i<walkers.size();++i)if(static_cast<int>(i)<activeWalkers)drawWalker(walkers[i]);
+        for(std::size_t i=0;i<walkers.size();++i)if(static_cast<int>(i)<activeWalkers&&walkers[i].visible)drawWalker(walkers[i]);
         for(std::size_t i=0;i<vehicles.size();++i){
             const Vehicle& v=vehicles[i];
             if(v.traffic&&i>=3){
