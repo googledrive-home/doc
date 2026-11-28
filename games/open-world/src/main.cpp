@@ -9,6 +9,7 @@
 #include "economy_system.hpp"
 #include "public_transport_system.hpp"
 #include "mission_system.hpp"
+#include "vehicle_customization_system.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
@@ -45,6 +46,7 @@ struct Vehicle {
     bool usable=true,traffic=false;
     float lateralSpeed=0.0f,engineRpm=850.0f,wheelRotation=0.0f,steeringAngle=0.0f;
     int gear=1;
+    int paintId=0,engineUpgrade=0,tyreUpgrade=0,suspensionUpgrade=0;
 };
 struct Walker {
     Vector3 position;
@@ -602,6 +604,7 @@ int main(){
     std::string missionMessage;
     float missionMessageTimer=0.0f;
     bool businessMenuOpen=false;
+    bool tuningMenuOpen=false;
     int activeBusiness=-1;
     std::string businessMessage;
     float businessMessageTimer=0.0f;
@@ -634,7 +637,8 @@ int main(){
         data.missionCompleted=mission.completed;data.missionFailed=mission.failed;
         for(const Vehicle& v:vehicles){
             data.vehicles.push_back({static_cast<int>(v.kind),v.position.x,v.position.y,v.position.z,
-                v.yaw,v.speed,v.lean,v.pedalPhase,v.damage,v.axis,v.direction,v.lane,v.usable,v.traffic});
+                v.yaw,v.speed,v.lean,v.pedalPhase,v.damage,v.axis,v.direction,v.lane,v.usable,v.traffic,
+                v.paintId,v.engineUpgrade,v.tyreUpgrade,v.suspensionUpgrade});
         }
         for(const Building& b:gBuildings)data.buildings.push_back({b.health,b.doorAngle,b.doorOpen,b.lightsOn});
         for(const Tree& t:gTrees)data.trees.push_back({t.fall,t.falling,t.fallen});
@@ -675,6 +679,8 @@ int main(){
             v.damage=saved.damage;v.axis=saved.axis;v.direction=saved.direction;v.lane=saved.lane;
             v.lateralSpeed=0.0f;v.engineRpm=850.0f;v.wheelRotation=0.0f;v.steeringAngle=0.0f;v.gear=1;
             v.usable=saved.usable;v.traffic=saved.traffic;
+            v.paintId=saved.paintId;v.engineUpgrade=saved.engineUpgrade;
+            v.tyreUpgrade=saved.tyreUpgrade;v.suspensionUpgrade=saved.suspensionUpgrade;
         }
         for(std::size_t i=0;i<gBuildings.size();++i){
             gBuildings[i].health=data.buildings[i].health;
@@ -779,8 +785,37 @@ int main(){
         if(IsKeyPressed(KEY_SIX))trafficDensity=std::min(1.0f,trafficDensity+.1f);
         if(settingsOpen){if(IsKeyPressed(KEY_LEFT))timeOfDay=std::fmod(timeOfDay+23.75f,24.0f);if(IsKeyPressed(KEY_RIGHT))timeOfDay=std::fmod(timeOfDay+.25f,24.0f);}
 
+        if(tuningMenuOpen){
+            const open_world::VehicleCustomization custom{vehicles[0].paintId,vehicles[0].engineUpgrade,
+                vehicles[0].tyreUpgrade,vehicles[0].suspensionUpgrade};
+            const auto paint=open_world::vehiclePaintColour(custom);
+            DrawRectangle(GetScreenWidth()/2-245,GetScreenHeight()/2-150,490,300,Fade({5,14,23,255},.97f));
+            DrawRectangleLines(GetScreenWidth()/2-245,GetScreenHeight()/2-150,490,300,{105,171,181,255});
+            DrawText("VEHICLE CUSTOMISATION",GetScreenWidth()/2-215,GetScreenHeight()/2-125,20,RAYWHITE);
+            DrawText(TextFormat("Cash: $%d",economy.money),GetScreenWidth()/2+110,GetScreenHeight()/2-121,13,GREEN);
+            DrawRectangle(GetScreenWidth()/2-212,GetScreenHeight()/2-82,58,28,Color{paint.r,paint.g,paint.b,255});
+            DrawText(TextFormat("Paint preset %d / %d  (P  $50)",custom.paintId+1,
+                static_cast<int>(open_world::kVehiclePaints.size())),GetScreenWidth()/2-140,GetScreenHeight()/2-77,13,RAYWHITE);
+            DrawText(TextFormat("G  Engine upgrade  %d / 3",custom.engineUpgrade),GetScreenWidth()/2-212,GetScreenHeight()/2-34,13,RAYWHITE);
+            DrawText(TextFormat("Y  Tyre upgrade  %d / 3",custom.tyreUpgrade),GetScreenWidth()/2-212,GetScreenHeight()/2-4,13,RAYWHITE);
+            DrawText(TextFormat("I  Suspension upgrade  %d / 2",custom.suspensionUpgrade),GetScreenWidth()/2-212,GetScreenHeight()/2+26,13,RAYWHITE);
+            DrawText("Engine upgrades increase power and top speed; tyres improve grip.",GetScreenWidth()/2-212,GetScreenHeight()/2+67,11,LIGHTGRAY);
+            DrawText("E  Return to garage",GetScreenWidth()/2-212,GetScreenHeight()/2+112,12,SKYBLUE);
+            if(businessMessageTimer>0.0f)
+                DrawText(businessMessage.c_str(),GetScreenWidth()/2-212,GetScreenHeight()/2+133,10,YELLOW);
+        }
         if(businessMenuOpen&&activeBusiness>=0&&activeBusiness<3){
             const auto business=static_cast<open_world::BusinessKind>(activeBusiness);
+            if(business==open_world::BusinessKind::Garage&&IsKeyPressed(KEY_U)){
+                if(Vector3Distance(player,vehicles[0].position)<=12.0f){
+                    businessMenuOpen=false;tuningMenuOpen=true;
+                    businessMessage="GARAGE CUSTOMISATION OPEN";
+                    businessMessageTimer=2.5f;
+                }else{
+                    businessMessage="PARK YOUR CAR NEAR THE GARAGE FIRST";
+                    businessMessageTimer=3.0f;
+                }
+            }
             if(IsKeyPressed(KEY_B)){
                 const auto product=business==open_world::BusinessKind::GroceryStore?open_world::Product::Groceries:
                     business==open_world::BusinessKind::Cafe?open_world::Product::Meal:open_world::Product::RepairParts;
@@ -818,11 +853,31 @@ int main(){
                 businessMessageTimer=4.0f;
             }
         }
+        if(tuningMenuOpen){
+            open_world::VehicleCustomization custom{vehicles[0].paintId,vehicles[0].engineUpgrade,
+                vehicles[0].tyreUpgrade,vehicles[0].suspensionUpgrade};
+            bool changed=false;
+            if(IsKeyPressed(KEY_P))changed=open_world::repaintVehicle(custom,economy.money);
+            if(IsKeyPressed(KEY_G))changed=open_world::upgradeEngine(custom,economy.money);
+            if(IsKeyPressed(KEY_Y))changed=open_world::upgradeTyres(custom,economy.money);
+            if(IsKeyPressed(KEY_I))changed=open_world::upgradeSuspension(custom,economy.money);
+            vehicles[0].paintId=custom.paintId;vehicles[0].engineUpgrade=custom.engineUpgrade;
+            vehicles[0].tyreUpgrade=custom.tyreUpgrade;vehicles[0].suspensionUpgrade=custom.suspensionUpgrade;
+            if(changed){
+                businessMessage="VEHICLE UPGRADE PURCHASED";
+                businessMessageTimer=3.0f;
+            }else if(IsKeyPressed(KEY_P)||IsKeyPressed(KEY_G)||IsKeyPressed(KEY_Y)||IsKeyPressed(KEY_I)){
+                businessMessage="UPGRADE UNAVAILABLE OR NOT ENOUGH CASH";
+                businessMessageTimer=3.0f;
+            }
+        }
         const float throttle=(IsKeyDown(KEY_W)?1.0f:0.0f)-(IsKeyDown(KEY_S)?1.0f:0.0f);
         // Requested reversed horizontal mapping: A is right, D is left.
         const float steering=(IsKeyDown(KEY_A)?1.0f:0.0f)-(IsKeyDown(KEY_D)?1.0f:0.0f);
 
-        if(!settingsOpen&&!missionMenuOpen&&IsKeyPressed(KEY_E)&&onBus){
+        if(!settingsOpen&&!missionMenuOpen&&IsKeyPressed(KEY_E)&&tuningMenuOpen){
+            tuningMenuOpen=false;businessMenuOpen=true;
+        }else if(!settingsOpen&&!missionMenuOpen&&IsKeyPressed(KEY_E)&&onBus){
             if(open_world::leaveBus(townBus)){
                 onBus=false;
                 player={townBus.position.x+2.8f,0.0f,townBus.position.z};
@@ -885,7 +940,7 @@ int main(){
             }
         }
 
-        if(activeVehicle<0&&!onBus&&!businessMenuOpen&&!economy.shiftActive&&!missionMenuOpen){
+        if(activeVehicle<0&&!onBus&&!businessMenuOpen&&!tuningMenuOpen&&!economy.shiftActive&&!missionMenuOpen){
             const Vector3 f=forward(cameraYaw),right{f.z,0,-f.x};
             Vector3 wish=Vector3Zero();
             if(IsKeyDown(KEY_W))wish=Vector3Add(wish,f);
@@ -910,7 +965,7 @@ int main(){
                     }
                 }else if(!blocked(next,.65f,nullptr))player=next;
             }else walkSpeed=Lerp(walkSpeed,0.0f,6.0f*dt);
-        }else if(activeVehicle>=0&&!mounting&&!settingsOpen&&!businessMenuOpen&&!missionMenuOpen){
+        }else if(activeVehicle>=0&&!mounting&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen&&!missionMenuOpen){
             Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
             if(v.kind==VehicleKind::Plane){
                 v.speed=Clamp(v.speed+throttle*10.0f*dt,0.0f,75.0f);
@@ -929,8 +984,14 @@ int main(){
                 open_world::CarDynamicsState dynamics{v.speed,v.yaw,v.lateralSpeed,
                     v.engineRpm,v.wheelRotation,v.steeringAngle,v.gear};
                 const open_world::CarControls controls{throttle,steering,IsKeyDown(KEY_SPACE)?1.0f:0.0f};
-                const float tyreGrip=open_world::roadGrip(season,weather,wetness,snowCover);
-                if(open_world::stepCarDynamics(dynamics,controls,open_world::CarTuning{},dt,tyreGrip)){
+                open_world::VehicleCustomization custom{v.paintId,v.engineUpgrade,v.tyreUpgrade,v.suspensionUpgrade};
+                open_world::CarTuning tuning{};
+                tuning.peakPowerWatts*=open_world::enginePowerMultiplier(custom);
+                tuning.maxForwardSpeed+=static_cast<float>(v.engineUpgrade)*2.5f;
+                tuning.maxBrakeDeceleration*=open_world::suspensionStabilityMultiplier(custom);
+                const float tyreGrip=open_world::roadGrip(season,weather,wetness,snowCover)*
+                    open_world::tyreGripMultiplier(custom);
+                if(open_world::stepCarDynamics(dynamics,controls,tuning,dt,tyreGrip)){
                     v.speed=dynamics.speed;v.yaw=dynamics.yaw;v.lateralSpeed=dynamics.lateralSpeed;
                     v.engineRpm=dynamics.engineRpm;v.gear=dynamics.gear;
                     v.wheelRotation=dynamics.wheelRotation;v.steeringAngle=dynamics.steeringAngle;
@@ -1095,7 +1156,14 @@ int main(){
                 if(v.kind==VehicleKind::Car&&trafficIndex>=static_cast<int>(14*trafficDensity))continue;
                 if(v.kind==VehicleKind::Bicycle&&trafficIndex>=static_cast<int>(14*trafficDensity))continue;
             }
-            if(v.kind==VehicleKind::Car)drawCar(v,i==0?Color{52,132,153,255}:Color{135,145,148,255});
+            if(v.kind==VehicleKind::Car){
+                if(v.traffic)drawCar(v,Color{135,145,148,255});
+                else{
+                    const auto paint=open_world::vehiclePaintColour(
+                        {v.paintId,v.engineUpgrade,v.tyreUpgrade,v.suspensionUpgrade});
+                    drawCar(v,Color{paint.r,paint.g,paint.b,255});
+                }
+            }
             else if(v.kind==VehicleKind::Bicycle)drawBike(v,(i==1&&activeVehicle==1&&!mounting)||(i>=3&&v.traffic));
             else if(v.kind==VehicleKind::Boat)drawBoat(v);
             else drawPlane(v);
@@ -1141,6 +1209,9 @@ int main(){
         }
         if(economy.shiftActive)
             DrawText(TextFormat("WORK SHIFT  %.0f / 120 sec",economy.shiftProgressSeconds),30,179,10,SKYBLUE);
+        if(activeVehicle==0||tuningMenuOpen)
+            DrawText(TextFormat("CAR UPGRADES  ENGINE %d  TYRES %d  SUSPENSION %d",
+                vehicles[0].engineUpgrade,vehicles[0].tyreUpgrade,vehicles[0].suspensionUpgrade),30,218,10,LIGHTGRAY);
         const float shownSpeed=onBus?townBus.speed*3.6f:activeVehicle>=0?std::abs(vehicles[static_cast<std::size_t>(activeVehicle)].speed)*3.6f:walkSpeed*3.6f;
         DrawRectangle(GetScreenWidth()-192,GetScreenHeight()-100,176,80,Fade({5,15,23,255},.9f));
         DrawText(TextFormat("%03.0f",shownSpeed),GetScreenWidth()-170,GetScreenHeight()-89,34,RAYWHITE);
@@ -1220,6 +1291,8 @@ int main(){
             if(economy.shiftActive)
                 DrawText(TextFormat("SHIFT IN PROGRESS  %.0f / 120 seconds",economy.shiftProgressSeconds),
                     GetScreenWidth()/2-215,GetScreenHeight()/2+104,12,SKYBLUE);
+            if(business==open_world::BusinessKind::Garage)
+                DrawText("U  Customise your parked car",GetScreenWidth()/2-215,GetScreenHeight()/2+104,12,{244,210,130,255});
             DrawText("E  Close business",GetScreenWidth()/2-215,GetScreenHeight()/2+131,12,SKYBLUE);
             if(businessMessageTimer>0.0f)
                 DrawText(businessMessage.c_str(),GetScreenWidth()/2-215,GetScreenHeight()/2+151,11,YELLOW);
