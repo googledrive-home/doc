@@ -630,8 +630,7 @@ bool editorPlacementClear(open_world::WorldObjectType type,open_world::Point2 po
         if(std::abs(position.x-building.x)<building.w*.5f+half&&
            std::abs(position.z-building.z)<building.d*.5f+half)return false;
     }
-    if(type!=open_world::WorldObjectType::Tree){
-        for(const Tree& tree:gTrees){
+    for(const Tree& tree:gTrees){
             if(!tree.fallen&&!tree.falling&&
                std::hypot(position.x-tree.x,position.z-tree.z)<half+tree.scale*1.8f)return false;
         }
@@ -1007,7 +1006,7 @@ int main(){
         if(captured&&!settingsOpen){cameraYaw-=mouse.x*.0025f;cameraPitch=Clamp(cameraPitch+mouse.y*.002f,.08f,.85f);}
         if(IsKeyPressed(KEY_ESCAPE)){if(captured){captured=false;EnableCursor();}}
         if(IsKeyPressed(KEY_O)){settingsOpen=!settingsOpen;if(settingsOpen){missionMenuOpen=false;emergencyMenuOpen=false;propertyMenuOpen=false;tuningMenuOpen=false;businessMenuOpen=false;activeBusiness=-1;captured=false;EnableCursor();}}
-        if(IsKeyPressed(KEY_F2)&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen&&!emergencyMenuOpen&&!propertyMenuOpen)missionMenuOpen=!missionMenuOpen;
+        if(IsKeyPressed(KEY_F2)&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen&&!emergencyMenuOpen&&!propertyMenuOpen&&!worldEditorOpen)missionMenuOpen=!missionMenuOpen;
         if(missionMenuOpen){
             if(IsKeyPressed(KEY_LEFT))selectedMission=(selectedMission+static_cast<int>(open_world::kMissions.size())-1)%static_cast<int>(open_world::kMissions.size());
             if(IsKeyPressed(KEY_RIGHT))selectedMission=(selectedMission+1)%static_cast<int>(open_world::kMissions.size());
@@ -1027,7 +1026,7 @@ int main(){
             missionMessage="ACTIVITY CANCELLED";
             missionMessageTimer=3.0f;
         }
-        if(IsKeyPressed(KEY_F3)&&!settingsOpen&&!missionMenuOpen&&!businessMenuOpen&&!tuningMenuOpen&&!propertyMenuOpen)
+        if(IsKeyPressed(KEY_F3)&&!settingsOpen&&!missionMenuOpen&&!businessMenuOpen&&!tuningMenuOpen&&!propertyMenuOpen&&!worldEditorOpen)
             emergencyMenuOpen=!emergencyMenuOpen;
         if(propertyMenuOpen&&selectedPropertyHouse>=0&&static_cast<std::size_t>(selectedPropertyHouse)<gBuildings.size()){
             const bool ownsSelected=open_world::ownsProperty(property,selectedPropertyHouse);
@@ -1081,7 +1080,7 @@ int main(){
             }
         }
 
-        if(IsKeyPressed(KEY_P)&&!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&
+        if(IsKeyPressed(KEY_P)&&!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&!worldEditorOpen&&
            !businessMenuOpen&&!tuningMenuOpen&&!onBus&&activeVehicle<0&&!insideHouse){
             const int houseIndex=nearestHouseDoor(player);
             if(houseIndex>=0){selectedPropertyHouse=houseIndex;propertyMenuOpen=true;}
@@ -1174,7 +1173,7 @@ int main(){
 
         for(Building& b:gBuildings)if(isEnterableHouse(b))
             b.doorAngle=open_world::animateDoorAngle(b.doorAngle,b.doorOpen,dt);
-        if(activeVehicle<0&&(IsKeyPressed(KEY_F)||IsKeyPressed(KEY_L)||IsKeyPressed(KEY_K))){
+        if(activeVehicle<0&&!worldEditorOpen&&(IsKeyPressed(KEY_F)||IsKeyPressed(KEY_L)||IsKeyPressed(KEY_K))){
             int targetHouse=insideHouse?currentHouse:nearestHouseDoor(player);
             if(targetHouse>=0&&static_cast<std::size_t>(targetHouse)<gBuildings.size()){
                 Building& b=gBuildings[static_cast<std::size_t>(targetHouse)];
@@ -1288,9 +1287,9 @@ int main(){
         // Requested reversed horizontal mapping: A is right, D is left.
         const float steering=(IsKeyDown(KEY_A)?1.0f:0.0f)-(IsKeyDown(KEY_D)?1.0f:0.0f);
 
-        if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&propertyMenuOpen){
+        if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&!worldEditorOpen&&IsKeyPressed(KEY_E)&&propertyMenuOpen){
             propertyMenuOpen=false;selectedPropertyHouse=-1;
-        }else if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&tuningMenuOpen){
+        }else if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&!worldEditorOpen&&IsKeyPressed(KEY_E)&&tuningMenuOpen){
             tuningMenuOpen=false;businessMenuOpen=true;
         }else if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&!worldEditorOpen&&IsKeyPressed(KEY_E)&&onBus){
             if(open_world::leaveBus(townBus)){
@@ -1312,12 +1311,12 @@ int main(){
                 businessMessage="FINISH YOUR ACTIVE SHIFT BEFORE LEAVING";
                 businessMessageTimer=3.0f;
             }else{businessMenuOpen=false;activeBusiness=-1;}
-        }else if(!settingsOpen&&!emergencyMenuOpen&&!propertyMenuOpen&&IsKeyPressed(KEY_E)&&insideHouse&&currentHouse>=0){
+        }else if(!settingsOpen&&!emergencyMenuOpen&&!worldEditorOpen&&!propertyMenuOpen&&IsKeyPressed(KEY_E)&&insideHouse&&currentHouse>=0){
             Building& house=gBuildings[static_cast<std::size_t>(currentHouse)];
             if(house.doorAngle>=65.0f){
                 insideHouse=false;currentHouse=-1;player=houseReturnPosition;cameraMode=0;
             }else house.doorOpen=true;
-        }else if(!settingsOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&activeVehicle<0){
+        }else if(!settingsOpen&&!emergencyMenuOpen&&!worldEditorOpen&&IsKeyPressed(KEY_E)&&activeVehicle<0){
             float nearest=12.0f;int found=-1;
             for(std::size_t i=0;i<vehicles.size();++i){
                 const Vehicle& candidate=vehicles[i];
@@ -1349,7 +1348,7 @@ int main(){
                     }
                 }
             }
-        }else if(!settingsOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&activeVehicle>=0){
+        }else if(!settingsOpen&&!emergencyMenuOpen&&!worldEditorOpen&&IsKeyPressed(KEY_E)&&activeVehicle>=0){
             Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
             if(v.kind!=VehicleKind::Plane||v.position.y<5.0f){
                 const Vector3 f=forward(v.yaw);
