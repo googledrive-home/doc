@@ -68,4 +68,8 @@ if(BUILD_TESTING)
     add_executable(OpenWorldVehicleCustomizationTests tests/vehicle_customization_system_tests.cpp)
     target_include_directories(OpenWorldVehicleCustomizationTests PRIVATE src)
     add_test(NAME vehicle_customization_system_tests COMMAND OpenWorldVehicleCustomizationTests)
+
+    add_executable(OpenWorldEmergencyTests tests/emergency_system_tests.cpp)
+    target_include_directories(OpenWorldEmergencyTests PRIVATE src)
+    add_test(NAME emergency_system_tests COMMAND OpenWorldEmergencyTests)
 endif()
