@@ -56,4 +56,8 @@ if(BUILD_TESTING)
     add_executable(OpenWorldEconomyTests tests/economy_system_tests.cpp)
     target_include_directories(OpenWorldEconomyTests PRIVATE src)
     add_test(NAME economy_system_tests COMMAND OpenWorldEconomyTests)
+
+    add_executable(OpenWorldTransitTests tests/public_transport_system_tests.cpp)
+    target_include_directories(OpenWorldTransitTests PRIVATE src)
+    add_test(NAME public_transport_system_tests COMMAND OpenWorldTransitTests)
 endif()
