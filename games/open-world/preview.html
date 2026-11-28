@@ -485,6 +485,13 @@ function trafficSignal(axis){
  if(phase<22)return axis==='z'?'green':'red';
  return 'yellow';
 }
+function updateSignals(){
+ for(const light of signalMeshes){
+  const active=trafficSignal(light.axis)==='green';
+  light.red.material.color.set(active?0x451b18:0xff3026);
+  light.green.material.color.set(active?0x31e879:0x183d26);
+ }
+}
 function updateTraffic(v,dt){
  const p=v.group.position,axis=v.axis,dir=v.direction;
  let targetSpeed=v.cruiseSpeed||v.speed;
@@ -591,11 +598,6 @@ function updateWeather(dt){
  scene.fog.near=near;scene.fog.far=far;
  mats.road.color.set(weather==='rain'?0x202b31:0x333a3d);
  mats.road.roughness=weather==='rain'?.28:.96;
- for(const light of signalMeshes){
-  const active=trafficSignal(light.axis)==='green';
-  light.red.material.color.set(active?0x451b18:0xff3026);
-  light.green.material.color.set(active?0x31e879:0x183d26);
- }
  for(const drop of rainDrops){
   drop.position.y-=dt*(weather==='rain'?95:0);
   if(drop.position.y<1)drop.position.y=90+Math.random()*90;
@@ -646,7 +648,7 @@ function showSettings(show){$('settings').classList.toggle('show',show);if(show&
 let lastFrame=performance.now(),fpsWindow=0,fpsFrames=0;
 function tick(now){
  requestAnimationFrame(tick);if(paused||$('settings').classList.contains('show')){lastFrame=now;return;}
- const dt=Math.min((now-lastFrame)/1000,.04);lastFrame=now;trafficClock+=dt;animateRain(dt);
+ const dt=Math.min((now-lastFrame)/1000,.04);lastFrame=now;trafficClock+=dt;animateRain(dt);updateSignals();
  updateMount(dt,now);
  for(const v of vehicles)updateVehicle(v,dt,now);
  if(!currentVehicle&&!mountState)updateWalk(dt,now);
