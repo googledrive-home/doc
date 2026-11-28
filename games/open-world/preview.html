@@ -219,10 +219,10 @@ function makeTrees(){
  const shrubGeo=new THREE.SphereGeometry(2.4,8,6);
  let seed=321;
  const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
- for(let i=0;i<660;i++){
+ for(let i=0;i<420;i++){
   let x,z;
-  if(i<380){x=-2250+rand()*550;z=250+rand()*1900;}
-  else if(i<500){x=900+rand()*1100;z=-2200+rand()*800;}
+  if(i<240){x=-2250+rand()*550;z=250+rand()*1900;}
+  else if(i<320){x=900+rand()*1100;z=-2200+rand()*800;}
   else{x=-2350+rand()*4700;z=-2350+rand()*4700;}
   if(Math.abs(x)<850&&Math.abs(z)<850)continue;
   if(x>780&&x<1700&&z>530&&z<1700)continue;
@@ -448,6 +448,14 @@ function collideEntity(v,nx,nz,radius,impactSpeed){
   if(impactSpeed>16){tree.falling=true;tree.fall=0;tree.fallen=false;v.damage=clamp(v.damage+8,0,100);v.health=100-v.damage;return false;}
   if(impactSpeed>2){v.damage=clamp(v.damage+2.5,0,100);v.health=100-v.damage;}
   return true;
+ }
+ for(const other of vehicles){
+  if(other===v||!other.group.visible)continue;
+  const otherRadius=other.kind==='car'?2.2:other.kind==='bike'?0.95:5.0;
+  if(Math.hypot(nx-other.group.position.x,nz-other.group.position.z)<radius+otherRadius){
+   if(v){v.damage=clamp(v.damage+Math.max(2,impactSpeed*.28),0,100);v.health=100-v.damage;if(other.kind==='car'){other.damage=clamp(other.damage+Math.max(1,impactSpeed*.12),0,100);other.health=100-other.damage;}}
+   return true;
+  }
  }
  return false;
 }
