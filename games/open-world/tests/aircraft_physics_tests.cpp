@@ -14,10 +14,12 @@ int main(){
     using namespace open_world;
     AircraftDynamicsState plane;
     plane.engineOn=true;
-    check(stepAircraftDynamics(plane,{1.0f,0.0f,0.0f},AircraftTuning{},.04f,Weather::Clear,0.2f),
-          "engine-on throttle update should succeed");
+    bool throttleUpdates=true;
+    for(int i=0;i<12;++i)
+        throttleUpdates=stepAircraftDynamics(plane,{1.0f,0.0f,0.0f},AircraftTuning{},.04f,Weather::Clear,0.2f)&&throttleUpdates;
+    check(throttleUpdates,"engine-on throttle updates should succeed");
     check(plane.throttle>0.0f&&plane.speed>0.0f&&plane.engineRpm>800.0f,
-          "throttle should produce thrust and engine RPM");
+          "throttle spool-up should produce thrust and engine RPM");
 
     AircraftDynamicsState stopped;
     stopped.speed=30.0f;
@@ -38,13 +40,16 @@ int main(){
     AircraftDynamicsState storm;
     storm.engineOn=true;
     const AircraftTuning tuning{};
-    check(stepAircraftDynamics(storm,{1.0f,0.0f,0.0f},tuning,.04f,Weather::Clear,0.0f),
-          "clear-weather thrust should work");
     AircraftDynamicsState wet;
     wet.engineOn=true;
-    check(stepAircraftDynamics(wet,{1.0f,0.0f,0.0f},tuning,.04f,Weather::Storm,0.0f),
-          "storm-weather thrust should work");
-    check(wet.speed<=storm.speed,"storm weather should reduce thrust performance");
+    bool clearWorked=true,stormWorked=true;
+    for(int i=0;i<18;++i){
+        clearWorked=stepAircraftDynamics(storm,{1.0f,0.0f,0.0f},tuning,.04f,Weather::Clear,0.0f)&&clearWorked;
+        stormWorked=stepAircraftDynamics(wet,{1.0f,0.0f,0.0f},tuning,.04f,Weather::Storm,0.0f)&&stormWorked;
+    }
+    check(clearWorked,"clear-weather thrust should work");
+    check(stormWorked,"storm-weather thrust should work");
+    check(wet.speed<storm.speed,"storm weather should reduce thrust performance");
 
     AircraftDynamicsState stalled;
     stalled.speed=8.0f;
@@ -60,8 +65,10 @@ int main(){
     takeoff.altitude=1.0f;
     takeoff.landingGearDown=true;
     takeoff.flapsExtended=true;
-    check(stepAircraftDynamics(takeoff,{0.4f,0.08f,0.0f},tuning,.1f,Weather::Clear,0.0f),
-          "takeoff configuration should update");
+    bool takeoffUpdates=true;
+    for(int i=0;i<12;++i)
+        takeoffUpdates=stepAircraftDynamics(takeoff,{0.4f,0.08f,0.0f},tuning,.1f,Weather::Clear,0.0f)&&takeoffUpdates;
+    check(takeoffUpdates,"takeoff configuration should update during throttle spool-up");
     check(takeoff.altitude>=1.0f&&takeoff.speed>24.0f,
           "powered takeoff run should accelerate without dropping below ground");
 
