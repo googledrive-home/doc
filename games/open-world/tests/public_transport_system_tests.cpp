@@ -23,12 +23,15 @@ int main(){
     check(bus.passengers==0,"passenger count should return to zero");
     check(!leaveBus(bus),"empty bus should reject another exit");
     check(!canBoardBus(bus,{900.0f,900.0f}),"distant player should not be able to board");
+    int emptyWallet=0;
+    check(!boardBus(bus,{-600.0f,0.0f},emptyWallet),"player without enough cash should not board");
 
     check(advanceBus(bus,0.25f),"bus should advance through dwell time");
     check(bus.dwellSeconds<kBusDwellSeconds,"dwell timer should decrease");
-    for(int frame=0;frame<25;++frame)check(advanceBus(bus,0.25f),"bus should travel along route");
-    check(bus.position.x>-600.0f,"bus should move towards market street");
-    check(advanceBus(bus,0.25f),"bus should accept a valid update");
+    for(int frame=0;frame<205;++frame)check(advanceBus(bus,0.25f),"bus should travel along route");
+    check(bus.currentStop==1&&busIsStopped(bus),"bus should arrive at market street and dwell");
+    check(nextBusStop(bus).name[0]=='T',"next stop should update after arrival");
+    check(bus.position.x==-200.0f&&bus.position.z==0.0f,"bus should stop at exact waypoint coordinates");
 
     BusState invalid=bus;
     check(!advanceBus(invalid,1.0f),"oversized timestep should be rejected");
