@@ -14,7 +14,7 @@
   "8 Ball Pool":"pool-8-ball","Tennis Rally":"tennis-rally","Hockey":"hockey","Footy":"football-2d",
   "Reaction Game":"reaction-game","Click Test":"click-test","Neon Breaker":"neon-breaker",
   "Flappy Bird":"flappy-bird","Neon Snake":"neon-snake","Space Defender":"space-defender",
-  "Memory Match":"memory-match","Moto X3M":"moto-x3m",
+  "Open world":"open-world","Memory Match":"memory-match","Moto X3M":"moto-x3m",
   "Learn to Fly":"learn-to-fly","Garden Gnomes":"garden-gnomes",
   "Sumiro":"sumiro",
   "Cube Engine":"cube-engine","Mini Golf 3D":"mini-golf-3d","Eaglercraft Singleplayer":"eaglercraft-singleplayer",
@@ -32,7 +32,7 @@
   if(title==="F1 Simulator")return "Racing";
   if(["Drift Arena","Open World Drive","APEX Formula Racing","Gravel Rally Stage","F1 Simulator"].includes(title))return "Racing";
   if(["Tennis Rally","Hockey","Footy","8 Ball Pool","Mini Golf 3D"].includes(title))return "Sports";
-  if(["Tank Arena","FPV Drone Simulator","Cube Engine"].includes(title))return "Simulation";
+  if(["Tank Arena","FPV Drone Simulator","Cube Engine","Open world"].includes(title))return "Simulation";
   if(title==="Memory Match")return "Puzzle";
   return "Arcade";
  };
