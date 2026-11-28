@@ -58,7 +58,7 @@ int main() {
     original.windTime = 92.0f;
     original.trafficClock = 17.0f;
     original.cameraMode = 2;
-    original.activeVehicle = 0;
+    original.activeVehicle = -1;
     original.vehicles.push_back({0, 10.0f, 0.0f, 20.0f, 0.5f, 14.0f, 0.1f, 3.0f,
                                  22.0f, 0.0f, 0.0f, -4.0f, true, false});
     original.vehicles.push_back({1, -12.0f, 0.0f, 8.0f, 2.0f, 4.0f, -0.1f, 9.0f,
@@ -102,9 +102,19 @@ int main() {
               restored.playerOnBus,
               "bus position, stop and passenger state should round-trip");
 
+    SaveGameData vehicleSave = original;
+    vehicleSave.playerOnBus = false;
+    vehicleSave.busPassengers = 0;
+    vehicleSave.activeVehicle = 0;
+    check(saveGame(path, vehicleSave, &error), "active vehicle state should save when not on the bus");
+    SaveGameData restoredVehicle;
+    check(loadGame(path, restoredVehicle, &error) && restoredVehicle.activeVehicle == 0,
+          "active vehicle selection should round-trip");
+
     SaveGameData workingShift = original;
     workingShift.playerOnBus = false;
     workingShift.busPassengers = 0;
+    workingShift.activeVehicle = -1;
     workingShift.shiftProgressSeconds = 45.5f;
     workingShift.shiftActive = true;
     check(saveGame(path, workingShift, &error), "active shift state should save when not on the bus");
