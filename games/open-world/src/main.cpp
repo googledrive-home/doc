@@ -221,7 +221,7 @@ void drawWaterBody(const open_world::WaterBody& body,Weather weather,Season seas
     DrawCylinder({0,.03f,0},.96f,.96f,1.32f,64,water);
     for(int i=0;i<6;++i){
         const float offset=std::fmod(windTime*.22f+i*.17f,1.2f)-.6f;
-        DrawCube({offset,-.17f,.16f+i*.09f},{.34f,.008f,.012f},Fade(WHITE,.13f));
+        DrawCube({offset,1.34f,.16f+i*.09f},{.34f,.008f,.012f},Fade(WHITE,.13f));
     }
     rlPopMatrix();
 }
@@ -755,7 +755,7 @@ int main(){
             }else if(v.kind==VehicleKind::Boat){
                 if(open_world::isInWater({next.x,next.z})){v.position=next;}
                 else{v.speed=0.0f;}
-            }else if(!blocked(next,v.kind==VehicleKind::Car?2.3f:.9f,&v)){v.position=next;}
+            }else if(!open_world::isInWater({next.x,next.z})&&!blocked(next,v.kind==VehicleKind::Car?2.3f:.9f,&v)){v.position=next;}
             else{v.speed=-v.speed*.12f;v.yaw+=steering*.10f;}
             if(v.kind==VehicleKind::Bicycle&&v.speed<.8f)v.lean=Lerp(v.lean,0.0f,dt*4.0f);
             player=v.position;
@@ -858,8 +858,6 @@ int main(){
             daylight<.25f?Color{23,37,57,255}:Color{151,190,210,255};
         BeginDrawing();
         ClearBackground(sky);
-        const float fogWash=(1.0f-open_world::visibilityFactor(weather))*.24f;
-        if(fogWash>0.001f)DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),Fade(Color{184,196,202,255},fogWash));
         BeginMode3D(camera);
         drawWorld(windTime,windStrength,weather,season,wetness,snowCover,currentHouse);
         if(insideHouse&&currentHouse>=0)drawHouseInterior(gBuildings[static_cast<std::size_t>(currentHouse)]);
@@ -896,6 +894,8 @@ int main(){
             }
         }
         EndMode3D();
+        const float fogWash=(1.0f-open_world::visibilityFactor(weather))*.24f;
+        if(fogWash>0.001f)DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),Fade(Color{184,196,202,255},fogWash));
 
         const Vector3 shown=activeVehicle>=0?vehicles[static_cast<std::size_t>(activeVehicle)].position:player;
         const auto zone=open_world::zoneAt({shown.x,shown.z});
