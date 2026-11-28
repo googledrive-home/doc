@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <locale>
 #include <string>
 #include <utility>
 #include <vector>
@@ -80,7 +81,7 @@ inline bool validateSaveGame(const SaveGameData& data, std::string* error = null
             !between(v.speed, -100.0f, 100.0f) || !finite(v.lean) ||
             !finite(v.pedalPhase) || !between(v.damage, 0.0f, 100.0f) ||
             (v.axis != 0.0f && v.axis != 1.0f) ||
-            (v.direction != -1.0f && v.direction != 1.0f) || !finite(v.lane)) {
+            (!finite(v.direction) || (v.traffic && v.direction != -1.0f && v.direction != 1.0f)) || !finite(v.lane)) {
             return fail(error, "Save contains invalid vehicle data.");
         }
     }
