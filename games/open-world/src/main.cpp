@@ -1,5 +1,6 @@
 #include "world_layout.hpp"
 #include "save_system.hpp"
+#include "environment_system.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
@@ -15,7 +16,8 @@ constexpr int kWidth=1440,kHeight=900;
 constexpr float kPi=3.14159265f;
 
 enum class VehicleKind { Car, Bicycle, Plane };
-enum class Weather { Clear, Cloudy, Rain, Fog };
+using open_world::Season;
+using open_world::Weather;
 
 struct Building {
     float x,z,w,d,h;
@@ -165,7 +167,7 @@ void drawWalker(const Walker& w){
     DrawLine3D({p.x+.12f,p.y+.55f,p.z},{p.x+.12f-step,p.y+.05f,p.z},DARKBLUE);
 }
 
-void drawTree(const Tree& tree,float windTime,float windStrength){
+void drawTree(const Tree& tree,float windTime,float windStrength,Season season,float snowCover){
     rlPushMatrix();
     rlTranslatef(tree.x,0,tree.z);
     const float fallAngle=tree.falling?tree.fall*1.25f:0.0f;
@@ -174,16 +176,27 @@ void drawTree(const Tree& tree,float windTime,float windStrength){
     rlPushMatrix();
     const float sway=tree.falling?0.0f:std::sin(windTime*.8f+tree.phase)*.055f*windStrength;
     rlRotatef(sway*RAD2DEG*8.0f,0,0,1);
-    DrawSphere({0,4.3f*tree.scale,0},2.45f*tree.scale,{54,105,65,255});
-    DrawSphere({.5f*tree.scale,5.35f*tree.scale,.1f},1.65f*tree.scale,{64,119,72,255});
-    DrawSphere({-.55f*tree.scale,5.0f*tree.scale,-.25f},1.7f*tree.scale,{61,112,68,255});
+    const auto palette=open_world::paletteFor(season);
+    const Color leaf=ColorLerp(Color{palette.leaf.r,palette.leaf.g,palette.leaf.b,255},WHITE,
+                               season==Season::Winter?snowCover*.72f:0.0f);
+    const Color leafLight=ColorLerp(Color{palette.leafLight.r,palette.leafLight.g,palette.leafLight.b,255},WHITE,
+                                    season==Season::Winter?snowCover*.8f:0.0f);
+    const Color leafDark=ColorLerp(Color{palette.leafDark.r,palette.leafDark.g,palette.leafDark.b,255},WHITE,
+                                   season==Season::Winter?snowCover*.65f:0.0f);
+    DrawSphere({0,4.3f*tree.scale,0},2.45f*tree.scale,leaf);
+    DrawSphere({.5f*tree.scale,5.35f*tree.scale,.1f},1.65f*tree.scale,leafLight);
+    DrawSphere({-.55f*tree.scale,5.0f*tree.scale,-.25f},1.7f*tree.scale,leafDark);
     rlPopMatrix();
     rlPopMatrix();
 }
 
-void drawWorld(float windTime,float windStrength,Weather weather){
-    DrawPlane({0,-.15f,0},{open_world::kWorldSize,open_world::kWorldSize},{104,137,91,255});
-    const Color asphalt=weather==Weather::Rain?Color{35,45,51,255}:Color{49,56,61,255};
+void drawWorld(float windTime,float windStrength,Weather weather,Season season,float wetness,float snowCover){
+    const auto palette=open_world::paletteFor(season);
+    const Color ground=ColorLerp(Color{palette.ground.r,palette.ground.g,palette.ground.b,255},WHITE,
+                                 season==Season::Winter?snowCover*.78f:0.0f);
+    DrawPlane({0,-.15f,0},{open_world::kWorldSize,open_world::kWorldSize},ground);
+    Color asphalt=(weather==Weather::Rain||weather==Weather::Storm)?Color{35,45,51,255}:Color{49,56,61,255};
+    asphalt=ColorLerp(asphalt,Color{153,161,164,255},snowCover*.34f);
     const Color lane={205,198,160,255};
     for(int i=-8;i<=8;++i){
         const float p=static_cast<float>(i)*200.0f;
@@ -207,6 +220,9 @@ void drawWorld(float windTime,float windStrength,Weather weather){
         wall={static_cast<unsigned char>(wall.r+(77-wall.r)*damage),static_cast<unsigned char>(wall.g+(59-wall.g)*damage),static_cast<unsigned char>(wall.b+(51-wall.b)*damage),255};
         box({b.x,b.h*.5f,b.z},{b.w,b.h,b.d},wall);
         box({b.x,b.h+.15f,b.z},{b.w*1.05f,.3f,b.d*1.05f},{69,77,80,255});
+        if(season==Season::Winter&&snowCover>.03f)
+            box({b.x,b.h+.32f,b.z},{b.w*.98f,.06f,b.d*.98f},
+                ColorLerp(Color{210,220,224,255},WHITE,snowCover*.45f));
         if(b.health<65){
             box({b.x,b.h*.42f,b.z+b.d*.51f},{b.w*.22f,b.h*.12f,.08f},{54,49,47,255});
         }
@@ -217,7 +233,7 @@ void drawWorld(float windTime,float windStrength,Weather weather){
     box({1510,.02f,1810},{180,.1f,17},asphalt);
     box({1530,4.0f,1680},{68,8,43},{156,174,180,255});
     box({2150,6.0f,1780},{76,12,58},{145,155,161,255});
-    for(const Tree& t:gTrees)drawTree(t,windTime,windStrength);
+    for(const Tree& t:gTrees)drawTree(t,windTime,windStrength,season,snowCover);
 
     // Main junction traffic signal housings and phase lamps.
     const float phase=std::fmod(windTime,24.0f);
@@ -285,9 +301,7 @@ void drawMinimap(Vector2 player){
     DrawRectangleLines(x,y,s,s,{120,155,160,255});
 }
 
-const char* weatherName(Weather w){
-    switch(w){case Weather::Cloudy:return "CLOUDY";case Weather::Rain:return "RAIN";case Weather::Fog:return "FOG";default:return "CLEAR";}
-}
+const char* weatherName(Weather w){return open_world::weatherName(w);}
 } // namespace
 
 int main(){
@@ -303,6 +317,8 @@ int main(){
     Vector3 player{-35,0,28};
     float cameraYaw=0,cameraPitch=.24f,walkSpeed=0,windTime=0,trafficClock=0;
     float timeOfDay=12.0f,population=.65f,trafficDensity=.6f,windStrength=.45f;
+    float wetness=0.0f,snowCover=0.0f;
+    Season season=Season::Summer;
     int cameraMode=0;bool captured=false,settingsOpen=false,helpOpen=true;
     Weather weather=Weather::Clear;
     int activeVehicle=-1,mountTicks=0;
@@ -341,6 +357,7 @@ int main(){
         data.playerX=player.x; data.playerY=player.y; data.playerZ=player.z;
         data.cameraYaw=cameraYaw; data.cameraPitch=cameraPitch; data.walkSpeed=walkSpeed;
         data.timeOfDay=timeOfDay; data.population=population; data.trafficDensity=trafficDensity;
+        data.season=static_cast<int>(season);data.wetness=wetness;data.snowCover=snowCover;
         data.windStrength=windStrength; data.windTime=windTime; data.trafficClock=trafficClock;
         data.cameraMode=cameraMode; data.weather=static_cast<int>(weather); data.activeVehicle=activeVehicle;
         for(const Vehicle& v:vehicles){
@@ -357,6 +374,7 @@ int main(){
         player={data.playerX,data.playerY,data.playerZ};
         cameraYaw=data.cameraYaw;cameraPitch=data.cameraPitch;walkSpeed=data.walkSpeed;
         timeOfDay=data.timeOfDay;population=data.population;trafficDensity=data.trafficDensity;
+        season=static_cast<Season>(data.season);wetness=data.wetness;snowCover=data.snowCover;
         windStrength=data.windStrength;windTime=data.windTime;trafficClock=data.trafficClock;
         cameraMode=data.cameraMode;weather=static_cast<Weather>(data.weather);activeVehicle=data.activeVehicle;
         mounting=false;mountTicks=0;
@@ -403,6 +421,7 @@ int main(){
     while(!WindowShouldClose()){
         const float dt=std::min(GetFrameTime(),.04f);
         windTime+=dt;trafficClock+=dt;
+        open_world::updateSurfaceConditions(season,weather,dt,wetness,snowCover);
         saveMessageTimer=std::max(0.0f,saveMessageTimer-dt);
         if(IsKeyPressed(KEY_F5))saveNow();
         if(IsKeyPressed(KEY_F9))loadNow();
@@ -413,7 +432,8 @@ int main(){
         if(IsKeyPressed(KEY_O)){settingsOpen=!settingsOpen;if(settingsOpen){captured=false;EnableCursor();}}
         if(IsKeyPressed(KEY_F1))helpOpen=!helpOpen;
         if(IsKeyPressed(KEY_C))cameraMode=(cameraMode+1)%3;
-        if(IsKeyPressed(KEY_ONE))weather=static_cast<Weather>((static_cast<int>(weather)+1)%4);
+        if(IsKeyPressed(KEY_ONE))weather=open_world::nextWeather(weather);
+        if(IsKeyPressed(KEY_SEVEN))season=open_world::nextSeason(season);
         if(IsKeyPressed(KEY_TWO))timeOfDay=std::fmod(timeOfDay+1.0f,24.0f);
         if(IsKeyPressed(KEY_THREE))population=std::max(0.0f,population-.1f);
         if(IsKeyPressed(KEY_FOUR))population=std::min(1.0f,population+.1f);
@@ -472,7 +492,7 @@ int main(){
                 v.speed=Clamp(v.speed+throttle*accel*dt,-8.0f,top);
                 const float drag=(IsKeyDown(KEY_W)||IsKeyDown(KEY_S))?.14f:(v.kind==VehicleKind::Car?.95f:1.6f);
                 v.speed*=std::max(0.0f,1.0f-drag*dt);
-                const float grip=v.kind==VehicleKind::Car?1.0f:0.78f;
+                const float grip=(v.kind==VehicleKind::Car?1.0f:0.78f)*open_world::roadGrip(season,weather,wetness,snowCover);
                 v.yaw+=steering*dt*(v.kind==VehicleKind::Car?.14f:.16f+std::abs(v.speed)*.018f)*(v.speed<0?-1.0f:1.0f)*grip;
                 v.lean=Lerp(v.lean,-steering*Clamp(std::abs(v.speed)/8.0f,0.0f,1.0f)*(v.kind==VehicleKind::Bicycle?.38f:.10f),dt*6.0f);
                 if(v.kind==VehicleKind::Bicycle)v.pedalPhase+=std::abs(v.speed)*dt*1.8f;
@@ -548,12 +568,15 @@ int main(){
             }
         }
 
-        const float daylight=Clamp((std::sin(timeOfDay/24.0f*2*kPi-kPi/2)+.16f)*1.08f,.08f,1.0f);
-        const Color sky=weather==Weather::Fog?Color{140,153,151,255}:weather==Weather::Cloudy?Color{117,143,154,255}:daylight<.25f?Color{23,37,57,255}:Color{151,190,210,255};
+        const float daylight=open_world::daylightIntensity(timeOfDay,season);
+        const bool lightning=weather==Weather::Storm&&std::fmod(windTime,9.0f)<.12f;
+        const Color sky=lightning?Color{210,218,224,255}:weather==Weather::Fog?Color{140,153,151,255}:
+            (weather==Weather::Cloudy||weather==Weather::Storm)?Color{91,111,125,255}:
+            daylight<.25f?Color{23,37,57,255}:Color{151,190,210,255};
         BeginDrawing();
         ClearBackground(sky);
         BeginMode3D(camera);
-        drawWorld(windTime,windStrength,weather);
+        drawWorld(windTime,windStrength,weather,season,wetness,snowCover);
         for(std::size_t i=0;i<walkers.size();++i)if(static_cast<int>(i)<activeWalkers)drawWalker(walkers[i]);
         for(std::size_t i=0;i<vehicles.size();++i){
             const Vehicle& v=vehicles[i];
@@ -577,12 +600,13 @@ int main(){
 
         const Vector3 shown=activeVehicle>=0?vehicles[static_cast<std::size_t>(activeVehicle)].position:player;
         const auto zone=open_world::zoneAt({shown.x,shown.z});
-        DrawRectangle(14,14,390,142,Fade({5,15,23,255},.88f));
+        DrawRectangle(14,14,410,166,Fade({5,15,23,255},.88f));
         DrawText("OPEN WORLD",28,25,23,RAYWHITE);
         DrawText(open_world::zoneName(zone),30,55,13,SKYBLUE);
         DrawText(TextFormat("MAP  5,000 x 5,000 m   POS  %.0f / %.0f",shown.x,shown.z),30,77,12,LIGHTGRAY);
         DrawText(TextFormat("TIME  %02.0f:%02.0f   WEATHER  %s",std::floor(timeOfDay),std::floor((timeOfDay-std::floor(timeOfDay))*60),weatherName(weather)),30,98,12,LIGHTGRAY);
-        DrawText(TextFormat("MODE  %s   CAMERA  %s",activeVehicle<0?"WALK":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Car?"CAR":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Bicycle?"BICYCLE":"AIRCRAFT",cameraMode==0?"FOLLOW":cameraMode==1?"FIRST PERSON":"CINEMATIC"),30,119,12,SKYBLUE);
+        DrawText(TextFormat("SEASON  %s   WET  %.0f%%   SNOW  %.0f%%",open_world::seasonName(season),wetness*100,snowCover*100),30,119,12,LIGHTGRAY);
+        DrawText(TextFormat("MODE  %s   CAMERA  %s",activeVehicle<0?"WALK":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Car?"CAR":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Bicycle?"BICYCLE":"AIRCRAFT",cameraMode==0?"FOLLOW":cameraMode==1?"FIRST PERSON":"CINEMATIC"),30,140,12,SKYBLUE);
         const float shownSpeed=activeVehicle>=0?std::abs(vehicles[static_cast<std::size_t>(activeVehicle)].speed)*3.6f:walkSpeed*3.6f;
         DrawRectangle(GetScreenWidth()-192,GetScreenHeight()-100,176,80,Fade({5,15,23,255},.9f));
         DrawText(TextFormat("%03.0f",shownSpeed),GetScreenWidth()-170,GetScreenHeight()-89,34,RAYWHITE);
@@ -593,9 +617,9 @@ int main(){
         }
         drawMinimap({shown.x,shown.z});
         if(helpOpen){
-            DrawRectangle(14,GetScreenHeight()-90,820,72,Fade({5,15,23,255},.88f));
+            DrawRectangle(14,GetScreenHeight()-90,960,72,Fade({5,15,23,255},.88f));
             DrawText("W/S MOVE / DRIVE    A RIGHT    D LEFT    SHIFT SPRINT    E ENTER / EXIT    C CAMERA",26,GetScreenHeight()-80,11,RAYWHITE);
-            DrawText("O SETTINGS    1 WEATHER    2 TIME    3/4 POPULATION    5/6 TRAFFIC    F1 HELP",26,GetScreenHeight()-58,11,LIGHTGRAY);
+            DrawText("O SETTINGS    1 WEATHER    2 TIME    3/4 POPULATION    5/6 TRAFFIC    7 SEASON    F1 HELP",26,GetScreenHeight()-58,11,LIGHTGRAY);
             DrawText("F5 SAVE GAME    F9 LOAD GAME    SAVE FILE: open_world_save.dat",26,GetScreenHeight()-36,11,SKYBLUE);
         }
         if(saveMessageTimer>0.0f){
@@ -605,18 +629,23 @@ int main(){
             DrawText(saveMessage.c_str(),GetScreenWidth()/2-width/2+17,32,15,RAYWHITE);
         }
         if(settingsOpen){
-            DrawRectangle(GetScreenWidth()/2-235,GetScreenHeight()/2-145,470,290,Fade({5,14,23,255},.96f));
-            DrawRectangleLines(GetScreenWidth()/2-235,GetScreenHeight()/2-145,470,290,{105,171,181,255});
-            DrawText("WORLD SETTINGS",GetScreenWidth()/2-205,GetScreenHeight()/2-122,20,RAYWHITE);
-            DrawText("LEFT / RIGHT  change time by 15 minutes",GetScreenWidth()/2-205,GetScreenHeight()/2-78,13,SKYBLUE);
-            DrawText("1  cycle weather",GetScreenWidth()/2-205,GetScreenHeight()/2-48,13,LIGHTGRAY);
+            DrawRectangle(GetScreenWidth()/2-235,GetScreenHeight()/2-165,470,330,Fade({5,14,23,255},.96f));
+            DrawRectangleLines(GetScreenWidth()/2-235,GetScreenHeight()/2-165,470,330,{105,171,181,255});
+            DrawText("WORLD SETTINGS",GetScreenWidth()/2-205,GetScreenHeight()/2-142,20,RAYWHITE);
+            DrawText("LEFT / RIGHT  change time by 15 minutes",GetScreenWidth()/2-205,GetScreenHeight()/2-108,13,SKYBLUE);
+            DrawText("1  cycle weather",GetScreenWidth()/2-205,GetScreenHeight()/2-78,13,LIGHTGRAY);
+            DrawText("7  cycle season",GetScreenWidth()/2-205,GetScreenHeight()/2-48,13,LIGHTGRAY);
             DrawText("3 / 4  reduce / increase pedestrians",GetScreenWidth()/2-205,GetScreenHeight()/2-18,13,LIGHTGRAY);
             DrawText("5 / 6  reduce / increase traffic",GetScreenWidth()/2-205,GetScreenHeight()/2+12,13,LIGHTGRAY);
-            DrawText(TextFormat("Time %.2f  |  %s  |  Population %.0f%%  |  Traffic %.0f%%",timeOfDay,weatherName(weather),population*100,trafficDensity*100),GetScreenWidth()/2-205,GetScreenHeight()/2+52,12,RAYWHITE);
-            DrawText("Press O to close",GetScreenWidth()/2-205,GetScreenHeight()/2+104,12,SKYBLUE);
+            DrawText(TextFormat("%s | Wet %.0f%% | Snow %.0f%%",open_world::seasonName(season),wetness*100,snowCover*100),GetScreenWidth()/2-205,GetScreenHeight()/2+48,12,RAYWHITE);
+            DrawText(TextFormat("Time %.2f | %s | Population %.0f%% | Traffic %.0f%%",timeOfDay,weatherName(weather),population*100,trafficDensity*100),GetScreenWidth()/2-205,GetScreenHeight()/2+72,12,RAYWHITE);
+            DrawText("Press O to close",GetScreenWidth()/2-205,GetScreenHeight()/2+125,12,SKYBLUE);
         }
-        if(weather==Weather::Rain){
-            for(int i=0;i<90;++i){const int x=GetRandomValue(0,GetScreenWidth()),y=GetRandomValue(0,GetScreenHeight());DrawLine(x,y,x-3,y+9,Fade(SKYBLUE,.32f));}
+        if(weather==Weather::Rain||weather==Weather::Storm){
+            const int drops=weather==Weather::Storm?150:90;
+            for(int i=0;i<drops;++i){const int x=GetRandomValue(0,GetScreenWidth()),y=GetRandomValue(0,GetScreenHeight());DrawLine(x,y,x-3,y+9,Fade(SKYBLUE,.32f));}
+        }else if(weather==Weather::Snow){
+            for(int i=0;i<70;++i){const int x=GetRandomValue(0,GetScreenWidth()),y=GetRandomValue(0,GetScreenHeight());DrawCircle(x,y,GetRandomValue(1,3),Fade(WHITE,.72f));}
         }
         EndDrawing();
     }
