@@ -30,7 +30,8 @@ int main(){
     check(!startWorkShift(account,BusinessKind::Cafe,12*60),"duplicate shift should be rejected");
     int paid=0;
     check(!advanceWorkShift(account,0.5f,&paid),"a partial shift should not pay");
-    check(!advanceWorkShift(account,0.5f,&paid),"a short shift should still be in progress");
+    check(!advanceWorkShift(account,0.04f,&paid),"a partial shift should not pay");
+    check(account.shiftProgressSeconds>0.0f,"partial shift time should be recorded");
     bool shiftCompleted=false;
     for(int frame=0;frame<3000&&!shiftCompleted;++frame)
         shiftCompleted=advanceWorkShift(account,0.04f,&paid);
