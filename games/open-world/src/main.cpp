@@ -614,6 +614,10 @@ int main(){
         data.jobBusiness=static_cast<int>(economy.employer);data.hasEmployer=economy.hasEmployer;
         data.shiftsCompleted=economy.shiftsCompleted;data.lifetimeEarnings=economy.lifetimeEarnings;
         data.shiftProgressSeconds=economy.shiftProgressSeconds;data.shiftActive=economy.shiftActive;
+        data.busX=townBus.position.x;data.busZ=townBus.position.z;data.busYaw=townBus.yaw;
+        data.busSpeed=townBus.speed;data.busDwellSeconds=townBus.dwellSeconds;
+        data.busRouteProgress=townBus.routeProgress;data.busCurrentStop=townBus.currentStop;
+        data.busPassengers=townBus.passengers;data.playerOnBus=onBus;
         for(const Vehicle& v:vehicles){
             data.vehicles.push_back({static_cast<int>(v.kind),v.position.x,v.position.y,v.position.z,
                 v.yaw,v.speed,v.lean,v.pedalPhase,v.damage,v.axis,v.direction,v.lane,v.usable,v.traffic});
@@ -638,6 +642,10 @@ int main(){
         economy.hasEmployer=data.hasEmployer;economy.shiftsCompleted=data.shiftsCompleted;
         economy.lifetimeEarnings=data.lifetimeEarnings;economy.shiftProgressSeconds=data.shiftProgressSeconds;
         economy.shiftActive=data.shiftActive;
+        townBus.position={data.busX,data.busZ};townBus.yaw=data.busYaw;
+        townBus.speed=data.busSpeed;townBus.dwellSeconds=data.busDwellSeconds;
+        townBus.routeProgress=data.busRouteProgress;townBus.currentStop=data.busCurrentStop;
+        townBus.passengers=data.busPassengers;onBus=data.playerOnBus;
         businessMenuOpen=economy.shiftActive;
         activeBusiness=economy.hasEmployer?static_cast<int>(economy.employer):-1;
         mounting=false;mountTicks=0;
