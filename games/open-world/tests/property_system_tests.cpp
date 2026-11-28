@@ -30,7 +30,22 @@ int main(){
     check(wallet==2500-price+resale,"selling should return seventy percent of the purchase value");
     check(!hasHouseKey(property,home)&&validPropertyState(property),
           "selling should remove the key and reset property state");
-    check(!purchaseProperty(property,-1,wallet),"invalid house index should be rejected");
+
+    const int rentHome=14;
+    const int rentCost=weeklyRentPrice(rentHome);
+    check(rentProperty(property,rentHome,wallet),"player should be able to rent a home");
+    check(wallet==2500-price+resale-rentCost,"weekly rent should be charged upfront");
+    check(rentsProperty(property,rentHome)&&hasHouseKey(property,rentHome),
+          "rental should provide temporary key access");
+    check(!rentProperty(property,15,wallet),"player should not start a second rental");
+    check(!advancePropertyTime(property,100.0f),"rental should remain active before expiry");
+    check(property.rentalMinutesRemaining==9980.0f,"rental time should decrease with the game clock");
+    check(advancePropertyTime(property,9980.0f),"rental should expire after seven in-game days");
+    check(!hasHouseKey(property,rentHome)&&validPropertyState(property),
+          "expired rental should remove the key");
+    check(rentProperty(property,15,wallet),"another rental should be possible after expiry");
+    check(endRental(property,15)&&validPropertyState(property),"rental should be cancellable");
+    check(!rentProperty(property,-1,wallet),"invalid rental house index should be rejected");
     if(failures){std::cerr<<failures<<" property test(s) failed.\n";return 1;}
     std::cout<<"Open world property tests passed.\n";
     return 0;
