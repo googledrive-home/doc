@@ -39,8 +39,8 @@ int main() {
     original.hasEmployer = true;
     original.shiftsCompleted = 4;
     original.lifetimeEarnings = 300;
-    original.shiftProgressSeconds = 45.5f;
-    original.shiftActive = true;
+    original.shiftProgressSeconds = 0.0f;
+    original.shiftActive = false;
     original.busX = 200.0f;
     original.busZ = 0.0f;
     original.busYaw = 1.5707963f;
@@ -93,7 +93,7 @@ int main() {
         check(restored.jobRole == original.jobRole && restored.jobBusiness == original.jobBusiness &&
               restored.hasEmployer && restored.shiftsCompleted == original.shiftsCompleted &&
               restored.lifetimeEarnings == original.lifetimeEarnings &&
-              restored.shiftProgressSeconds == original.shiftProgressSeconds && restored.shiftActive,
+              restored.shiftProgressSeconds == original.shiftProgressSeconds && !restored.shiftActive,
               "employment and shift progress should round-trip");
         check(restored.busX == original.busX && restored.busZ == original.busZ &&
               restored.busYaw == original.busYaw && restored.busDwellSeconds == original.busDwellSeconds &&
@@ -101,6 +101,17 @@ int main() {
               restored.busCurrentStop == original.busCurrentStop && restored.busPassengers == 1 &&
               restored.playerOnBus,
               "bus position, stop and passenger state should round-trip");
+
+    SaveGameData workingShift = original;
+    workingShift.playerOnBus = false;
+    workingShift.busPassengers = 0;
+    workingShift.shiftProgressSeconds = 45.5f;
+    workingShift.shiftActive = true;
+    check(saveGame(path, workingShift, &error), "active shift state should save when not on the bus");
+    SaveGameData restoredShift;
+    check(loadGame(path, restoredShift, &error) && restoredShift.shiftActive &&
+          restoredShift.shiftProgressSeconds == 45.5f,
+          "active work shift progress should round-trip independently of transit");
         check(restored.vehicles.size() == original.vehicles.size(), "vehicle count should round-trip");
         if (restored.vehicles.size() == original.vehicles.size()) {
             check(restored.vehicles[0].damage == 22.0f, "vehicle damage should round-trip");
