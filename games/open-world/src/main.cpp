@@ -10,6 +10,7 @@
 #include "public_transport_system.hpp"
 #include "mission_system.hpp"
 #include "vehicle_customization_system.hpp"
+#include "emergency_system.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
@@ -259,6 +260,32 @@ void drawTownBus(const open_world::BusState& bus){
     rlPopMatrix();
 }
 
+
+void drawEmergencyVehicle(const open_world::EmergencyResponse& response,float visualTime){
+    if(!response.active)return;
+    rlPushMatrix();
+    rlTranslatef(response.position.x,.0f,response.position.z);
+    rlRotatef(response.heading*RAD2DEG,0.0f,1.0f,0.0f);
+    const Color body=response.service==open_world::EmergencyService::Police?Color{39,62,91,255}:
+        response.service==open_world::EmergencyService::Ambulance?Color{226,231,224,255}:Color{170,48,43,255};
+    DrawCube({0,.78f,0},{2.25f,1.2f,4.7f},body);
+    DrawCube({0,1.45f,-.35f},{2.0f,1.05f,2.35f},
+        response.service==open_world::EmergencyService::Ambulance?Color{177,202,208,255}:body);
+    DrawCube({0,1.20f,1.22f},{1.9f,.18f,.12f},WHITE);
+    for(float side:{-1.0f,1.0f})for(float z:{-1.45f,1.45f})
+        DrawCylinderEx({side*1.13f,.43f,z},{side*1.25f,.43f,z},.39f,.39f,12,BLACK);
+    const bool flash=std::fmod(visualTime*4.0f,1.0f)<.5f;
+    const Color leftLight=flash?RED:Color{42,51,60,255};
+    const Color rightLight=flash?Color{42,51,60,255}:SKYBLUE;
+    DrawCube({-.42f,2.08f,-.35f},{.64f,.16f,.28f},leftLight);
+    DrawCube({.42f,2.08f,-.35f},{.64f,.16f,.28f},rightLight);
+    if(response.service==open_world::EmergencyService::Ambulance){
+        DrawCube({0,1.48f,-.35f},{.22f,.62f,.09f},RED);
+        DrawCube({0,1.48f,-.35f},{.62f,.22f,.09f},RED);
+    }
+    rlPopMatrix();
+}
+
 void drawPlane(const Vehicle& v){
     box(v.position,{1.35f,1.1f,10.0f},WHITE,v.yaw);
     box({v.position.x,v.position.y+.1f,v.position.z+.35f},{16.0f,.22f,1.8f},{100,153,164,255},v.yaw);
@@ -366,6 +393,17 @@ void drawWorld(float windTime,float windStrength,Weather weather,Season season,f
         if(b.health<65){
             box({b.x,b.h*.42f,b.z+b.d*.51f},{b.w*.22f,b.h*.12f,.08f},{54,49,47,255});
         }
+    }
+    // Emergency service stations are placed near the main road network.
+    for(const open_world::EmergencyService service:{open_world::EmergencyService::Police,
+            open_world::EmergencyService::Ambulance,open_world::EmergencyService::FireEngine}){
+        const auto location=open_world::emergencyStation(service);
+        const Color sign=service==open_world::EmergencyService::Police?Color{57,91,130,255}:
+            service==open_world::EmergencyService::Ambulance?Color{219,226,218,255}:Color{169,54,49,255};
+        box({location.x,2.8f,location.z},{20.0f,5.6f,15.0f},sign);
+        box({location.x,5.75f,location.z},{21.0f,.3f,16.0f},{56,62,66,255});
+        box({location.x,1.4f,location.z+7.55f},{8.0f,2.5f,.16f},{49,57,62,255});
+        DrawSphere({location.x,6.2f,location.z},.7f,sign);
     }
     // Bus stop poles and boards make the route locations visible to pedestrians.
     for(const open_world::BusStop& stop:open_world::kTownBusStops){
@@ -601,6 +639,11 @@ int main(){
     open_world::MissionState mission;
     bool missionMenuOpen=false;
     int selectedMission=0;
+    open_world::EmergencyResponse emergency;
+    bool emergencyMenuOpen=false;
+    int selectedEmergencyService=0;
+    std::string emergencyMessage;
+    float emergencyMessageTimer=0.0f;
     std::string missionMessage;
     float missionMessageTimer=0.0f;
     bool businessMenuOpen=false;
@@ -635,6 +678,12 @@ int main(){
         data.missionId=mission.missionId;data.missionCheckpoint=mission.currentCheckpoint;
         data.missionElapsedSeconds=mission.elapsedSeconds;data.missionActive=mission.active;
         data.missionCompleted=mission.completed;data.missionFailed=mission.failed;
+        data.emergencyService=emergency.active?static_cast<int>(emergency.service):-1;
+        data.emergencyX=emergency.position.x;data.emergencyZ=emergency.position.z;
+        data.emergencyTargetX=emergency.destination.x;data.emergencyTargetZ=emergency.destination.z;
+        data.emergencyHeading=emergency.heading;data.emergencySpeed=emergency.speed;
+        data.emergencyElapsedSeconds=emergency.elapsedSeconds;
+        data.emergencyActive=emergency.active;data.emergencyArrived=emergency.arrived;
         for(const Vehicle& v:vehicles){
             data.vehicles.push_back({static_cast<int>(v.kind),v.position.x,v.position.y,v.position.z,
                 v.yaw,v.speed,v.lean,v.pedalPhase,v.damage,v.axis,v.direction,v.lane,v.usable,v.traffic,
@@ -667,6 +716,15 @@ int main(){
         mission.missionId=data.missionId;mission.currentCheckpoint=data.missionCheckpoint;
         mission.elapsedSeconds=data.missionElapsedSeconds;mission.active=data.missionActive;
         mission.completed=data.missionCompleted;mission.failed=data.missionFailed;
+        emergency.service=data.emergencyService<0?open_world::EmergencyService::Police:
+            static_cast<open_world::EmergencyService>(data.emergencyService);
+        emergency.position={data.emergencyX,data.emergencyZ};
+        emergency.destination={data.emergencyTargetX,data.emergencyTargetZ};
+        emergency.heading=data.emergencyHeading;emergency.speed=data.emergencySpeed;
+        emergency.elapsedSeconds=data.emergencyElapsedSeconds;
+        emergency.active=data.emergencyActive;emergency.arrived=data.emergencyArrived;
+        emergencyMenuOpen=false;
+        selectedEmergencyService=data.emergencyService>=0?data.emergencyService:0;
         missionMenuOpen=false;
         selectedMission=mission.missionId>=0?mission.missionId:0;
         businessMenuOpen=economy.shiftActive;
@@ -730,6 +788,14 @@ int main(){
         saveMessageTimer=std::max(0.0f,saveMessageTimer-dt);
         businessMessageTimer=std::max(0.0f,businessMessageTimer-dt);
         missionMessageTimer=std::max(0.0f,missionMessageTimer-dt);
+        emergencyMessageTimer=std::max(0.0f,emergencyMessageTimer-dt);
+        if(emergency.active&&!emergency.arrived){
+            if(open_world::advanceEmergency(emergency,dt)&&emergency.arrived){
+                emergencyMessage=TextFormat("%s ARRIVED AT THE INCIDENT",
+                    open_world::emergencyServiceName(emergency.service));
+                emergencyMessageTimer=5.0f;
+            }
+        }
         if(economy.shiftActive){
             int wage=0;
             if(open_world::advanceWorkShift(economy,dt,&wage)){
@@ -743,8 +809,8 @@ int main(){
         if(IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)){captured=!captured;if(captured)DisableCursor();else EnableCursor();}
         if(captured&&!settingsOpen){cameraYaw-=mouse.x*.0025f;cameraPitch=Clamp(cameraPitch+mouse.y*.002f,.08f,.85f);}
         if(IsKeyPressed(KEY_ESCAPE)){if(captured){captured=false;EnableCursor();}}
-        if(IsKeyPressed(KEY_O)){settingsOpen=!settingsOpen;if(settingsOpen){missionMenuOpen=false;tuningMenuOpen=false;businessMenuOpen=false;activeBusiness=-1;captured=false;EnableCursor();}}
-        if(IsKeyPressed(KEY_F2)&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen)missionMenuOpen=!missionMenuOpen;
+        if(IsKeyPressed(KEY_O)){settingsOpen=!settingsOpen;if(settingsOpen){missionMenuOpen=false;emergencyMenuOpen=false;tuningMenuOpen=false;businessMenuOpen=false;activeBusiness=-1;captured=false;EnableCursor();}}
+        if(IsKeyPressed(KEY_F2)&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen&&!emergencyMenuOpen)missionMenuOpen=!missionMenuOpen;
         if(missionMenuOpen){
             if(IsKeyPressed(KEY_LEFT))selectedMission=(selectedMission+static_cast<int>(open_world::kMissions.size())-1)%static_cast<int>(open_world::kMissions.size());
             if(IsKeyPressed(KEY_RIGHT))selectedMission=(selectedMission+1)%static_cast<int>(open_world::kMissions.size());
@@ -764,6 +830,27 @@ int main(){
             missionMessage="ACTIVITY CANCELLED";
             missionMessageTimer=3.0f;
         }
+        if(IsKeyPressed(KEY_F3)&&!settingsOpen&&!missionMenuOpen&&!businessMenuOpen&&!tuningMenuOpen)
+            emergencyMenuOpen=!emergencyMenuOpen;
+        if(emergencyMenuOpen){
+            if(IsKeyPressed(KEY_LEFT))selectedEmergencyService=(selectedEmergencyService+2)%3;
+            if(IsKeyPressed(KEY_RIGHT))selectedEmergencyService=(selectedEmergencyService+1)%3;
+            if(IsKeyPressed(KEY_K)){
+                const Vector3 callLocation=onBus?Vector3{townBus.position.x,0.0f,townBus.position.z}:
+                    activeVehicle>=0?vehicles[static_cast<std::size_t>(activeVehicle)].position:player;
+                const auto service=static_cast<open_world::EmergencyService>(selectedEmergencyService);
+                if(open_world::dispatchEmergency(emergency,service,{callLocation.x,callLocation.z},weather)){
+                    emergencyMessage=TextFormat("%s dispatched",open_world::emergencyServiceName(service));
+                    emergencyMessageTimer=3.5f;
+                    emergencyMenuOpen=false;
+                }else{
+                    emergencyMessage=emergency.active&&!emergency.arrived?
+                        "AN EMERGENCY UNIT IS ALREADY RESPONDING":"INVALID DISPATCH LOCATION";
+                    emergencyMessageTimer=3.5f;
+                }
+            }
+        }
+
         if(IsKeyPressed(KEY_F1))helpOpen=!helpOpen;
         for(Building& b:gBuildings)if(isEnterableHouse(b))
             b.doorAngle=open_world::animateDoorAngle(b.doorAngle,b.doorOpen,dt);
@@ -875,7 +962,7 @@ int main(){
         // Requested reversed horizontal mapping: A is right, D is left.
         const float steering=(IsKeyDown(KEY_A)?1.0f:0.0f)-(IsKeyDown(KEY_D)?1.0f:0.0f);
 
-        if(!settingsOpen&&!missionMenuOpen&&IsKeyPressed(KEY_E)&&tuningMenuOpen){
+        if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&tuningMenuOpen){
             tuningMenuOpen=false;businessMenuOpen=true;
         }else if(!settingsOpen&&!missionMenuOpen&&IsKeyPressed(KEY_E)&&onBus){
             if(open_world::leaveBus(townBus)){
@@ -884,7 +971,7 @@ int main(){
                 businessMessage="YOU LEFT THE BUS";
                 businessMessageTimer=2.0f;
             }
-        }else if(!settingsOpen&&IsKeyPressed(KEY_E)&&!onBus&&activeVehicle<0&&!insideHouse&&
+        }else if(!settingsOpen&&!emergencyMenuOpen&&IsKeyPressed(KEY_E)&&!onBus&&activeVehicle<0&&!insideHouse&&
                  !businessMenuOpen&&open_world::canBoardBus(townBus,{player.x,player.z})){
             if(open_world::boardBus(townBus,{player.x,player.z},economy.money)){
                 onBus=true;
@@ -940,7 +1027,7 @@ int main(){
             }
         }
 
-        if(activeVehicle<0&&!onBus&&!businessMenuOpen&&!tuningMenuOpen&&!economy.shiftActive&&!missionMenuOpen){
+        if(activeVehicle<0&&!onBus&&!businessMenuOpen&&!tuningMenuOpen&&!economy.shiftActive&&!missionMenuOpen&&!emergencyMenuOpen){
             const Vector3 f=forward(cameraYaw),right{f.z,0,-f.x};
             Vector3 wish=Vector3Zero();
             if(IsKeyDown(KEY_W))wish=Vector3Add(wish,f);
@@ -965,7 +1052,7 @@ int main(){
                     }
                 }else if(!blocked(next,.65f,nullptr))player=next;
             }else walkSpeed=Lerp(walkSpeed,0.0f,6.0f*dt);
-        }else if(activeVehicle>=0&&!mounting&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen&&!missionMenuOpen){
+        }else if(activeVehicle>=0&&!mounting&&!settingsOpen&&!businessMenuOpen&&!tuningMenuOpen&&!missionMenuOpen&&!emergencyMenuOpen){
             Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
             if(v.kind==VehicleKind::Plane){
                 v.speed=Clamp(v.speed+throttle*10.0f*dt,0.0f,75.0f);
@@ -1041,6 +1128,7 @@ int main(){
             const float across=horizontal?ai.position.z:ai.position.x;
             const bool green=horizontal?phase<10.0f:(phase>=12.0f&&phase<22.0f);
             float speed=ai.speed;
+            if(open_world::emergencyIsNear({ai.position.x,ai.position.z},emergency,28.0f))speed*=.28f;
             if(std::abs(across)<12&&std::abs(along)<48&&!green){speed=0.0f; if(horizontal)ai.position.x=ai.direction>0?-24.0f:24.0f; else ai.position.z=ai.direction>0?-24.0f:24.0f;}
             if(horizontal){
                 ai.position.x+=ai.direction*speed*dt;ai.position.z=ai.lane;
@@ -1146,6 +1234,7 @@ int main(){
         BeginMode3D(camera);
         drawWorld(windTime,windStrength,weather,season,wetness,snowCover,currentHouse);
         drawTownBus(townBus);
+        drawEmergencyVehicle(emergency,windTime);
         if(insideHouse&&currentHouse>=0)drawHouseInterior(gBuildings[static_cast<std::size_t>(currentHouse)]);
         for(std::size_t i=0;i<walkers.size();++i)if(static_cast<int>(i)<activeWalkers&&walkers[i].visible)drawWalker(walkers[i]);
         for(const open_world::AnimalAgent& animal:animals)drawAnimal(animal);
@@ -1192,7 +1281,7 @@ int main(){
 
         const Vector3 shown=activeVehicle>=0?vehicles[static_cast<std::size_t>(activeVehicle)].position:player;
         const auto zone=open_world::zoneAt({shown.x,shown.z});
-        DrawRectangle(14,14,500,220,Fade({5,15,23,255},.88f));
+        DrawRectangle(14,14,520,245,Fade({5,15,23,255},.88f));
         DrawText("OPEN WORLD",28,25,23,RAYWHITE);
         DrawText(open_world::zoneName(zone),30,55,13,SKYBLUE);
         DrawText(TextFormat("MAP  5,000 x 5,000 m   POS  %.0f / %.0f",shown.x,shown.z),30,77,12,LIGHTGRAY);
@@ -1201,6 +1290,11 @@ int main(){
         DrawText(TextFormat("MODE  %s   CAMERA  %s",onBus?"BUS PASSENGER":insideHouse?"INTERIOR":activeVehicle<0?(open_world::isInWater({shown.x,shown.z})?"SWIMMING":"WALK"):vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Car?"CAR":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Bicycle?"BICYCLE":vehicles[static_cast<std::size_t>(activeVehicle)].kind==VehicleKind::Boat?"BOAT":"AIRCRAFT",cameraMode==0?"FOLLOW":cameraMode==1?"FIRST PERSON":"CINEMATIC"),30,140,12,SKYBLUE);
         DrawText(TextFormat("CASH $%d   GROCERIES %d   MEALS %d",economy.money,economy.groceries,economy.meals),30,162,12,{184,226,186,255});
         if(onBus)DrawText(TextFormat("BUS  NEXT: %s   PASSENGERS %d",open_world::nextBusStop(townBus).name,townBus.passengers),30,181,10,SKYBLUE);
+        if(emergency.active){
+            const char* emergencyStatus=emergency.arrived?"ON SCENE":"RESPONDING";
+            DrawText(TextFormat("EMERGENCY  %s  %s",open_world::emergencyServiceName(emergency.service),emergencyStatus),
+                30,230,11,emergency.arrived?GREEN:Color{255,185,130,255});
+        }
         if(mission.active){
             const auto* currentMission=open_world::missionDefinition(mission.missionId);
             DrawText(TextFormat("ACTIVITY  %s   CHECKPOINT %d/%d   %.0f sec",
@@ -1227,7 +1321,7 @@ int main(){
         if(helpOpen){
             DrawRectangle(14,GetScreenHeight()-90,960,72,Fade({5,15,23,255},.88f));
             DrawText("W/S MOVE / DRIVE    A RIGHT    D LEFT    SHIFT SPRINT    E INTERACT / BUS    F DOOR    L LIGHTS",26,GetScreenHeight()-80,11,RAYWHITE);
-            DrawText("O SETTINGS    F2 ACTIVITIES    K START    M CANCEL    1 WEATHER    7 SEASON    F1 HELP",26,GetScreenHeight()-58,11,LIGHTGRAY);
+            DrawText("O SETTINGS    F2 ACTIVITIES    F3 EMERGENCY    K DISPATCH    1 WEATHER    7 SEASON",26,GetScreenHeight()-58,11,LIGHTGRAY);
             DrawText("F5 SAVE GAME    F9 LOAD GAME    SAVE FILE: open_world_save.dat",26,GetScreenHeight()-36,11,SKYBLUE);
         }
         if(saveMessageTimer>0.0f){
@@ -1235,6 +1329,28 @@ int main(){
             DrawRectangle(GetScreenWidth()/2-width/2,22,width,34,Fade({5,15,23,255},.94f));
             DrawRectangleLines(GetScreenWidth()/2-width/2,22,width,34,{105,171,181,255});
             DrawText(saveMessage.c_str(),GetScreenWidth()/2-width/2+17,32,15,RAYWHITE);
+        }
+        if(emergencyMenuOpen){
+            const auto service=static_cast<open_world::EmergencyService>(selectedEmergencyService);
+            const auto station=open_world::emergencyStation(service);
+            DrawRectangle(GetScreenWidth()/2-245,GetScreenHeight()/2-145,490,290,Fade({5,14,23,255},.97f));
+            DrawRectangleLines(GetScreenWidth()/2-245,GetScreenHeight()/2-145,490,290,{105,171,181,255});
+            DrawText("EMERGENCY DISPATCH",GetScreenWidth()/2-215,GetScreenHeight()/2-120,20,RAYWHITE);
+            DrawText(open_world::emergencyServiceName(service),GetScreenWidth()/2-215,GetScreenHeight()/2-75,20,{244,210,130,255});
+            DrawText(TextFormat("Station: %.0f / %.0f",station.x,station.z),GetScreenWidth()/2-215,GetScreenHeight()/2-38,12,LIGHTGRAY);
+            DrawText(TextFormat("Response speed: %.0f m/s",open_world::emergencyVehicleSpeed(service,weather)),
+                GetScreenWidth()/2-215,GetScreenHeight()/2-12,12,LIGHTGRAY);
+            DrawText("LEFT / RIGHT  choose police, ambulance or fire engine",GetScreenWidth()/2-215,GetScreenHeight()/2+32,12,SKYBLUE);
+            DrawText("K  dispatch to your current location",GetScreenWidth()/2-215,GetScreenHeight()/2+61,13,RAYWHITE);
+            DrawText("F3  close dispatch",GetScreenWidth()/2-215,GetScreenHeight()/2+97,12,SKYBLUE);
+            if(emergency.active&&!emergency.arrived)
+                DrawText("A unit is already responding; dispatch another after it arrives.",
+                    GetScreenWidth()/2-215,GetScreenHeight()/2+121,10,YELLOW);
+        }
+        if(emergencyMessageTimer>0.0f){
+            const int width=MeasureText(emergencyMessage.c_str(),14)+34;
+            DrawRectangle(GetScreenWidth()/2-width/2,102,width,32,Fade({5,15,23,255},.93f));
+            DrawText(emergencyMessage.c_str(),GetScreenWidth()/2-width/2+17,111,14,RAYWHITE);
         }
         if(missionMenuOpen){
             const auto& definition=open_world::kMissions[static_cast<std::size_t>(selectedMission)];
