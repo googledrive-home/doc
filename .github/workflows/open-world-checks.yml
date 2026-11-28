@@ -1,0 +1,45 @@
+name: Open world checks
+
+on:
+  push:
+    paths:
+      - "games/open-world/**"
+      - ".github/workflows/open-world-checks.yml"
+  pull_request:
+    paths:
+      - "games/open-world/**"
+      - ".github/workflows/open-world-checks.yml"
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install raylib build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake libasound2-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libglu1-mesa-dev libxcursor-dev libxinerama-dev libxkbcommon-dev
+
+      - name: Configure C++ project
+        run: cmake -S games/open-world -B build/open-world -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+
+      - name: Build native game and tests
+        run: cmake --build build/open-world --parallel 2
+
+      - name: Run world layout tests
+        run: ctest --test-dir build/open-world --output-on-failure
+
+      - name: Check browser preview JavaScript syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          source = Path("games/open-world/preview.html").read_text(encoding="utf-8")
+          scripts = re.findall(r'<script type="module">(.*?)</script>', source, re.S)
+          if len(scripts) != 1:
+              raise SystemExit(f"Expected one module script, found {len(scripts)}")
+          Path("/tmp/open-world-preview.mjs").write_text(scripts[0], encoding="utf-8")
+          PY
+          node --check /tmp/open-world-preview.mjs
