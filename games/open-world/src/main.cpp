@@ -3,6 +3,7 @@
 #include "environment_system.hpp"
 #include "npc_system.hpp"
 #include "animal_system.hpp"
+#include "interior_system.hpp"
 
 #include "raylib.h"
 #include "raymath.h"
@@ -23,6 +24,8 @@ using open_world::Weather;
 struct Building {
     float x,z,w,d,h;
     float health=100.0f;
+    float doorAngle=0.0f;
+    bool doorOpen=false,lightsOn=true;
 };
 struct Tree {
     float x,z,scale,phase;
@@ -229,7 +232,26 @@ void drawTree(const Tree& tree,float windTime,float windStrength,Season season,f
     rlPopMatrix();
 }
 
-void drawWorld(float windTime,float windStrength,Weather weather,Season season,float wetness,float snowCover){
+
+bool isEnterableHouse(const Building& building){
+    return building.h<=10.0f &&
+        open_world::zoneAt({building.x,building.z})==open_world::Zone::Residential;
+}
+
+int nearestHouseDoor(Vector3 position){
+    float nearest=3.2f;
+    int found=-1;
+    for(std::size_t i=0;i<gBuildings.size();++i){
+        const Building& building=gBuildings[i];
+        if(!isEnterableHouse(building))continue;
+        const float doorZ=building.z+building.d*.5f+.65f;
+        const float distance=std::hypot(position.x-building.x,position.z-doorZ);
+        if(distance<nearest){nearest=distance;found=static_cast<int>(i);}
+    }
+    return found;
+}
+
+void drawWorld(float windTime,float windStrength,Weather weather,Season season,float wetness,float snowCover,int interiorHouse){
     const auto palette=open_world::paletteFor(season);
     const Color ground=ColorLerp(Color{palette.ground.r,palette.ground.g,palette.ground.b,255},WHITE,
                                  season==Season::Winter?snowCover*.78f:0.0f);
@@ -254,12 +276,24 @@ void drawWorld(float windTime,float windStrength,Weather weather,Season season,f
     box({1650,0,1120},{12,.1f,1100},asphalt);
     box({1820,0,1380},{620,.1f,12},asphalt);
 
-    for(const Building& b:gBuildings){
+    for(std::size_t buildingIndex=0;buildingIndex<gBuildings.size();++buildingIndex){
+        const Building& b=gBuildings[buildingIndex];
+        if(static_cast<int>(buildingIndex)==interiorHouse)continue;
         Color wall=b.h>10?Color{135,151,157,255}:Color{194,181,151,255};
         const float damage=1.0f-b.health/100.0f;
         wall={static_cast<unsigned char>(wall.r+(77-wall.r)*damage),static_cast<unsigned char>(wall.g+(59-wall.g)*damage),static_cast<unsigned char>(wall.b+(51-wall.b)*damage),255};
         box({b.x,b.h*.5f,b.z},{b.w,b.h,b.d},wall);
         box({b.x,b.h+.15f,b.z},{b.w*1.05f,.3f,b.d*1.05f},{69,77,80,255});
+        if(isEnterableHouse(b)){
+            box({b.x,1.2f,b.z+b.d*.5f+.07f},{2.5f,2.35f,.16f},
+                b.lightsOn?Color{94,65,43,255}:Color{65,55,48,255},b.doorAngle*DEG2RAD);
+            for(float side:{-1.0f,1.0f}){
+                box({b.x+side*b.w*.29f,2.6f,b.z+b.d*.5f+.055f},{2.0f,1.45f,.08f},
+                    Color{95,153,166,255});
+                box({b.x+side*b.w*.29f,2.6f,b.z+b.d*.5f+.11f},{.12f,1.5f,.1f},
+                    Color{218,218,198,255});
+            }
+        }
         if(season==Season::Winter&&snowCover>.03f)
             box({b.x,b.h+.32f,b.z},{b.w*.98f,.06f,b.d*.98f},
                 ColorLerp(Color{210,220,224,255},WHITE,snowCover*.45f));
@@ -288,6 +322,67 @@ void drawWorld(float windTime,float windStrength,Weather weather,Season season,f
     DrawSphere({-2050,2,-1600},190,{111,146,95,255});
     DrawSphere({-1850,2,-1920},230,{106,139,90,255});
     DrawSphere({2200,2,-1750},185,{116,149,98,255});
+}
+
+
+void drawHouseInterior(const Building& house){
+    const float halfW=house.w*.5f-0.65f;
+    const float halfD=house.d*.5f-0.65f;
+    const float front=house.z+halfD;
+    const Color wall=house.lightsOn?Color{185,174,151,255}:Color{77,78,82,255};
+    const Color floor=house.lightsOn?Color{112,91,72,255}:Color{47,48,51,255};
+    const Color wood={100,70,48,255};
+    const Color fabric={75,111,124,255};
+    const Color trim={65,59,53,255};
+
+    box({house.x,.05f,house.z},{halfW*2,.18f,halfD*2},floor);
+    box({house.x,3.0f,house.z-halfD},{halfW*2,6.0f,.42f},wall);
+    box({house.x-halfW,3.0f,house.z},{.42f,6.0f,halfD*2},wall);
+    box({house.x+halfW,3.0f,house.z},{.42f,6.0f,halfD*2},wall);
+    const float doorSide=(halfW*2-open_world::kInteriorDoorWidth)*.5f;
+    box({house.x-(open_world::kInteriorDoorWidth*.5f+doorSide*.5f),3.0f,front},{doorSide,6.0f,.42f},wall);
+    box({house.x+(open_world::kInteriorDoorWidth*.5f+doorSide*.5f),3.0f,front},{doorSide,6.0f,.42f},wall);
+    box({house.x,5.65f,front},{open_world::kInteriorDoorWidth,.7f,.42f},wall);
+    box({house.x,1.2f,front-.22f},{2.5f,2.35f,.14f},wood,house.doorAngle*DEG2RAD);
+
+    // Open-plan kitchen and living room, with a partition leading to the bedrooms.
+    box({house.x+4.2f,2.7f,house.z+1.2f},{.22f,5.4f,halfD*.72f},wall);
+    box({house.x-3.5f,2.7f,house.z-2.7f},{halfW*.58f,5.4f,.2f},wall);
+    box({house.x+7.5f,.72f,house.z-halfD+4.0f},{7.0f,1.25f,.7f},wood);
+    box({house.x+7.5f,1.55f,house.z-halfD+4.0f},{7.0f,.18f,.82f},{70,78,82,255});
+    box({house.x+12.0f,1.45f,house.z-halfD+8.5f},{1.8f,2.8f,2.0f},{169,174,174,255});
+    box({house.x+6.5f,.78f,house.z-1.0f},{4.0f,.18f,2.4f},wood);
+    for(float sx:{-1.0f,1.0f}){
+        box({house.x+6.5f+sx*2.5f,.48f,house.z-1.0f},{.7f,.85f,.7f},fabric);
+    }
+
+    // Living room.
+    box({house.x-8.0f,.62f,house.z-7.0f},{7.2f,1.15f,1.55f},fabric);
+    box({house.x-8.0f,1.25f,house.z-7.65f},{7.2f,1.2f,.35f},fabric);
+    for(float sx:{-1.0f,1.0f})box({house.x-8.0f+sx*3.4f,.95f,house.z-7.0f},{.45f,1.1f,1.8f},trim);
+    box({house.x-3.0f,.42f,house.z-5.0f},{3.6f,.32f,2.0f},wood);
+    box({house.x-13.0f,1.8f,house.z-5.0f},{.22f,2.1f,3.0f},trim);
+    box({house.x-12.85f,1.8f,house.z-5.0f},{.05f,1.55f,2.45f},{52,112,139,255});
+
+    // Bedroom and bathroom furniture.
+    box({house.x-8.0f,.55f,house.z+9.0f},{6.8f,.7f,7.2f},wood);
+    box({house.x-8.0f,1.0f,house.z+9.0f},{6.5f,.28f,6.9f},{205,201,185,255});
+    box({house.x-8.0f,1.18f,house.z+11.6f},{5.8f,.38f,1.5f},{225,220,204,255});
+    box({house.x-13.2f,1.1f,house.z+8.5f},{1.5f,2.1f,1.6f},wood);
+    box({house.x+9.0f,.95f,house.z+10.0f},{2.8f,1.9f,2.2f},{178,183,181,255});
+    DrawCylinder({house.x+9.0f,.45f,house.z+7.5f},.55f,.58f,.9f,12,WHITE);
+    box({house.x+11.8f,1.0f,house.z+7.0f},{1.3f,1.8f,1.3f},{210,215,214,255});
+
+    // Warm ceiling lamps and switches.
+    const Color bulb=house.lightsOn?Color{255,228,160,255}:Color{68,70,73,255};
+    for(const Vector3 lamp:{Vector3{house.x-8.0f,5.45f,house.z-5.0f},
+                            Vector3{house.x+8.0f,5.45f,house.z-5.0f},
+                            Vector3{house.x-8.0f,5.45f,house.z+10.0f},
+                            Vector3{house.x+8.0f,5.45f,house.z+10.0f}}){
+        DrawSphere(lamp,.22f,bulb);
+    }
+    box({house.x+halfW-.35f,1.45f,house.z+halfD-2.0f},{.12f,.25f,.25f},
+        house.lightsOn?Color{210,190,118,255}:trim);
 }
 
 bool collidesBuilding(Vector3 p,float radius){
@@ -403,6 +498,9 @@ int main(){
     }
 
     std::vector<open_world::AnimalAgent> animals=open_world::makeStarterAnimalPopulation();
+    bool insideHouse=false;
+    int currentHouse=-1;
+    Vector3 houseReturnPosition=player;
 
     // Versioned save/load for the native simulation. The static layout is regenerated
     // deterministically, while mutable vehicle, building and tree state is restored.
@@ -411,7 +509,8 @@ int main(){
     float saveMessageTimer = 0.0f;
     auto captureSave = [&]() {
         open_world::SaveGameData data;
-        data.playerX=player.x; data.playerY=player.y; data.playerZ=player.z;
+        const Vector3 savePosition=insideHouse?houseReturnPosition:player;
+        data.playerX=savePosition.x; data.playerY=savePosition.y; data.playerZ=savePosition.z;
         data.cameraYaw=cameraYaw; data.cameraPitch=cameraPitch; data.walkSpeed=walkSpeed;
         data.timeOfDay=timeOfDay; data.population=population; data.trafficDensity=trafficDensity;
         data.season=static_cast<int>(season);data.wetness=wetness;data.snowCover=snowCover;
@@ -421,7 +520,7 @@ int main(){
             data.vehicles.push_back({static_cast<int>(v.kind),v.position.x,v.position.y,v.position.z,
                 v.yaw,v.speed,v.lean,v.pedalPhase,v.damage,v.axis,v.direction,v.lane,v.usable,v.traffic});
         }
-        for(const Building& b:gBuildings)data.buildings.push_back({b.health});
+        for(const Building& b:gBuildings)data.buildings.push_back({b.health,b.doorAngle,b.doorOpen,b.lightsOn});
         for(const Tree& t:gTrees)data.trees.push_back({t.fall,t.falling,t.fallen});
         return data;
     };
@@ -429,6 +528,7 @@ int main(){
         if(data.vehicles.size()!=vehicles.size() || data.buildings.size()!=gBuildings.size() ||
            data.trees.size()!=gTrees.size()) return false;
         player={data.playerX,data.playerY,data.playerZ};
+        insideHouse=false;currentHouse=-1;houseReturnPosition=player;
         cameraYaw=data.cameraYaw;cameraPitch=data.cameraPitch;walkSpeed=data.walkSpeed;
         timeOfDay=data.timeOfDay;population=data.population;trafficDensity=data.trafficDensity;
         season=static_cast<Season>(data.season);wetness=data.wetness;snowCover=data.snowCover;
@@ -442,7 +542,12 @@ int main(){
             v.damage=saved.damage;v.axis=saved.axis;v.direction=saved.direction;v.lane=saved.lane;
             v.usable=saved.usable;v.traffic=saved.traffic;
         }
-        for(std::size_t i=0;i<gBuildings.size();++i)gBuildings[i].health=data.buildings[i].health;
+        for(std::size_t i=0;i<gBuildings.size();++i){
+            gBuildings[i].health=data.buildings[i].health;
+            gBuildings[i].doorAngle=data.buildings[i].doorAngle;
+            gBuildings[i].doorOpen=data.buildings[i].doorOpen;
+            gBuildings[i].lightsOn=data.buildings[i].lightsOn;
+        }
         for(std::size_t i=0;i<gTrees.size();++i){
             gTrees[i].fall=data.trees[i].fall;gTrees[i].falling=data.trees[i].falling;
             gTrees[i].fallen=data.trees[i].fallen;
@@ -489,6 +594,16 @@ int main(){
         if(IsKeyPressed(KEY_ESCAPE)){if(captured){captured=false;EnableCursor();}}
         if(IsKeyPressed(KEY_O)){settingsOpen=!settingsOpen;if(settingsOpen){captured=false;EnableCursor();}}
         if(IsKeyPressed(KEY_F1))helpOpen=!helpOpen;
+        for(Building& b:gBuildings)if(isEnterableHouse(b))
+            b.doorAngle=open_world::animateDoorAngle(b.doorAngle,b.doorOpen,dt);
+        if(IsKeyPressed(KEY_F)||IsKeyPressed(KEY_L)){
+            int targetHouse=insideHouse?currentHouse:nearestHouseDoor(player);
+            if(targetHouse>=0&&static_cast<std::size_t>(targetHouse)<gBuildings.size()){
+                Building& b=gBuildings[static_cast<std::size_t>(targetHouse)];
+                if(IsKeyPressed(KEY_F))b.doorOpen=!b.doorOpen;
+                if(IsKeyPressed(KEY_L))b.lightsOn=!b.lightsOn;
+            }
+        }
         if(IsKeyPressed(KEY_C))cameraMode=(cameraMode+1)%3;
         if(IsKeyPressed(KEY_ONE))weather=open_world::nextWeather(weather);
         if(IsKeyPressed(KEY_SEVEN))season=open_world::nextSeason(season);
@@ -503,7 +618,12 @@ int main(){
         // Requested reversed horizontal mapping: A is right, D is left.
         const float steering=(IsKeyDown(KEY_A)?1.0f:0.0f)-(IsKeyDown(KEY_D)?1.0f:0.0f);
 
-        if(!settingsOpen&&IsKeyPressed(KEY_E)&&activeVehicle<0){
+        if(!settingsOpen&&IsKeyPressed(KEY_E)&&insideHouse&&currentHouse>=0){
+            Building& house=gBuildings[static_cast<std::size_t>(currentHouse)];
+            if(house.doorAngle>=65.0f){
+                insideHouse=false;currentHouse=-1;player=houseReturnPosition;cameraMode=0;
+            }else house.doorOpen=true;
+        }else if(!settingsOpen&&IsKeyPressed(KEY_E)&&activeVehicle<0){
             float nearest=12.0f;int found=-1;
             for(int i=0;i<3;++i){
                 const float d=Vector3Distance(player,vehicles[static_cast<std::size_t>(i)].position);
@@ -512,6 +632,17 @@ int main(){
             if(found>=0){
                 activeVehicle=found;
                 if(vehicles[static_cast<std::size_t>(found)].kind==VehicleKind::Bicycle){mounting=true;mountTicks=0;mountStart=player;}
+            }else{
+                const int houseIndex=nearestHouseDoor(player);
+                if(houseIndex>=0){
+                    Building& house=gBuildings[static_cast<std::size_t>(houseIndex)];
+                    if(!house.doorOpen||house.doorAngle<65.0f)house.doorOpen=true;
+                    else{
+                        houseReturnPosition=player;
+                        insideHouse=true;currentHouse=houseIndex;cameraMode=0;
+                        player={house.x,0.0f,house.z+house.d*.5f-5.0f};
+                    }
+                }
             }
         }else if(!settingsOpen&&IsKeyPressed(KEY_E)&&activeVehicle>=0){
             Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
@@ -534,7 +665,16 @@ int main(){
                 const float maxSpeed=IsKeyDown(KEY_LEFT_SHIFT)?8.0f:4.8f;
                 walkSpeed=Lerp(walkSpeed,maxSpeed,7.0f*dt);
                 Vector3 next=Vector3Add(player,Vector3Scale(wish,walkSpeed*dt));
-                if(!blocked(next,.65f,nullptr))player=next;
+                if(insideHouse&&currentHouse>=0){
+                    const Building& house=gBuildings[static_cast<std::size_t>(currentHouse)];
+                    if(!open_world::blocksInteriorMovement({house.x,house.z},{next.x,next.z},.65f,house.doorOpen)){
+                        player=next;
+                        if(next.z>house.z+house.d*.5f+.5f&&std::abs(next.x-house.x)<1.4f){
+                            houseReturnPosition={house.x,0.0f,house.z+house.d*.5f+2.0f};
+                            insideHouse=false;currentHouse=-1;player=houseReturnPosition;
+                        }
+                    }
+                }else if(!blocked(next,.65f,nullptr))player=next;
             }else walkSpeed=Lerp(walkSpeed,0.0f,6.0f*dt);
         }else if(!mounting&&!settingsOpen){
             Vehicle& v=vehicles[static_cast<std::size_t>(activeVehicle)];
@@ -665,7 +805,8 @@ int main(){
         const float fogWash=(1.0f-open_world::visibilityFactor(weather))*.24f;
         if(fogWash>0.001f)DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),Fade(Color{184,196,202,255},fogWash));
         BeginMode3D(camera);
-        drawWorld(windTime,windStrength,weather,season,wetness,snowCover);
+        drawWorld(windTime,windStrength,weather,season,wetness,snowCover,currentHouse);
+        if(insideHouse&&currentHouse>=0)drawHouseInterior(gBuildings[static_cast<std::size_t>(currentHouse)]);
         for(std::size_t i=0;i<walkers.size();++i)if(static_cast<int>(i)<activeWalkers&&walkers[i].visible)drawWalker(walkers[i]);
         for(const open_world::AnimalAgent& animal:animals)drawAnimal(animal);
         for(std::size_t i=0;i<vehicles.size();++i){
@@ -708,7 +849,7 @@ int main(){
         drawMinimap({shown.x,shown.z});
         if(helpOpen){
             DrawRectangle(14,GetScreenHeight()-90,960,72,Fade({5,15,23,255},.88f));
-            DrawText("W/S MOVE / DRIVE    A RIGHT    D LEFT    SHIFT SPRINT    E ENTER / EXIT    C CAMERA",26,GetScreenHeight()-80,11,RAYWHITE);
+            DrawText("W/S MOVE / DRIVE    A RIGHT    D LEFT    SHIFT SPRINT    E ENTER / EXIT    F DOOR    L LIGHTS",26,GetScreenHeight()-80,11,RAYWHITE);
             DrawText("O SETTINGS    1 WEATHER    2 TIME    3/4 POPULATION    5/6 TRAFFIC    7 SEASON    F1 HELP",26,GetScreenHeight()-58,11,LIGHTGRAY);
             DrawText("F5 SAVE GAME    F9 LOAD GAME    SAVE FILE: open_world_save.dat",26,GetScreenHeight()-36,11,SKYBLUE);
         }
