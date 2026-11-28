@@ -128,7 +128,7 @@ void drawBike(const Vehicle& v,bool ridden){
     DrawCylinder({0,1.22f,-.48f},.06f,.06f,.35f,8,BLACK);
     DrawLine3D({-.35f,1.35f,.95f},{.35f,1.35f,.95f},BLACK);
     if(ridden){
-        DrawCylinder({0,1.55f,-.12f},.25f,.22f,.68f,{48,102,121,255});
+        DrawCylinder({0,1.55f,-.12f},.25f,.22f,.68f,8,{48,102,121,255});
         DrawSphere({0,2.02f,-.18f},.19f,{220,185,151,255});
         if(std::abs(v.speed)>.8f){
             const float swing=std::sin(v.pedalPhase)*.48f;
