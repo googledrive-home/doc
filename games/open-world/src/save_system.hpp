@@ -83,7 +83,7 @@ inline bool validateSaveGame(const SaveGameData& data, std::string* error = null
         return fail(error, "Save contains too many world objects.");
     }
     for (const SavedVehicle& v : data.vehicles) {
-        if (v.kind < 0 || v.kind > 2 ||
+        if (v.kind < 0 || v.kind > 3 ||
             !between(v.x, -2500.0f, 2500.0f) || !between(v.y, 0.0f, 650.0f) ||
             !between(v.z, -2500.0f, 2500.0f) || !finite(v.yaw) ||
             !between(v.speed, -100.0f, 100.0f) || !finite(v.lean) ||
