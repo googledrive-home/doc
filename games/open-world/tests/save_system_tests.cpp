@@ -88,6 +88,31 @@ int main() {
     check(loadGame(path, stillValid, &error) && stillValid.playerX == original.playerX,
           "rejected save must not replace the existing file");
 
+    // Replacing an existing save should leave a readable new snapshot.
+    original.playerX = 321.0f;
+    check(saveGame(path, original, &error), "saving over an existing file should succeed");
+    SaveGameData replaced;
+    check(loadGame(path, replaced, &error) && replaced.playerX == 321.0f,
+          "new save should atomically replace the previous snapshot");
+
+    // Version 1 did not store season or surface fields; it should still load safely.
+    {
+        std::ofstream legacy(path, std::ios::trunc);
+        legacy << "OPEN_WORLD_SAVE 1\\n"
+               << "PLAYER 0 0 0\\n"
+               << "CAMERA 0 0.24 0 0\\n"
+               << "WORLD 12 0 0.65 0.6 0.45 0 0\\n"
+               << "SESSION -1\\n"
+               << "VEHICLES 0\\n"
+               << "BUILDINGS 0\\n"
+               << "TREES 0\\n"
+               << "END\\n";
+    }
+    SaveGameData legacySave;
+    check(loadGame(path, legacySave, &error), "version 1 save files should remain readable");
+    check(legacySave.season == 1 && legacySave.wetness == 0.0f && legacySave.snowCover == 0.0f,
+          "version 1 saves should receive safe default environment values");
+
     {
         std::ofstream corrupt(path, std::ios::trunc);
         corrupt << "NOT_A_SAVE 9\n";
@@ -98,6 +123,8 @@ int main() {
     check(unchanged.playerX == 987.0f, "failed load must not partially modify live state");
 
     std::remove(path.c_str());
+    std::remove((path + ".tmp").c_str());
+    std::remove((path + ".bak").c_str());
     if (failures != 0) {
         std::cerr << failures << " save-system test(s) failed.\n";
         return 1;
