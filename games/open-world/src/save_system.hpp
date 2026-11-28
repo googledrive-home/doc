@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <system_error>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -33,7 +36,8 @@ struct SaveGameData {
     float cameraYaw = 0.0f, cameraPitch = 0.24f, walkSpeed = 0.0f;
     float timeOfDay = 12.0f, population = 0.65f, trafficDensity = 0.6f, windStrength = 0.45f;
     float windTime = 0.0f, trafficClock = 0.0f;
-    int cameraMode = 0, weather = 0, activeVehicle = -1;
+    int cameraMode = 0, weather = 0, season = 1, activeVehicle = -1;
+    float wetness = 0.0f, snowCover = 0.0f;
     std::vector<SavedVehicle> vehicles;
     std::vector<SavedBuilding> buildings;
     std::vector<SavedTree> trees;
@@ -62,11 +66,12 @@ inline bool validateSaveGame(const SaveGameData& data, std::string* error = null
         !between(data.population, 0.0f, 1.0f) ||
         !between(data.trafficDensity, 0.0f, 1.0f) ||
         !between(data.windStrength, 0.0f, 1.0f) ||
+        !between(data.wetness, 0.0f, 1.0f) || !between(data.snowCover, 0.0f, 1.0f) ||
         !between(data.windTime, 0.0f, 1.0e9f) ||
         !between(data.trafficClock, 0.0f, 1.0e9f)) {
         return fail(error, "Save contains an out-of-range player or world setting.");
     }
-    if (data.cameraMode < 0 || data.cameraMode > 2 || data.weather < 0 || data.weather > 3 ||
+    if (data.cameraMode < 0 || data.cameraMode > 2 || data.weather < 0 || data.weather > 5 || data.season < 0 || data.season > 3 ||
         data.activeVehicle < -1 ||
         (data.activeVehicle >= 0 && static_cast<std::size_t>(data.activeVehicle) >= data.vehicles.size())) {
         return fail(error, "Save contains an invalid camera, weather, or vehicle selection.");
@@ -97,21 +102,24 @@ inline bool validateSaveGame(const SaveGameData& data, std::string* error = null
 }
 
 inline bool saveGame(const std::string& path, const SaveGameData& data, std::string* error = nullptr) {
-    if (path.empty()) return save_detail::fail(error, "Save path is empty.");
+    using namespace save_detail;
+    if (path.empty()) return fail(error, "Save path is empty.");
     if (!validateSaveGame(data, error)) return false;
 
-    std::ofstream out(path, std::ios::out | std::ios::trunc);
+    const std::string temporaryPath = path + ".tmp";
+    std::ofstream out(temporaryPath, std::ios::out | std::ios::trunc);
     out.imbue(std::locale::classic());
-    if (!out) return save_detail::fail(error, "Could not open the save file for writing.");
+    if (!out) return fail(error, "Could not open the temporary save file for writing.");
 
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
-    out << "OPEN_WORLD_SAVE 1\n";
+    out << "OPEN_WORLD_SAVE 2\n";
     out << "PLAYER " << data.playerX << ' ' << data.playerY << ' ' << data.playerZ << '\n';
     out << "CAMERA " << data.cameraYaw << ' ' << data.cameraPitch << ' '
         << data.cameraMode << ' ' << data.walkSpeed << '\n';
     out << "WORLD " << data.timeOfDay << ' ' << data.weather << ' ' << data.population << ' '
         << data.trafficDensity << ' ' << data.windStrength << ' ' << data.windTime << ' '
         << data.trafficClock << '\n';
+    out << "ENVIRONMENT " << data.season << ' ' << data.wetness << ' ' << data.snowCover << '\n';
     out << "SESSION " << data.activeVehicle << '\n';
 
     out << "VEHICLES " << data.vehicles.size() << '\n';
@@ -128,13 +136,54 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
         out << "T " << t.fall << ' ' << (t.falling ? 1 : 0) << ' ' << (t.fallen ? 1 : 0) << '\n';
     out << "END\n";
     out.flush();
-    if (!out) return save_detail::fail(error, "The save file could not be written completely.");
+    out.close();
+    if (!out) {
+        std::remove(temporaryPath.c_str());
+        return fail(error, "The temporary save file could not be written completely.");
+    }
+
+    std::error_code ec;
+    std::filesystem::rename(temporaryPath, path, ec);
+    if (ec) {
+        // Some platforms do not replace an existing destination on rename.
+        const std::string backupPath = path + ".bak";
+        std::error_code existsError;
+        const bool hadOriginal = std::filesystem::exists(path, existsError) && !existsError;
+        if (hadOriginal) {
+            std::error_code cleanupError;
+            std::filesystem::remove(backupPath, cleanupError);
+            ec.clear();
+            std::filesystem::rename(path, backupPath, ec);
+            if (ec) {
+                std::remove(temporaryPath.c_str());
+                return fail(error, "Could not preserve the previous save file.");
+            }
+        }
+        ec.clear();
+        std::filesystem::rename(temporaryPath, path, ec);
+        if (ec) {
+            if (hadOriginal) {
+                std::error_code restoreError;
+                std::filesystem::rename(backupPath, path, restoreError);
+            }
+            std::remove(temporaryPath.c_str());
+            return fail(error, "Could not replace the previous save file.");
+        }
+        if (hadOriginal) {
+            std::error_code cleanupError;
+            std::filesystem::remove(backupPath, cleanupError);
+        }
+    }
     return true;
 }
 
 inline bool loadGame(const std::string& path, SaveGameData& data, std::string* error = nullptr) {
     using namespace save_detail;
     if (path.empty()) return fail(error, "Save path is empty.");
+    std::error_code sizeError;
+    const auto fileSize = std::filesystem::file_size(path, sizeError);
+    if (sizeError || fileSize > 32u * 1024u * 1024u)
+        return fail(error, "Save file is missing or exceeds the 32 MB safety limit.");
     std::ifstream in(path);
     in.imbue(std::locale::classic());
     if (!in) return fail(error, "Could not open the save file.");
@@ -142,7 +191,7 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
     SaveGameData candidate;
     std::string tag, magic;
     int version = 0;
-    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || version != 1)
+    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version != 1 && version != 2))
         return fail(error, "Save file header or version is not supported.");
 
     if (!(in >> tag >> candidate.playerX >> candidate.playerY >> candidate.playerZ) || tag != "PLAYER")
@@ -152,6 +201,10 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
     if (!(in >> tag >> candidate.timeOfDay >> candidate.weather >> candidate.population >>
           candidate.trafficDensity >> candidate.windStrength >> candidate.windTime >> candidate.trafficClock) || tag != "WORLD")
         return fail(error, "Save file is missing valid world settings.");
+    if (version >= 2) {
+        if (!(in >> tag >> candidate.season >> candidate.wetness >> candidate.snowCover) || tag != "ENVIRONMENT")
+            return fail(error, "Save file is missing valid environment data.");
+    }
     if (!(in >> tag >> candidate.activeVehicle) || tag != "SESSION")
         return fail(error, "Save file is missing session data.");
 
