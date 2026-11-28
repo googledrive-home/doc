@@ -50,6 +50,9 @@ struct SaveGameData {
     float busSpeed = 8.0f, busDwellSeconds = 5.0f, busRouteProgress = 0.0f;
     int busCurrentStop = 0, busPassengers = 0;
     bool playerOnBus = false;
+    int missionId = -1, missionCheckpoint = 0;
+    float missionElapsedSeconds = 0.0f;
+    bool missionActive = false, missionCompleted = false, missionFailed = false;
     std::vector<SavedVehicle> vehicles;
     std::vector<SavedBuilding> buildings;
     std::vector<SavedTree> trees;
@@ -109,6 +112,17 @@ inline bool validateSaveGame(const SaveGameData& data, std::string* error = null
         (data.playerOnBus && (data.shiftActive || data.activeVehicle >= 0))) {
         return fail(error, "Save contains invalid bus route or passenger data.");
     }
+    if (data.missionId < -1 || data.missionId > 2 ||
+        data.missionCheckpoint < 0 || data.missionCheckpoint > 6 ||
+        !between(data.missionElapsedSeconds,0.0f,420.0f) ||
+        (data.missionActive && (data.missionId < 0 || data.missionCompleted || data.missionFailed ||
+                                data.missionCheckpoint >= 6)) ||
+        (data.missionCompleted && (data.missionId < 0 || data.missionActive || data.missionFailed)) ||
+        (data.missionFailed && (data.missionId < 0 || data.missionActive || data.missionCompleted)) ||
+        (data.missionId < 0 && (data.missionActive || data.missionCompleted || data.missionFailed ||
+                                data.missionCheckpoint != 0 || data.missionElapsedSeconds != 0.0f))) {
+        return fail(error, "Save contains invalid mission progress.");
+    }
     if (data.vehicles.size() > 1000 || data.buildings.size() > 20000 || data.trees.size() > 20000) {
         return fail(error, "Save contains too many world objects.");
     }
@@ -145,7 +159,7 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
     if (!out) return fail(error, "Could not open the temporary save file for writing.");
 
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
-    out << "OPEN_WORLD_SAVE 5\n";
+    out << "OPEN_WORLD_SAVE 6\n";
     out << "PLAYER " << data.playerX << ' ' << data.playerY << ' ' << data.playerZ << '\n';
     out << "CAMERA " << data.cameraYaw << ' ' << data.cameraPitch << ' '
         << data.cameraMode << ' ' << data.walkSpeed << '\n';
@@ -163,6 +177,9 @@ inline bool saveGame(const std::string& path, const SaveGameData& data, std::str
         << data.busSpeed << ' ' << data.busDwellSeconds << ' ' << data.busRouteProgress << ' '
         << data.busCurrentStop << ' ' << data.busPassengers << ' '
         << (data.playerOnBus ? 1 : 0) << '\n';
+    out << "MISSION " << data.missionId << ' ' << data.missionCheckpoint << ' '
+        << data.missionElapsedSeconds << ' ' << (data.missionActive ? 1 : 0) << ' '
+        << (data.missionCompleted ? 1 : 0) << ' ' << (data.missionFailed ? 1 : 0) << '\n';
 
     out << "VEHICLES " << data.vehicles.size() << '\n';
     for (const SavedVehicle& v : data.vehicles) {
@@ -235,7 +252,7 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
     SaveGameData candidate;
     std::string tag, magic;
     int version = 0;
-    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5))
+    if (!(in >> magic >> version) || magic != "OPEN_WORLD_SAVE" || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6))
         return fail(error, "Save file header or version is not supported.");
 
     if (!(in >> tag >> candidate.playerX >> candidate.playerY >> candidate.playerZ) || tag != "PLAYER")
@@ -270,6 +287,17 @@ inline bool loadGame(const std::string& path, SaveGameData& data, std::string* e
             tag != "TRANSIT" || (playerOnBus != 0 && playerOnBus != 1))
             return fail(error, "Save file is missing valid transit data.");
         candidate.playerOnBus = playerOnBus != 0;
+    }
+    if (version >= 6) {
+        int active = 0, completed = 0, failed = 0;
+        if (!(in >> tag >> candidate.missionId >> candidate.missionCheckpoint >>
+              candidate.missionElapsedSeconds >> active >> completed >> failed) || tag != "MISSION" ||
+            (active != 0 && active != 1) || (completed != 0 && completed != 1) ||
+            (failed != 0 && failed != 1))
+            return fail(error, "Save file is missing valid mission progress.");
+        candidate.missionActive = active != 0;
+        candidate.missionCompleted = completed != 0;
+        candidate.missionFailed = failed != 0;
     }
 
     std::size_t count = 0;
