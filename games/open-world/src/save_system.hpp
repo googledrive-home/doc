@@ -106,7 +106,7 @@ inline bool validateSaveGame(const SaveGameData& data, std::string* error = null
         data.busCurrentStop < 0 || data.busCurrentStop > 7 ||
         data.busPassengers < 0 || data.busPassengers > 60 ||
         (data.playerOnBus && data.busPassengers <= 0) ||
-        (data.playerOnBus && data.shiftActive)) {
+        (data.playerOnBus && (data.shiftActive || data.activeVehicle >= 0))) {
         return fail(error, "Save contains invalid bus route or passenger data.");
     }
     if (data.vehicles.size() > 1000 || data.buildings.size() > 20000 || data.trees.size() > 20000) {
