@@ -301,7 +301,7 @@ const sharedBoxGeometry=(w,h,d)=>{
 const addBox=(parent,x,y,z,w,h,d,material)=>{
  const mesh=new THREE.Mesh(sharedBoxGeometry(w,h,d),material);mesh.position.set(x,y,z);mesh.castShadow=false;mesh.receiveShadow=false;parent.add(mesh);return mesh;
 };
-const buildings=[],trees=[],vehicles=[],pedestrians=[],cyclists=[],rainDrops=[],ejectedDrivers=[];
+const buildings=[],trees=[],vehicles=[],pedestrians=[],cyclists=[],rainDrops=[],ejectedDrivers=[],wildlifeGroups=[];
 const forestTiles=[],forestObstacleGrid=new Map(),waterSurfaces=[];
 const FOREST_CELL=22;
 let buildingBatches=null;
@@ -1099,6 +1099,79 @@ function updateForestLOD(){
   tile.bushes.visible=distance<1150;tile.lowShrubs.visible=distance<720;
  }
 }
+
+function makeWildlife(){
+ const species=[
+  {id:'deer',name:'red deer',count:12,colour:0x9b704a,head:0x9b704a,detail:0xd2c2a4,bodyScale:[1.35,.68,.62],headScale:[.34,.4,.38],detailScale:[.12,.65,.12],height:.88,body:new THREE.SphereGeometry(1,8,6),headGeo:new THREE.SphereGeometry(1,7,5),detailGeo:new THREE.ConeGeometry(.18,.95,5)},
+  {id:'fox',name:'fox',count:13,colour:0xc56e32,head:0xd58a4c,detail:0xd7c4a7,bodyScale:[1.05,.52,.48],headScale:[.32,.3,.35],detailScale:[.28,.25,1.15],height:.58,body:new THREE.SphereGeometry(1,8,6),headGeo:new THREE.SphereGeometry(1,7,5),detailGeo:new THREE.ConeGeometry(.32,1.6,6)},
+  {id:'hare',name:'hare',count:16,colour:0x927b5e,head:0xb19b7e,detail:0x6c5947,bodyScale:[.62,.48,.48],headScale:[.28,.28,.3],detailScale:[.11,.6,.12],height:.48,body:new THREE.SphereGeometry(1,8,6),headGeo:new THREE.SphereGeometry(1,7,5),detailGeo:new THREE.ConeGeometry(.12,.9,5)},
+  {id:'boar',name:'wild boar',count:9,colour:0x5d5144,head:0x75614d,detail:0xc7bba3,bodyScale:[1.05,.66,.67],headScale:[.4,.4,.42],detailScale:[.28,.22,.38],height:.72,body:new THREE.SphereGeometry(1,8,6),headGeo:new THREE.SphereGeometry(1,7,5),detailGeo:new THREE.SphereGeometry(1,6,5)},
+  {id:'bird',name:'woodland bird',count:18,colour:0x567b8a,head:0x9aaea7,detail:0x344b57,bodyScale:[.42,.3,.72],headScale:[.18,.18,.18],detailScale:[.18,.1,.5],height:5.4,body:new THREE.SphereGeometry(1,7,5),headGeo:new THREE.SphereGeometry(1,6,4),detailGeo:new THREE.BoxGeometry(1,.13,1)}
+ ];
+ let seed=18321;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
+ const areas=[[-2180,-1320,260,1900],[-2450,-1650,-1450,-1020],[-950,-350,1320,2220],[1000,2280,-1580,-1250]];
+ const dummy=new THREE.Object3D(),zero=new THREE.Object3D();zero.scale.setScalar(0);zero.updateMatrix();
+ for(const spec of species){
+  const bodyMesh=new THREE.InstancedMesh(spec.body,mat(spec.colour,.92),spec.count);
+  const headMesh=new THREE.InstancedMesh(spec.headGeo,mat(spec.head,.94),spec.count);
+  const detailMesh=new THREE.InstancedMesh(spec.detailGeo,mat(spec.detail,.9),spec.count);
+  for(const mesh of [bodyMesh,headMesh,detailMesh]){mesh.castShadow=false;mesh.receiveShadow=false;mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);scene.add(mesh);}
+  const animals=[];
+  for(let i=0;i<spec.count;i++){
+   const area=areas[i%areas.length];let x=0,z=0,tries=0;
+   do{x=area[0]+rand()*(area[1]-area[0]);z=area[2]+rand()*(area[3]-area[2]);tries++;}
+   while(tries<16&&(isNavigableWater(x,z)||inBuilding(x,z,8)||(x>-2120&&x<760&&Math.abs(z-1018)<40)||Math.hypot(x,z-1510)<410));
+   animals.push({id:spec.id+'-'+i,species:spec.id,x,z,originX:x,originZ:z,yaw:rand()*Math.PI*2,phase:rand()*6.28,pace:.35+rand()*.55,radius:spec.id==='bird'?30:12+rand()*24,flightOffset:rand()*6});
+   bodyMesh.setMatrixAt(i,zero.matrix);headMesh.setMatrixAt(i,zero.matrix);detailMesh.setMatrixAt(i,zero.matrix);
+  }
+  bodyMesh.instanceMatrix.needsUpdate=true;headMesh.instanceMatrix.needsUpdate=true;detailMesh.instanceMatrix.needsUpdate=true;
+  wildlifeGroups.push({spec,animals,bodyMesh,headMesh,detailMesh});
+ }
+}
+let wildlifeClock=0;
+function updateWildlife(dt,now,force=false){
+ wildlifeClock+=dt;if(!force&&wildlifeClock<.22)return;
+ const step=force?Math.max(dt,.22):wildlifeClock;wildlifeClock=0;
+ const playerPos=currentVehicle?currentVehicle.group.position:player.group.position,vehicleSpeed=currentVehicle?Math.abs(currentVehicle.speed):0;
+ const dummy=new THREE.Object3D(),zero=new THREE.Object3D();zero.scale.setScalar(0);zero.updateMatrix();
+ for(const pack of wildlifeGroups){
+  const {spec,animals,bodyMesh,headMesh,detailMesh}=pack;
+  for(let i=0;i<animals.length;i++){
+   const animal=animals[i],dist=Math.hypot(animal.x-playerPos.x,animal.z-playerPos.z);
+   if(dist>720){bodyMesh.setMatrixAt(i,zero.matrix);headMesh.setMatrixAt(i,zero.matrix);detailMesh.setMatrixAt(i,zero.matrix);continue;}
+   animal.phase+=step*(animal.pace+(spec.id==='bird'?.8:0));
+   let dx=Math.cos(animal.phase*.32)*animal.radius*.012,dz=Math.sin(animal.phase*.29)*animal.radius*.012;
+   if(dist<22&&vehicleSpeed>4){const away=Math.atan2(animal.x-playerPos.x,animal.z-playerPos.z);dx+=Math.sin(away)*.75;dz+=Math.cos(away)*.75;}
+   animal.x=clamp(animal.originX+Math.sin(animal.phase*.3)*animal.radius+dx*step*7,-WORLD_HALF+30,WORLD_HALF-30);
+   animal.z=clamp(animal.originZ+Math.cos(animal.phase*.27)*animal.radius+dz*step*7,-WORLD_HALF+30,WORLD_HALF-30);
+   animal.yaw=Math.atan2(dx,dz);
+   const y=spec.id==='bird'?spec.height+Math.sin(animal.phase+animal.flightOffset)*1.4:spec.height;
+   dummy.position.set(animal.x,y,animal.z);dummy.rotation.set(0,animal.yaw,0);dummy.scale.set(...spec.bodyScale);dummy.updateMatrix();bodyMesh.setMatrixAt(i,dummy.matrix);
+   const hx=animal.x+Math.sin(animal.yaw)*.78,hz=animal.z+Math.cos(animal.yaw)*.78;
+   dummy.position.set(hx,y+(spec.id==='deer'?.34:spec.id==='bird'?.08:.08),hz);dummy.rotation.set(0,animal.yaw,0);dummy.scale.set(...spec.headScale);dummy.updateMatrix();headMesh.setMatrixAt(i,dummy.matrix);
+   const tx=animal.x-Math.sin(animal.yaw)*.76,tz=animal.z-Math.cos(animal.yaw)*.76;
+   dummy.position.set(tx,y+(spec.id==='bird'?.04:.08),tz);dummy.rotation.set(spec.id==='bird'?Math.sin(animal.phase)*.24:0,animal.yaw,spec.id==='fox'?.2:0);
+   dummy.scale.set(...spec.detailScale);dummy.updateMatrix();detailMesh.setMatrixAt(i,dummy.matrix);
+  }
+  bodyMesh.instanceMatrix.needsUpdate=true;headMesh.instanceMatrix.needsUpdate=true;detailMesh.instanceMatrix.needsUpdate=true;
+  bodyMesh.computeBoundingSphere();headMesh.computeBoundingSphere();detailMesh.computeBoundingSphere();
+ }
+}
+function photographWildlife(){
+ const pos=currentVehicle?currentVehicle.group.position:player.group.position;
+ let best=null,bestDistance=22;
+ for(const pack of wildlifeGroups)for(const animal of pack.animals){
+  if(wildlifePhotoSaved.has(animal.id))continue;
+  const distance=Math.hypot(animal.x-pos.x,animal.z-pos.z);
+  if(distance<bestDistance){best=animal;bestDistance=distance;}
+ }
+ if(!best){$('prompt').textContent='No new wildlife nearby. Try the woodland clearings and lookouts.';return;}
+ wildlifePhotoSaved.add(best.id);gpsPhotoCount=wildlifePhotoSaved.size;wallet=clamp(wallet+45,0,10000000);
+ inventory.push('Wildlife photo: '+best.species);
+ $('prompt').textContent='Wildlife photo captured: '+best.species+' · +$45 · '+wildlifePhotoSaved.size+' unique photos';
+ saveProgress();
+}
+
 function makeStreetTrees(){
  // Instancing adds hundreds of trees using only two draw calls.
  const spots=[],seen=new Set();
@@ -1913,7 +1986,8 @@ function saveProgress(){
  const indoorExit=insideHouse?new THREE.Vector3(insideHouse.x,0,insideHouse.z+insideHouse.d*.5+3.4):null;
  const pos=indoorExit||(currentVehicle?currentVehicle.group.position:player.group.position);
  const payload={
-  version:3,wallet:Math.round(wallet),x:pos.x,z:pos.z,yaw,
+  version:4,wallet:Math.round(wallet),x:pos.x,z:pos.z,yaw,
+  wildlifePhotos:[...wildlifePhotoSaved],shopStock,
   inventory:[...new Set(inventory)],ownedShopItems:[...new Set(ownedShopItems)],playerOutfit,
   ownedVehicles:vehicles.filter(v=>v.shopPurchased&&!v.traffic).map(v=>({kind:v.kind,vehicleType:v.vehicleType,x:v.group.position.x,z:v.group.position.z,yaw:v.yaw,color:v.color||0x397f94})),
   missionId:missionState.id,currentCheckpoint:missionState.currentCheckpoint,elapsed:missionState.elapsed,active:missionState.active,
@@ -1926,7 +2000,7 @@ function saveProgress(){
 function loadProgress(){
  try{
   const saved=JSON.parse(localStorage.getItem(SAVE_KEY)||localStorage.getItem('open-world-preview-v1')||'null');
-  if(!saved||![1,2,3].includes(saved.version))return;
+  if(!saved||![1,2,3,4].includes(saved.version))return;
   if(Number.isFinite(saved.wallet))wallet=clamp(Math.round(saved.wallet),0,10000000);
   if(Number.isFinite(saved.x)&&Number.isFinite(saved.z)&&Math.abs(saved.x)<=WORLD_HALF&&Math.abs(saved.z)<=WORLD_HALF)player.group.position.set(saved.x,0,saved.z);
   // Older saves may contain interior coordinates without an interior-state flag. Reject those.
@@ -1956,6 +2030,8 @@ function loadProgress(){
    if(Array.isArray(saved.props))saved.props.slice(0,120).forEach(p=>createWorldProp(p.type,p.x,p.z,p.rotation||0,p.id,false));
    inventory=Array.isArray(saved.inventory)?saved.inventory.filter(item=>typeof item==='string').slice(0,80):inventory;
    ownedShopItems=Array.isArray(saved.ownedShopItems)?saved.ownedShopItems.filter(item=>typeof item==='string').slice(0,80):ownedShopItems;
+   shopStock=saved.shopStock&&typeof saved.shopStock==='object'?saved.shopStock:{};
+   wildlifePhotoSaved=new Set(Array.isArray(saved.wildlifePhotos)?saved.wildlifePhotos.filter(item=>typeof item==='string').slice(0,100):[]);
    if(saved.playerOutfit&&typeof saved.playerOutfit==='object'){
     playerOutfit={shirt:Number.isFinite(saved.playerOutfit.shirt)?saved.playerOutfit.shirt:0x327e91,backpack:!!saved.playerOutfit.backpack};
     applyPlayerOutfit();
@@ -3472,7 +3548,7 @@ function tick(now){
  updateMission(dt,missionPosition);updateJob(dt,missionPosition);updateDiscoveries(missionPosition,dt,now);
  missionSaveClock+=dt;if(missionSaveClock>=10){saveProgress();missionSaveClock=0;}
  // Pedestrian groups use fixed pavement lanes. They never choose road or building coordinates.
- updatePedestrians(dt,now);updateTreeWind(dt,now);
+ updatePedestrians(dt,now);updateTreeWind(dt,now);updateWildlife(dt,now);
  if(currentVehicle&&currentVehicle.kind==='bike'){
   const rider=player.group; // Rider pose is drawn separately below the bike.
   const t=currentVehicle.speed;
@@ -3635,6 +3711,7 @@ addEventListener('keydown',e=>{
  if(e.code==='KeyJ'&&!e.repeat){e.preventDefault();showSystems(!$('worldSystems').classList.contains('show'));return;}
  if(e.code==='KeyC'&&!e.repeat)setCameraMode(camMode+1);
  if(e.code==='KeyF'&&!e.repeat)useWaterTagger();
+ if(e.code==='KeyP'&&!e.repeat)photographWildlife();
  if(e.code==='Escape'){
   e.preventDefault();
   if(document.pointerLockElement){document.exitPointerLock();return;}
@@ -3668,7 +3745,7 @@ function addRainPoints(){
  return animateRain;
 }
 const animateRain=addRainPoints();
-buildHouseInterior();buildHouseLayoutVariants();buildPublicInterior();buildPublicInteriorVariants();makeWorld();addTraffic();initRiders();createDiscoveryObjects();loadProgress();resetSettings();ensureTrafficNearPlayer();
+buildHouseInterior();buildHouseLayoutVariants();buildPublicInterior();buildPublicInteriorVariants();makeWorld();makeWildlife();addTraffic();initRiders();createDiscoveryObjects();loadProgress();resetSettings();ensureTrafficNearPlayer();updateWildlife(0,performance.now(),true);
 $('wallet').textContent='$'+wallet.toLocaleString('en-GB');
 if(missionState.active){const mission=missionDefinitions[missionState.id];$('missionHint').textContent=mission.title+' restored. Continue to checkpoint '+(missionState.currentCheckpoint+1)+'.';}
 addEventListener('beforeunload',saveProgress);
