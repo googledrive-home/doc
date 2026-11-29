@@ -214,3 +214,38 @@ Controls: click the world to capture the mouse; **Escape** releases capture or c
 
 Validation: the browser module is syntax-checked in the feature branch workflow and static checks cover HTML IDs and the new controls/shop hooks. A live browser/WebGL play-test and device-level FPS benchmark have not been run in this environment; smoothness still depends on the player's device and browser.
 
+## World expansion, vehicle testing, wildlife and performance
+
+This update extends the **Three.js browser preview**. The native C++ prototype remains a separate implementation.
+
+### Controls and camera
+- **A** steers/banks/yaws left and **D** steers/banks/yaws right for road vehicles, bikes, boats, planes and helicopters.
+- For planes, mouse-right banks right and mouse-left banks left; mouse-up raises the nose and mouse-down lowers it. Camera sensitivity now also applies to the plane mouse aim.
+- For helicopters, mouse-right/left yaws right/left and mouse-up/down changes pitch. **W/S** controls collective lift, **Arrow Up/Down** controls forward/back motion, and **A/D** adds yaw.
+- The five camera presets are chase orbit, cockpit/first-person, cinematic wide, hood and free orbit. Mouse-right rotates the view right; mouse-up rotates the view up in first-person/free-look. The horizontal orbit spans a full circle and vertical orbit approaches the top/bottom view.
+- Settings include camera sensitivity, follow distance, building collision prevention and adaptive render resolution. On foot, **WASD** is camera-relative and remains independent of character heading.
+
+### New places and activities
+- The vehicle test centre includes an acceleration straight, braking zone and slalom gates, with separate acceleration, precision-braking and slalom missions.
+- A commuter railway connects the woodland terminal and town station. Two trains travel the track; board one and use **W** to accelerate, **S** to brake and **Space** to stop.
+- Airport and hospital helipads, taxiway guidance markings and parked ground-service vehicles add more aviation activity. Helicopter precision-landing and hover-practice missions are available.
+- The activity park adds a skate/BMX course, three mini-golf greens and a bowling hall, with exploration missions.
+- Wildlife includes deer, foxes, hares, wild boar and woodland birds. Press **P** near an animal to take a unique wildlife photograph for an in-game reward. Multiple tree crown silhouettes and two layers of instanced undergrowth provide denser, more varied woodland.
+- Press **E** beside a nearby resident to hear a short role- and time-of-day-aware conversation. Residents retain their existing commute, sleep and work schedules.
+- Click the minimap to place a GPS waypoint; its distance and bearing are displayed and the waypoint persists in the local save. Press **G** to clear it.
+
+### Shops, homes and garages
+- Markets, clothing boutiques, electronics shops, supermarkets and outdoor shops carry different catalogues. Consumable stock is limited and replenishes on the next in-game day.
+- Character purchases include clothing, hair colours, a cap, boots, trousers and backpack accessories. Appearance, inventory, shop stock and wildlife photo collection save locally.
+- Claimed homes can be upgraded with wallpaper, rearranged furniture, garden landscaping and a private garage. These upgrades save with property ownership.
+- The vehicle garage adds engine, tyre, handling, wheel, interior, lighting and body-kit upgrades in addition to repair and paint. Upgrade levels persist with the local save.
+
+### Performance
+- Existing building and forest tile LOD continue to run at intervals. Vehicles are distance-culled separately; pedestrian and wildlife simulation only update close to the player.
+- Wildlife meshes are instanced and use stable bounds; their bounding spheres are not recomputed on each simulation step.
+- The live overlay reports FPS and renderer draw calls. Adaptive quality adjusts render pixel ratio within the selected low/medium/high ceiling when measured FPS falls or recovers. Low quality remains the starting preset.
+- The browser workflow includes a control-direction regression test for car/bike/boat steering, plane bank/pitch, helicopter mouse yaw/pitch, camera movement, braking and key feature wiring.
+
+### Validation notes
+The repository workflow checks the native C++ build/tests, JavaScript module syntax and browser control-direction regression tests. Those checks validate source and control math, not actual browser GPU frame rates or device-specific WebGL behaviour. A live play-test and measured FPS benchmark are still needed before claiming a particular frame rate or universal smoothness.
+
