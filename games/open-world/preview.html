@@ -165,7 +165,7 @@ function addBuilding(x,z,w,d,h,color,isHouse=false){
   // One broad window and a separate door keep the silhouette detailed
   // without creating a dozen draw calls for every repeated house.
   addBox(group,-w*.25,h*.48,d/2+.065,w*.27,h*.25,.09,mats.glass);
-  addBox(group,w*.25,1.18,d/2+.09,w*.17,2.35,.13,mats.dark);
+  addBox(group,0,1.18,d/2+.09,w*.17,2.35,.13,mats.dark);
  }else{
   // A pair of window bands works as a low-poly detail on every height.
   const y=Math.max(2.2,h*.56);
@@ -562,7 +562,7 @@ function updateMission(dt,position){
 function closestVehicle(){
  let best=null,dist=12;
  const origin=currentVehicle?currentVehicle.group.position:player.group.position;
- for(const v of vehicles){if(!v.usable)continue;const d=Math.hypot(v.group.position.x-origin.x,v.group.position.z-origin.z);if(d<dist){best=v;dist=d;}}
+ for(const v of vehicles){if(!v.usable||!v.group.visible)continue;const d=Math.hypot(v.group.position.x-origin.x,v.group.position.z-origin.z);if(d<dist){best=v;dist=d;}}
  return best;
 }
 function closestHouse(){
