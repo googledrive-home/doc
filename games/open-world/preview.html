@@ -234,7 +234,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
   <div class="systemsGrid">
    <section class="systemCard"><h3>Jobs & economy</h3><p id="jobStatus">No active job. Earn cash through deliveries and passenger runs.</p><div class="systemButtons"><button id="jobParcel">Parcel delivery · $90</button><button id="jobTaxi">Town taxi · $120</button><button id="jobBike">Cycle courier · $110</button></div></section>
    <section class="systemCard"><h3>Garage & vehicle upgrades</h3><p id="garageStatus">Tune your current car or visit the downtown garage at (0, -880).</p><div class="systemButtons"><button id="upgradeEngine">Engine · $180</button><button id="upgradeTyres">Tyres · $120</button><button id="repairVehicle">Repair · $80</button><button id="paintVehicle">Change paint · $45</button><button id="buyCar">Buy second car · $900</button></div></section>
-   <section class="systemCard"><h3>Homes & personal space</h3><p id="homeStatus">Every residential home can be explored. Claim a home to save its style.</p><div class="systemButtons"><button id="claimHome">Claim nearby home · $450</button><button id="decorateHome">Change home style · $60</button></div></section>
+   <section class="systemCard"><h3>Homes & personal space</h3><p id="homeStatus">Every residential home can be explored. Claim a home to save its style.</p><div class="systemButtons"><button id="claimHome">Claim nearby home · $450</button><button id="decorateHome">Change home style · $60</button><button id="homeWallpaper">Change wallpaper · $90</button><button id="homeFurniture">Move furniture · $80</button><button id="homeGarden">Customise garden · $130</button><button id="homeGarage">Build garage · $450</button></div></section>
    <section class="systemCard"><h3>Town events</h3><p id="eventStatus">Daily events rotate between the town square and the residential park.</p><div class="systemButtons"><button id="eventSprint">Start street sprint</button><button id="eventBike">Start cycle time trial</button><button id="eventMeet">Join evening car meet</button></div></section>
    <section class="systemCard"><h3>Exploration journal</h3><p id="discoveryStatus">Find glowing keepsakes around the map. Each discovery pays $35.</p><div class="systemButtons"><button id="journalButton">View discovery journal</button></div></section>
    <section class="systemCard"><h3>World creator</h3><p id="builderStatus">Place your own low-poly props near the player and save the layout in this browser.</p><div class="systemButtons"><button id="placeBuilding">Place building</button><button id="placeTree">Plant tree</button><button id="placeLamp">Place street lamp</button><button id="undoProp">Undo last</button><button id="saveWorld">Save layout</button></div></section>
@@ -1887,7 +1887,7 @@ let selectedMission=0,wallet=250,missionSaveClock=0;
 let missionState={id:-1,currentCheckpoint:0,elapsed:0,active:false,completed:false,failed:false};
 const missionMarkers=new THREE.Group();scene.add(missionMarkers);
 const jobMarkers=new THREE.Group();scene.add(jobMarkers);
-let activeJob=null,discovered=new Set(),ownedHomes=new Set(),homeStyles={},customWorldProps=[];
+let activeJob=null,discovered=new Set(),ownedHomes=new Set(),homeStyles={},homeUpgrades={},homeUpgradeGroups=new Map(),homeInteriorUpgradeGroup=null,customWorldProps=[];
 let houseStyleMaterials=null,houseStyleIndex=0,worldPropSerial=0;
 const discoveryObjects=[];
 
@@ -2024,7 +2024,7 @@ function saveProgress(){
   inventory:[...new Set(inventory)],ownedShopItems:[...new Set(ownedShopItems)],playerOutfit,
   ownedVehicles:vehicles.filter(v=>v.shopPurchased&&!v.traffic).map(v=>({kind:v.kind,vehicleType:v.vehicleType,x:v.group.position.x,z:v.group.position.z,yaw:v.yaw,color:v.color||0x397f94})),
   missionId:missionState.id,currentCheckpoint:missionState.currentCheckpoint,elapsed:missionState.elapsed,active:missionState.active,
-  activeJob,worldDay,discovered:[...discovered],ownedHomes:[...ownedHomes],homeStyles,
+  activeJob,worldDay,discovered:[...discovered],ownedHomes:[...ownedHomes],homeStyles,homeUpgrades,
   props:customWorldProps.map(p=>({id:p.id,type:p.type,x:p.x,z:p.z,rotation:p.rotation||0})),
   vehicleUpgrades:vehicles.filter(v=>v.kind==='car'&&!v.traffic).map(v=>({x:v.group.position.x,z:v.group.position.z,engineLevel:v.engineLevel||0,tyreLevel:v.tyreLevel||0,paint:v.color||0x397f94,vehicleType:v.vehicleType||'car'}))
  };
@@ -2060,6 +2060,8 @@ function loadProgress(){
    discovered=new Set(Array.isArray(saved.discovered)?saved.discovered:[]);
    ownedHomes=new Set(Array.isArray(saved.ownedHomes)?saved.ownedHomes:[]);
    homeStyles=saved.homeStyles&&typeof saved.homeStyles==='object'?saved.homeStyles:{};
+   homeUpgrades=saved.homeUpgrades&&typeof saved.homeUpgrades==='object'?saved.homeUpgrades:{};
+   rebuildSavedHomeUpgrades();
    if(Array.isArray(saved.props))saved.props.slice(0,120).forEach(p=>createWorldProp(p.type,p.x,p.z,p.rotation||0,p.id,false));
    inventory=Array.isArray(saved.inventory)?saved.inventory.filter(item=>typeof item==='string').slice(0,80):inventory;
    ownedShopItems=Array.isArray(saved.ownedShopItems)?saved.ownedShopItems.filter(item=>typeof item==='string').slice(0,80):ownedShopItems;
@@ -2225,6 +2227,68 @@ function applyHouseStyle(style){
   [0x6c756c,0xd6d6c9,0x8b6549,0xc1a58e,0x8b9a83]
  ][houseStyleIndex];
  [houseStyleMaterials.floor,houseStyleMaterials.wall,houseStyleMaterials.sofa,houseStyleMaterials.fabric,houseStyleMaterials.cabinet].forEach((m,i)=>m.color.setHex(palettes[i]));
+}
+function buildHomeExteriorUpgrades(house){
+ const key=houseKey(house),upgrade=homeUpgrades[key]||{};
+ let group=homeUpgradeGroups.get(key);
+ if(group){scene.remove(group);homeUpgradeGroups.delete(key);}
+ group=new THREE.Group();group.position.set(house.x,0,house.z);scene.add(group);
+ if(upgrade.garden){
+  const style=upgrade.garden%3;
+  addBox(group,house.w*.58,.12,house.d*.46,house.w*.72,.24,10,mat(0x6d7854,.98));
+  for(let i=0;i<5+style*2;i++){
+   const x=-house.w*.42+i*(house.w*.84/(4+style*2));
+   const bush=new THREE.Mesh(new THREE.DodecahedronGeometry(1,0),mat([0x456d41,0x587a43,0x3f6546][(i+style)%3],.98));
+   bush.scale.set(1.2,.65+((i+style)%2)*.25,1.1);bush.position.set(x,.65,house.d*.52+3.4);group.add(bush);
+  }
+  const bench=new THREE.Group();bench.position.set(house.w*.4,.25,house.d*.52+7);group.add(bench);
+  addBox(bench,0,.65,0,3,.18,.78,mat(0x76543b,.9));for(const x of [-1.25,1.25])addBox(bench,x,.34,0,.14,.7,.14,mat(0x51463b,.95));
+ }
+ if(upgrade.garage){
+  const gx=house.w*.5+10,gz=0,wood=mat(0x8a9695,.86),door=mat(0x46565a,.8);
+  addBox(group,gx,2.4,gz,9,4.8,12,wood);addBox(group,gx,1.7,gz+6.08,7.6,3.4,.2,door);
+  addBox(group,gx,4.9,gz,9.5,.35,12.5,mat(0x354146,.8));
+  addBox(group,gx,5.1,gz+6.3,8,.22,.4,mats.chrome);
+ }
+ homeUpgradeGroups.set(key,group);
+}
+function buildHomeInteriorUpgrades(house){
+ if(homeInteriorUpgradeGroup){houseInterior.remove(homeInteriorUpgradeGroup);homeInteriorUpgradeGroup=null;}
+ const upgrade=homeUpgrades[houseKey(house)]||{},group=new THREE.Group();homeInteriorUpgradeGroup=group;houseInterior.add(group);
+ const wallpaper=[0xc9c0ad,0xaab9b0,0xd2bfaa,0xb0afc9][upgrade.wallpaper||0];
+ if(houseStyleMaterials?.wall)houseStyleMaterials.wall.color.setHex(wallpaper);
+ const layout=(upgrade.furniture||0)%3;
+ const wood=mat(0x76533c,.88),fabric=mat([0x47717a,0x7b6557,0x526e78][layout],.93),plant=mat(0x527b4c,.98);
+ // Each furniture layout moves the chair, side table and bookcase to different positions.
+ const positions=[[[-5,.55,4],[-6,.65,-2],[5,.8,-5]],[[-3,.55,5],[6,.65,1],[4,.8,-6]],[[-6,.55,-1],[5,.65,5],[-4,.8,-6]]][layout];
+ const [chair,table,shelf]=positions;
+ addBox(group,chair[0],chair[1],chair[2],1.6,.85,1.4,fabric);addBox(group,chair[0],chair[1]+.64,chair[2]-.58,1.55,.22,.2,fabric);
+ addBox(group,table[0],table[1],table[2],1.2,.16,1.0,wood);addBox(group,table[0],table[1]+.42,table[2],.16,.75,.16,wood);
+ addBox(group,shelf[0],shelf[1]+.85,shelf[2],1.6,1.7,.55,wood);
+ for(let i=0;i<3;i++)addBox(group,shelf[0],shelf[1]+.38+i*.45,shelf[2]+.3,1.35,.06,.06,plant);
+}
+function rebuildSavedHomeUpgrades(){
+ for(const house of buildings)if(house.isHouse&&ownedHomes.has(houseKey(house))&&homeUpgrades[houseKey(house)])buildHomeExteriorUpgrades(house);
+}
+function upgradeHomeFeature(kind){
+ const house=currentHouse();
+ if(!house||!house.isHouse){$('homeStatus').textContent='Choose a residential home first.';return;}
+ const key=houseKey(house);
+ if(!ownedHomes.has(key)){$('homeStatus').textContent='Claim this home before buying property upgrades.';return;}
+ const costs={wallpaper:90,furniture:80,garden:130,garage:450},cost=costs[kind];
+ if(!cost)return;
+ if(kind==='garage'&&homeUpgrades[key]?.garage){$('homeStatus').textContent='This property already has a garage.';return;}
+ if(wallet<cost){$('homeStatus').textContent='You need $'+cost+' for this property upgrade.';return;}
+ wallet-=cost;homeUpgrades[key]=homeUpgrades[key]||{};
+ if(kind==='wallpaper')homeUpgrades[key].wallpaper=((homeUpgrades[key].wallpaper||0)+1)%4;
+ if(kind==='furniture')homeUpgrades[key].furniture=((homeUpgrades[key].furniture||0)+1)%3;
+ if(kind==='garden')homeUpgrades[key].garden=((homeUpgrades[key].garden||0)+1)%4;
+ if(kind==='garage')homeUpgrades[key].garage=true;
+ buildHomeExteriorUpgrades(house);
+ if(insideHouse===house)buildHomeInteriorUpgrades(house);
+ $('wallet').textContent='$'+wallet.toLocaleString('en-GB');
+ $('homeStatus').textContent=kind==='garage'?'Private garage built beside your home.':kind==='garden'?'Garden landscaping improved.':kind==='wallpaper'?'Wallpaper colour updated.':'Furniture layout rearranged.';
+ saveProgress();
 }
 function decorateNearbyHome(){
  const house=currentHouse();
@@ -2428,7 +2492,7 @@ function enterHouse(house){
  else insideHouse.currentFloor=1;
  const interior=house.isHouse?houseInterior:publicInterior;
  interior.position.set(house.x,0,house.z);houseInterior.visible=house.isHouse;publicInterior.visible=!house.isHouse;
- if(house.isHouse)applyHouseStyle(homeStyles[houseKey(house)]??(house.style%4));
+ if(house.isHouse){applyHouseStyle(homeStyles[houseKey(house)]??(house.style%4));buildHomeInteriorUpgrades(house);}
  else setPublicInteriorStyle(house);
  setBuildingVisible(house,false);
  houseDoorTarget=1;houseDoorAngle=1;if(houseDoorPivot)houseDoorPivot.rotation.y=-1.25;yaw=Math.PI;pitch=.12;cameraOrbitYaw=0;cameraOrbitPitch=-.12;
@@ -2444,6 +2508,7 @@ function exitHouse(){
  setBuildingVisible(house,true);
  const interior=house.isHouse?houseInterior:publicInterior;
  interior.visible=false;interior.position.y=0;
+  if(homeInteriorUpgradeGroup){houseInterior.remove(homeInteriorUpgradeGroup);homeInteriorUpgradeGroup=null;}
  insideHouse=null;houseDoorTarget=0;house.doorOpen=true;houseTransition=null;
  player.group.visible=true;player.group.position.set(house.x,0,house.z+house.d*.5+3.2);
  player.group.rotation.y=Math.PI;
@@ -3720,6 +3785,7 @@ $('resetSettings').onclick=resetSettings;
 $('jobParcel').onclick=()=>startJob('parcel');$('jobTaxi').onclick=()=>startJob('taxi');$('jobBike').onclick=()=>startJob('bike');
 $('upgradeEngine').onclick=()=>upgradeCar('engine');$('upgradeTyres').onclick=()=>upgradeCar('tyres');$('repairVehicle').onclick=()=>upgradeCar('repair');$('paintVehicle').onclick=()=>upgradeCar('paint');$('buyCar').onclick=buySecondCar;
 $('claimHome').onclick=claimNearbyHome;$('decorateHome').onclick=decorateNearbyHome;
+$('homeWallpaper').onclick=()=>upgradeHomeFeature('wallpaper');$('homeFurniture').onclick=()=>upgradeHomeFeature('furniture');$('homeGarden').onclick=()=>upgradeHomeFeature('garden');$('homeGarage').onclick=()=>upgradeHomeFeature('garage');
 $('eventSprint').onclick=()=>startJob('streetSprint');$('eventBike').onclick=()=>startJob('cycleTrial');$('eventMeet').onclick=()=>startJob('carMeet');
 $('journalButton').onclick=showDiscoveries;
 $('placeBuilding').onclick=()=>placeCustomProp('building');$('placeTree').onclick=()=>placeCustomProp('tree');$('placeLamp').onclick=()=>placeCustomProp('lamp');$('undoProp').onclick=undoCustomProp;$('saveWorld').onclick=saveCustomWorld;
