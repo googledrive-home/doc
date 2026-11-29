@@ -25,6 +25,53 @@ The Open world project is a C++17 / raylib game foundation with a browser 3D pre
 - tests/world_layout_tests.cpp — fast world-layout tests.
 - preview.html — browser-based Three.js preview opened from the Home game hub.
 
+
+## Browser preview improvements
+
+The browser preview is the playable entry linked from the home screen. The current development branch includes a much denser low-poly town, vehicle and house interactions, daily world systems, night lighting and local co-op.
+
+### City density and performance
+
+- Downtown generation places **20 buildings in each 200 m × 200 m block** (1,280 generated downtown buildings across the district).
+- Residential generation places **20 enterable houses in each residential block** (960 generated homes).
+- Building bodies, roofs, windows and doors use instanced meshes. Roadside trees are instanced too, repeated box geometry is cached, and building collision/door searches use a spatial grid.
+- Sidewalk segments stop at junctions, road markings are interrupted at crossings and the urban terrain is flattened under roads.
+- The renderer uses a reduced pixel ratio and disables real-time shadows. This is a performance target, not a device-independent 30 FPS guarantee.
+
+### Vehicles and controls
+
+- Cars have the correct forward axis, a detailed low-poly body and a visible cockpit. Press **C** to choose first-person; move the mouse to look around.
+- Press **E** beside a vehicle to enter. Traffic cars eject the driver and are rebuilt as full player cars when taken. Traffic bicycles can also be mounted.
+- Car doors, vehicle entry/exit, wheel rotation and bicycle rider movement are animated.
+- **W/S** accelerate and brake/reverse, **Space** applies stronger braking, and **A/D** steer.
+- Engine/tyre upgrades, paint changes, repairs and additional vehicle purchases are available from **Town & garage** near the downtown square.
+
+### World systems
+
+Open **Town & garage** in the top bar or press **J**:
+
+- Residents have simple day/night routines, commute-speed changes and a flee response to fast nearby vehicles.
+- Parcel delivery, taxi, cycle-courier, street-sprint, cycle-trial and car-meet activities award cash.
+- Homes can be claimed and their reusable furnished interior palette can be changed.
+- A rotating daily event calendar, 16 collectible discoveries and a local map editor are available.
+- The world editor can place buildings, trees and lamps, undo the last placement and save layouts in browser storage.
+- A local split-screen mode is available. Player 2 uses **Numpad 8/5** to move, **Numpad 4/6** to strafe and **Numpad 7/9** to turn. This is local co-op, not online multiplayer.
+
+### Lighting and seasons
+
+- The automatic world clock advances through day and night. Use Settings to hold a chosen time or change season.
+- Night lowers ambient and sky illumination, darkens the fog/road palette, lights building windows and activates nearby street lamps and player-car headlights.
+- Rain/storm reduce road grip; season presets change ground and foliage colours.
+
+### Home screen
+
+The home-screen **Open World Roadmap** tile opens `ideas.html`, which keeps the ten-feature plan and its next-step concepts visible.
+  
+- Press **E** near a residential front door to enter; press **E** inside to leave.
+- Press **Escape** to release mouse capture or **F2** to open activities.
+  
+The native C++ project remains separate from this browser preview; the changes above target the browser version opened from the Home game hub.
+
 ## Build the native C++ project
 
 Requires CMake 3.20+, a C++17 compiler and an internet connection on the first configure (CMake downloads raylib 5.5).
