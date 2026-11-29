@@ -33,7 +33,7 @@ The browser preview is the playable entry linked from the home screen. The curre
 ### City density and performance
 
 - Downtown generation places **20 buildings in each 200 m × 200 m block** (1,280 generated downtown buildings across the district).
-- Residential generation places **20 enterable houses in each residential block** (960 generated homes).
+- Residential generation includes **912 enterable homes and 12 four-floor apartment buildings**; each apartment has furnished levels, lift access and resident characters.
 - Building bodies, roofs, windows and doors use instanced meshes. Roadside trees are instanced too, repeated box geometry is cached, and building collision/door searches use a spatial grid.
 - Sidewalk segments stop at junctions, road markings are interrupted at crossings and the urban terrain is flattened under roads.
 - The renderer uses a reduced pixel ratio and disables real-time shadows. This is a performance target, not a device-independent 30 FPS guarantee.
@@ -67,7 +67,7 @@ Open **Town & garage** from the pause menu or press **J**:
 
 The home-screen **Open World Roadmap** tile opens `ideas.html`, which keeps the ten-feature plan and its next-step concepts visible.
   
-- Press **E** near a residential front door to enter; press **E** inside to leave.
+- Walk into a building's front entrance to open the door and enter; press **E** inside to leave.
 - **Escape** releases mouse capture first; press it again to open the pause menu. **F2** opens activities directly.
   
 The native C++ project remains separate from this browser preview; the changes above target the browser version opened from the Home game hub.
@@ -77,9 +77,9 @@ The native C++ project remains separate from this browser preview; the changes a
 
 The follow-up building pass replaces each full solid building cube with an instanced wall shell that has a real ground-floor doorway opening. Façades now include repeated window panes, frames, sills, corner trims, roof equipment, procedural low-poly concrete/roof textures and textured shop signs. The doorway and each building shell are still represented by spatially indexed collision, with an opening activated during the door animation.
 
-- Approach the front entrance of any house, shop or office and press **E**. The exterior door opens, the matching reusable interior loads, and the building shell is hidden while inside.
+- Walk into the front entrance of a house, shop, office or apartment. The door opens automatically and the matching furnished interior loads; **E** remains available as an interaction fallback.
 - Homes have a living room, kitchen and bedroom, with interactive drawers, cupboards, wardrobes, casement windows, a television, light switch and collectible keys/coins.
-- Shops and offices have a public lobby/shop interior with shelves, counter, a parcel pickup, an opening shopfront window, lighting and an elevator panel. Tall buildings allow the elevator to cycle through floors.
+- Shops, cafes and offices have distinct furnished interiors with shelves, counters, seating, workstations and staff/customers. Apartment buildings have four furnished floors, residents and lift access.
 - Press **E** near an interior object to use it. Move to the front door and press **E** to leave.
 - Player motion now resolves movement separately on each axis, allowing the character to slide along walls instead of freezing on diagonal collisions. If a legacy save has the player inside a wall, movement automatically pushes them to a clear side; press **R** for emergency recovery.
 - Exterior building shells, windows, doors, signage and roof details remain instanced to keep draw calls controlled.
@@ -98,8 +98,10 @@ Requires CMake 3.20+, a C++17 compiler and an internet connection on the first c
 - **Click** the world to capture the mouse. **Escape** opens the compact pause menu (or closes the active panel); use Resume to return to play.
 - The gameplay HUD is intentionally minimal: area/time/weather at the top-left, interaction guidance at the bottom-left, minimap and speed at the bottom-right. Activities, Town & garage, Settings and Ideas are in the pause menu.
 - Cars and bicycles: **W/S** accelerate and brake/reverse, **Space** stronger braking, **A/D** steer. In the car cockpit, mouse movement looks around.
-- Aircraft: **W** raises throttle, **S** reduces throttle, **Space** reduces throttle more quickly, **A/D** steer, **Up/Down** adjust pitch. Mouse movement aims the aircraft; the flight model banks into turns and uses speed-dependent lift and drag. The HUD displays aircraft type, altitude and throttle.
-- Aircraft are available at the airport as a Cessna 172, Boeing 737 and F-16. Approach a parked aircraft and press **E** to board; land and slow before exiting.
+- Aircraft: **W/S** increase and reduce throttle, **Space** reduces throttle quickly, **A/D** operate the rudder, and **Up/Down** add pitch trim. Mouse movement directly controls roll and pitch; speed-dependent lift, drag, stall warnings and aerodynamic stalls are modelled separately for each aircraft.
+- Aircraft models include a Cessna 172, Boeing 737 and F-16. Approach a parked aircraft and press **E** to board; build airspeed before take-off, manage bank and angle of attack, and land before exiting.
+- Use **Spawn vehicle** in the HUD or pause menu to select saloon, SUV, pickup, sports/electric car, taxi, van, bus, coach, freight/refuse truck, fire engine or aircraft and spawn it nearby.
+- The mission board includes the Community Aid Run and Airfield Survey. Residential blocks also include multi-floor apartment buildings with furnished rooms, lift access and residents; shop, cafe and office interiors include staff/customers.
 - **F2** opens timed activities; use **1–3** to choose a route, **Enter** to start and **Backspace** to cancel. **J** opens Town & garage.
 - Browser progress (wallet, position and active mission checkpoint) is stored locally in the current browser.
 
