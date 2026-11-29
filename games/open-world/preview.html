@@ -223,6 +223,9 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
     <button class="missionChoice" data-mission="13"><span>14 · Precision Braking</span><small>Stop inside the marked braking box · car required</small><b>$220</b></button>
     <button class="missionChoice" data-mission="14"><span>15 · Slalom Handling</span><small>Navigate the test-centre cones · car required</small><b>$250</b></button>
     <button class="missionChoice" data-mission="15"><span>16 · Railway Passenger Shuttle</span><small>Ride between both rail stations · train required</small><b>$320</b></button>
+    <button class="missionChoice" data-mission="16"><span>17 · Helipad Precision Landing</span><small>Land on the hospital and airport helipads · helicopter required</small><b>$280</b></button>
+    <button class="missionChoice" data-mission="17"><span>18 · Helicopter Hover Practice</span><small>Hold a stable hover above the city helipad · helicopter required</small><b>$260</b></button>
+    <button class="missionChoice" data-mission="18"><span>19 · Airport Passenger Transfer</span><small>Taxi passengers between both airports · taxi required</small><b>$310</b></button>
   </div>
   <div class="footer"><button id="missionCancel">Cancel active</button><button id="missionStart">Start selected</button></div>
   <p id="missionPanelStatus">Select a mission and press Enter. Specialist routes require the matching vehicle; Backspace cancels an active mission.</p>
@@ -1351,8 +1354,38 @@ function makeTestCentre(){
  const pad=new THREE.Mesh(new THREE.CylinderGeometry(15,15,.22,24),mat(0x697572,.9));pad.position.set(0,.08,z);scene.add(pad);
 }
 
+
+function makeHelipad(x,z,label){
+ const disk=new THREE.Mesh(new THREE.CircleGeometry(12,24),mat(0x576466,.92));disk.rotation.x=-Math.PI/2;disk.position.set(x,.095,z);scene.add(disk);
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(10.2,.32,6,32),new THREE.MeshBasicMaterial({color:0xf2dca2}));ring.rotation.x=Math.PI/2;ring.position.set(x,.16,z);scene.add(ring);
+ addBox(scene,x,.18,z,1.2,.045,8,mat(0xe6e3d8,.8));addBox(scene,x,.18,z,8,.045,1.2,mat(0xe6e3d8,.8));
+ const h=new THREE.Group();h.position.set(x,.23,z);scene.add(h);
+ const fontMat=mat(0xf4e6bf,.8);addBox(h,0,0,0,.65,.06,4.5,fontMat);addBox(h,-1.65,0,0,2.7,.06,.65,fontMat);addBox(h,1.65,0,0,2.7,.06,.65,fontMat);
+ const lamps=new THREE.InstancedMesh(new THREE.SphereGeometry(.28,6,5),new THREE.MeshBasicMaterial({color:0xc5f1d5}),16),dummy=new THREE.Object3D();
+ for(let i=0;i<16;i++){const a=i*Math.PI/8;dummy.position.set(Math.sin(a)*11,.27,Math.cos(a)*11);dummy.updateMatrix();lamps.setMatrixAt(i,dummy.matrix);}
+ lamps.instanceMatrix.needsUpdate=true;lamps.computeBoundingSphere();h.add(lamps);
+ return {x,z,label};
+}
+function makeAirportServices(){
+ makeHelipad(1755,1875,'City International heli pad');
+ makeHelipad(-650,-1040,'Regional hospital heli pad');
+ makeHelipad(1980,-1990,'Regional airfield heli pad');
+ // Low-profile service vehicles are parked beside the terminal apron.
+ const serviceVan=addVehicle('car',1638,1855,Math.PI/2,true,0xdee4df,true,'van');
+ serviceVan.vehicleType='van';serviceVan.serviceVehicle=true;serviceVan.speed=0;
+ const luggageCart=addVehicle('car',1605,1884,Math.PI/2,true,0x536b73,true,'truck');
+ luggageCart.vehicleType='truck';luggageCart.serviceVehicle=true;luggageCart.speed=0;
+ const regionalVan=addVehicle('car',2285,-1935,Math.PI/2,true,0xd6dedb,true,'van');
+ regionalVan.vehicleType='van';regionalVan.serviceVehicle=true;regionalVan.speed=0;
+ const route=mat(0xe0bf62,.8,.1);
+ for(const [x,z,length] of [[1850,1808,120],[1900,-1978,110]]){
+  addBox(scene,x,.08,z,length,.035,.28,route);
+  for(let i=0;i<12;i++)addBox(scene,x-length*.5+i*length/11,.12,z,1.0,.06,.65,mat(0x6e9a9e,.6));
+ }
+}
+
 function makeWorld(){
- makeGround();makeDowntown();makeResidential();makeCommercialDistrict();makeIndustrialDistrict();makeLandmarks();makeServiceLandmarks();makeAirport();makeSecondAirport();makeRailway();makeTestCentre();makeRiverAndLake();makeMarina();buildBuildingBatches();makeBuildingArchitecture();makeCurvedRoadNetwork();makeTrees();makeDenseForest();makeStreetTrees();makeStreetLights();makeTrafficLights();
+ makeGround();makeDowntown();makeResidential();makeCommercialDistrict();makeIndustrialDistrict();makeLandmarks();makeServiceLandmarks();makeAirport();makeSecondAirport();makeAirportServices();makeRailway();makeTestCentre();makeRiverAndLake();makeMarina();buildBuildingBatches();makeBuildingArchitecture();makeCurvedRoadNetwork();makeTrees();makeDenseForest();makeStreetTrees();makeStreetLights();makeTrafficLights();
 }
 const characterGeometry={
  torso:new THREE.CapsuleGeometry(.25,.55,4,7),head:new THREE.SphereGeometry(.2,10,8),
@@ -1881,7 +1914,10 @@ const missionDefinitions=[
  {title:'Acceleration Run',description:'Accelerate through the marked test-centre straight and finish above 24 m/s',requiredKind:'car',finalMinSpeed:24,reward:230,timeLimit:110,checkpoints:[{x:-260,z:1500,r:28},{x:260,z:1500,r:34}]},
  {title:'Precision Braking',description:'Approach the stopping box and bring the vehicle to a complete stop',requiredKind:'car',finalMaxSpeed:1.2,reward:220,timeLimit:120,checkpoints:[{x:-250,z:1660,r:28},{x:230,z:1660,r:34}]},
  {title:'Slalom Handling',description:'Weave through the test-centre handling gates',requiredKind:'car',reward:250,timeLimit:150,checkpoints:[{x:-210,z:1370,r:22},{x:-110,z:1430,r:22},{x:0,z:1370,r:22},{x:110,z:1430,r:22},{x:210,z:1370,r:22},{x:260,z:1450,r:26}]},
- {title:'Railway Passenger Shuttle',description:'Ride the commuter train between the woodland terminal and town station',requiredKind:'train',reward:320,timeLimit:420,checkpoints:[{x:-1780,z:1018,r:70},{x:520,z:1018,r:75}]}
+ {title:'Railway Passenger Shuttle',description:'Ride the commuter train between the woodland terminal and town station',requiredKind:'train',reward:320,timeLimit:420,checkpoints:[{x:-1780,z:1018,r:70},{x:520,z:1018,r:75}]},
+ {title:'Helipad Precision Landing',description:'Land smoothly on the hospital or airport helipad and stop your helicopter',requiredKind:'helicopter',finalLanding:true,reward:280,timeLimit:300,checkpoints:[{x:-650,z:-1040,r:45},{x:1755,z:1875,r:42}]},
+ {title:'Helicopter Hover Practice',description:'Hold a steady hover above the city helipad for five seconds',requiredKind:'helicopter',finalHover:true,hoverSeconds:5,reward:260,timeLimit:240,checkpoints:[{x:1755,z:1875,r:45}]},
+ {title:'Airport Passenger Transfer',description:'Collect passengers at the main terminal and deliver them to the regional airfield',requiredKind:'car',requiredVehicle:'taxi',reward:310,timeLimit:480,checkpoints:[{x:2160,z:1905,r:55},{x:1900,z:-2070,r:55}]}
 ];
 let selectedMission=0,wallet=250,missionSaveClock=0;
 let missionState={id:-1,currentCheckpoint:0,elapsed:0,active:false,completed:false,failed:false};
@@ -2023,7 +2059,7 @@ function saveProgress(){
   wildlifePhotos:[...wildlifePhotoSaved],shopStock,gpsWaypoint:gpsWaypoint?{x:gpsWaypoint.x,z:gpsWaypoint.z}:null,
   inventory:[...new Set(inventory)],ownedShopItems:[...new Set(ownedShopItems)],playerOutfit,
   ownedVehicles:vehicles.filter(v=>v.shopPurchased&&!v.traffic).map(v=>({kind:v.kind,vehicleType:v.vehicleType,x:v.group.position.x,z:v.group.position.z,yaw:v.yaw,color:v.color||0x397f94})),
-  missionId:missionState.id,currentCheckpoint:missionState.currentCheckpoint,elapsed:missionState.elapsed,active:missionState.active,
+  missionId:missionState.id,currentCheckpoint:missionState.currentCheckpoint,elapsed:missionState.elapsed,hoverHold:missionState.hoverHold||0,active:missionState.active,
   activeJob,worldDay,discovered:[...discovered],ownedHomes:[...ownedHomes],homeStyles,homeUpgrades,
   props:customWorldProps.map(p=>({id:p.id,type:p.type,x:p.x,z:p.z,rotation:p.rotation||0})),
   vehicleUpgrades:vehicles.filter(v=>v.kind==='car'&&!v.traffic).map(v=>({x:v.group.position.x,z:v.group.position.z,engineLevel:v.engineLevel||0,tyreLevel:v.tyreLevel||0,paint:v.color||0x397f94,vehicleType:v.vehicleType||'car'}))
@@ -2081,7 +2117,7 @@ function loadProgress(){
   if(activeJob)refreshJobMarker();
   const mission=missionDefinitions[saved.missionId];
   if(mission&&Number.isInteger(saved.currentCheckpoint)&&saved.currentCheckpoint>=0&&saved.currentCheckpoint<mission.checkpoints.length&&Number.isFinite(saved.elapsed)&&saved.elapsed>=0&&saved.elapsed<=mission.timeLimit&&saved.active===true){
-   missionState={id:saved.missionId,currentCheckpoint:saved.currentCheckpoint,elapsed:saved.elapsed,active:true,completed:false,failed:false};
+   missionState={id:saved.missionId,currentCheckpoint:saved.currentCheckpoint,elapsed:saved.elapsed,hoverHold:Number(saved.hoverHold)||0,active:true,completed:false,failed:false};
    refreshMissionMarker();
   }
  }catch(error){/* malformed or unavailable saves are safely ignored */}
@@ -2101,7 +2137,7 @@ function startSelectedMission(){
   const required=mission.requiredVehicle?mission.requiredVehicle.replace(/^[a-z]/,c=>c.toUpperCase()):mission.requiredKind==='plane'?'an aircraft':mission.requiredKind==='helicopter'?'a helicopter':mission.requiredKind==='train'?'a train':mission.requiredKind==='boat'?'a boat':mission.requiredKind==='bike'?'a bicycle':'the required vehicle';
   $('missionPanelStatus').textContent='Board '+required+' first, then start this mission.';return;
  }
- missionState={id:selectedMission,currentCheckpoint:0,elapsed:0,active:true,completed:false,failed:false};
+ missionState={id:selectedMission,currentCheckpoint:0,elapsed:0,hoverHold:0,active:true,completed:false,failed:false};
  if(mission.requiredKind==='train'&&currentVehicle?.kind==='train')currentVehicle.railAuto=false;
  refreshMissionMarker();$('missionHint').textContent=mission.title+': reach checkpoint 1 of '+mission.checkpoints.length;
  $('missions').classList.remove('show');saveProgress();
@@ -2124,6 +2160,15 @@ function updateMission(dt,position){
  const cp=mission.checkpoints[missionState.currentCheckpoint],dx=position.x-cp.x,dz=position.z-cp.z;
  if(dx*dx+dz*dz<=cp.r*cp.r){
   const isFinal=missionState.currentCheckpoint===mission.checkpoints.length-1,vehicleSpeed=currentVehicle?Math.abs(currentVehicle.speed):0;
+  if(isFinal&&mission.finalLanding){
+   const landed=currentVehicle?.kind==='helicopter'&&currentVehicle.group.position.y<=2.25&&vehicleSpeed<1.5&&Math.abs(currentVehicle.verticalSpeed)<1.5;
+   if(!landed){$('missionHint').textContent='Settle onto the helipad gently. Height '+Math.round(currentVehicle?.group.position.y||0)+' m · horizontal speed '+vehicleSpeed.toFixed(1)+' m/s.';return;}
+  }
+  if(isFinal&&mission.finalHover){
+   const held=currentVehicle?.kind==='helicopter'&&currentVehicle.group.position.y>=10&&currentVehicle.group.position.y<=24&&vehicleSpeed<2.5&&Math.abs(currentVehicle.verticalSpeed)<1.25;
+   missionState.hoverHold=held?(missionState.hoverHold||0)+dt:0;
+   if(missionState.hoverHold<mission.hoverSeconds){$('missionHint').textContent=held?'Hold steady: '+missionState.hoverHold.toFixed(1)+' / '+mission.hoverSeconds+' seconds':'Find a steady hover 10–24 m above the pad.';return;}
+  }
   if(isFinal&&mission.finalMinSpeed&&vehicleSpeed<mission.finalMinSpeed){$('missionHint').textContent='Keep accelerating. Target: '+mission.finalMinSpeed+' m/s; current: '+vehicleSpeed.toFixed(1)+' m/s.';return;}
   if(isFinal&&Number.isFinite(mission.finalMaxSpeed)&&vehicleSpeed>mission.finalMaxSpeed){$('missionHint').textContent='Brake harder and stop inside the marked box. Current: '+vehicleSpeed.toFixed(1)+' m/s.';return;}
   missionState.currentCheckpoint++;
