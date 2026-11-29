@@ -579,6 +579,22 @@ function makeCar(color=0x397f94){
  }
  return {group,wheels,frontPivots,doorPivots,steeringWheel,paint};
 }
+function makeTrafficCar(color=0x397f94){
+ const group=new THREE.Group(),paint=mat(color,.38,.16),glass=mat(0x739daa,.25,.1);
+ addBox(group,0,.62,0,2.02,.56,4.4,paint);
+ addBox(group,0,1.38,-.1,1.72,1.05,2.1,glass);
+ addBox(group,0,1.94,-.12,1.78,.13,2.0,paint);
+ addBox(group,0,.38,0,1.86,.18,4.1,mats.dark);
+ for(const x of [-1.02,1.02])for(const z of [-1.5,1.5]){
+  const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,.28,10),mats.rubber);
+  wheel.rotation.z=Math.PI/2;wheel.position.set(x,.42,z);group.add(wheel);
+ }
+ for(const x of [-.69,.69]){
+  addBox(group,x,.96,2.2,.42,.17,.06,mats.white);
+  addBox(group,x,.91,-2.2,.38,.16,.06,mat(0xb63f34));
+ }
+ return {group,wheels:[],frontPivots:[],doorPivots:[],steeringWheel:{rotation:{z:0}},paint};
+}
 function makeBike(){
  const group=new THREE.Group(),wheels=[],frame=mat(0x3299a5,.55,.18);
  const wheelGeo=new THREE.TorusGeometry(.46,.065,8,20);
@@ -607,10 +623,10 @@ function makePlane(){
  prop.position.set(0,0,5.1);group.add(prop);addBox(prop,0,0,0,.15,2.6,.12,mats.dark);
  return {group,prop,wheels:[]};
 }
-function addVehicle(kind,x,z,yaw,usable=true,color=0x397f94){
- const model=kind==='car'?makeCar(color):kind==='bike'?makeBike():makePlane();
+function addVehicle(kind,x,z,yaw,usable=true,color=0x397f94,simpleTraffic=false){
+ const model=kind==='car'?(simpleTraffic?makeTrafficCar(color):makeCar(color)):kind==='bike'?makeBike():makePlane();
  model.group.position.set(x,kind==='plane'?1:0,z);model.group.rotation.y=yaw;scene.add(model.group);
- const item={kind,group:model.group,model,speed:0,yaw,usable,traffic:false,route:null,routeIndex:0,pitch:0,lean:0,damage:0,health:100,phase:0,axis:'x',direction:1,lane:0};
+ const item={kind,group:model.group,model,speed:0,yaw,usable,traffic:false,color,route:null,routeIndex:0,pitch:0,lean:0,damage:0,health:100,phase:0,axis:'x',direction:1,lane:0};
  vehicles.push(item);return item;
 }
 const player=makeCharacter(0x327e91);scene.add(player.group);player.group.position.set(-35,0,28);
@@ -623,7 +639,8 @@ function addTraffic(){
  for(let i=0;i<24;i++){
   const axis=i%2?'z':'x',dir=i%4<2?1:-1,lane=(Math.floor(i/4)%2?5:-5);
   const slot=Math.floor(i/2)%8,along=-900+slot*240;
-  const v=addVehicle('car',axis==='x'?along:lane,axis==='z'?along:lane,0,true,[0x8b9fa9,0xb4aa90,0x7e9b85,0x3c5966,0x9a7659,0x6c7e9e][i%6]);
+  const colour=[0x8b9fa9,0xb4aa90,0x7e9b85,0x3c5966,0x9a7659,0x6c7e9e][i%6];
+  const v=addVehicle('car',axis==='x'?along:lane,axis==='z'?along:lane,0,true,colour,true);
   v.traffic=true;v.axis=axis;v.direction=dir;v.lane=lane;v.speed=7+(i%4)*1.6;v.cruiseSpeed=v.speed;
   const driver=makeCharacter([0x80634f,0x4e7182,0x866c9b,0x657b58][i%4]);
   driver.group.scale.setScalar(.62);driver.group.position.set(-.43,.3,-.18);driver.group.rotation.y=Math.PI;
@@ -631,7 +648,7 @@ function addTraffic(){
  }
  for(let i=0;i<8;i++){
   const axis=i%2?'z':'x',slot=Math.floor(i/2),along=-760+slot*430,lane=i%4<2?-20:20;
-  const v=addVehicle('bike',axis==='x'?along:lane,axis==='z'?along:lane,0,false);
+  const v=addVehicle('bike',axis==='x'?along:lane,axis==='z'?along:lane,0,true);
   v.traffic=true;v.axis=axis;v.direction=i%2?1:-1;v.lane=lane;v.speed=3.5+i%3;v.cruiseSpeed=v.speed;
   cyclists.push(v);
  }
@@ -1007,6 +1024,15 @@ function ejectDriver(v){
  actor.group.scale.setScalar(.72);actor.group.position.copy(start);actor.group.rotation.y=v.yaw+Math.PI*.5;
  ejectedDrivers.push({actor,start,direction,t:0});v.driver=null;
 }
+function takeTrafficCar(v){
+ ejectDriver(v);
+ const old=v.group,position=old.position.clone(),rotation=old.rotation.clone();
+ scene.remove(old);
+ const model=makeCar(v.color||0x397f94);
+ model.group.position.copy(position);model.group.rotation.copy(rotation);scene.add(model.group);
+ v.group=model.group;v.model=model;v.traffic=false;v.usable=true;v.speed=0;v.cruiseSpeed=0;
+ v.engineLevel=0;v.tyreLevel=0;
+}
 function animateEjectedDrivers(dt){
  for(const item of ejectedDrivers){
   if(item.t>=.82)continue;
@@ -1099,10 +1125,12 @@ function beginInteract(){
  const v=closestVehicle();
  if(v){
   if(v.kind==='bike'){
+   v.traffic=false;v.usable=true;v.speed=0;v.cruiseSpeed=0;
    mountState={kind:'mount',vehicle:v,t:0,start:player.group.position.clone()};
    player.group.visible=true;
   }else{
-   if(v.driver)ejectDriver(v);
+   if(v.traffic&&v.kind==='car')takeTrafficCar(v);
+   else if(v.driver)ejectDriver(v);
    v.traffic=false;v.usable=true;v.speed=0;v.cruiseSpeed=0;
    const target=new THREE.Vector3(-1.2,0,0);v.group.localToWorld(target);
    mountState={kind:'vehicle-mount',vehicle:v,t:0,start:player.group.position.clone(),target};
