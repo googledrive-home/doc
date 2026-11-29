@@ -219,6 +219,10 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
    <button class="missionChoice" data-mission="9"><span>10 · Harbour Cruise</span><small>Follow the river and marina checkpoints · boat required</small><b>$190</b></button>
    <button class="missionChoice" data-mission="10"><span>11 · Woodland Cycle Courier</span><small>Deliver a parcel through the western forest trails · bicycle required</small><b>$175</b></button>
     <button class="missionChoice" data-mission="11"><span>12 · Rotor Rescue</span><small>Fly a helicopter between the hospital, town square and regional airfield</small><b>$360</b></button>
+    <button class="missionChoice" data-mission="12"><span>13 · Acceleration Run</span><small>Prove your acceleration on the test-centre straight · car required</small><b>$230</b></button>
+    <button class="missionChoice" data-mission="13"><span>14 · Precision Braking</span><small>Stop inside the marked braking box · car required</small><b>$220</b></button>
+    <button class="missionChoice" data-mission="14"><span>15 · Slalom Handling</span><small>Navigate the test-centre cones · car required</small><b>$250</b></button>
+    <button class="missionChoice" data-mission="15"><span>16 · Railway Passenger Shuttle</span><small>Ride between both rail stations · train required</small><b>$320</b></button>
   </div>
   <div class="footer"><button id="missionCancel">Cancel active</button><button id="missionStart">Start selected</button></div>
   <p id="missionPanelStatus">Select a mission and press Enter. Specialist routes require the matching vehicle; Backspace cancels an active mission.</p>
@@ -1042,6 +1046,8 @@ function makeDenseForest(){
     const inIndustrial=x>-2010&&x< -870&&z>-1220&&z< -130;
     const atAirport=(x>1300&&x<2400&&z>1540&&z<2180)||(x>1320&&x<2420&&z> -2300&&z< -1760);
     if(inCity||inResidential||inCommercial||inIndustrial||atAirport)continue;
+    if(x>-2120&&x<760&&Math.abs(z-1018)<34)continue;
+    if(Math.hypot(x,z-1510)<390)continue;
     if(Math.hypot(x-740,z+1860)<300||isNavigableWater(x,z))continue;
     spots.push({x,z,scale:.78+rand()*.55,tone:rand()});addObstacle(x,z);
    }
@@ -1212,7 +1218,7 @@ function makeMarina(){
  addVehicle('boat',1045,-1570,.1,true,0x5c8291,false,'ferry');
 }
 function makeWorld(){
- makeGround();makeDowntown();makeResidential();makeCommercialDistrict();makeIndustrialDistrict();makeLandmarks();makeServiceLandmarks();makeAirport();makeSecondAirport();makeRiverAndLake();makeMarina();buildBuildingBatches();makeBuildingArchitecture();makeCurvedRoadNetwork();makeTrees();makeDenseForest();makeStreetTrees();makeStreetLights();makeTrafficLights();
+ makeGround();makeDowntown();makeResidential();makeCommercialDistrict();makeIndustrialDistrict();makeLandmarks();makeServiceLandmarks();makeAirport();makeSecondAirport();makeRailway();makeTestCentre();makeRiverAndLake();makeMarina();buildBuildingBatches();makeBuildingArchitecture();makeCurvedRoadNetwork();makeTrees();makeDenseForest();makeStreetTrees();makeStreetLights();makeTrafficLights();
 }
 const characterGeometry={
  torso:new THREE.CapsuleGeometry(.25,.55,4,7),head:new THREE.SphereGeometry(.2,10,8),
@@ -1402,6 +1408,29 @@ function makeHelicopter(color=0x617d83,variant='lightHelicopter'){
  for(let i=0;i<4;i++){const blade=addBox(tailRotor,0,0,0,.12,.08,1.25,metal);blade.rotation.y=i*Math.PI/2;}
  return {group,wheels:[],mainRotor,tailRotor,cockpitEye:new THREE.Vector3(0,1.78,1.42),cockpitLook:new THREE.Vector3(0,1.75,12),paint,frontPivots:[],doorPivots:[],steeringWheel:{rotation:{z:0}}};
 }
+function makeTrain(color=0x536d79){
+ const group=new THREE.Group(),paint=mat(color,.62,.18),dark=mat(0x263237,.82),glass=new THREE.MeshStandardMaterial({color:0x8bbac5,roughness:.2,metalness:.08,emissive:0x17323b,emissiveIntensity:.15});
+ addBox(group,0,1.25,0,3.1,2.25,9.4,paint);addBox(group,0,2.58,2.35,2.9,1.2,3.7,paint);
+ addBox(group,0,1.8,4.75,2.72,.78,.12,glass);addBox(group,0,1.15,4.82,2.9,.16,.18,dark);
+ for(const side of [-1,1]){
+  addBox(group,side*1.57,1.62,0,.1,.75,7.8,dark);
+  for(let win=0;win<5;win++)addBox(group,side*1.62,1.78,-2.8+win*1.35,.035,.62,.78,glass);
+  for(const z of [-3.2,2.8]){const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.52,.52,.22,10),mats.rubber);wheel.rotation.z=Math.PI/2;wheel.position.set(side*1.45,.48,z);group.add(wheel);}
+ }
+ const carriages=[];
+ for(let carriage=0;carriage<2;carriage++){
+  const z=-8.3-carriage*10.1,coach=new THREE.Group();coach.position.z=z;group.add(coach);
+  addBox(coach,0,1.2,0,3.0,2.05,9.4,mat(carriage?0x9aabaf:0x667f89,.66,.12));
+  for(const side of [-1,1]){
+   addBox(coach,side*1.53,1.58,0,.08,.7,8.8,dark);
+   for(let win=0;win<6;win++)addBox(coach,side*1.58,1.65,-3.5+win*1.35,.035,.58,.72,glass);
+   for(const wz of [-3.1,3.1]){const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,.2,9),mats.rubber);wheel.rotation.z=Math.PI/2;wheel.position.set(side*1.42,.42,wz);coach.add(wheel);}
+  }
+  carriages.push(coach);
+ }
+ const headlamp=new THREE.Mesh(new THREE.SphereGeometry(.18,6,5),new THREE.MeshBasicMaterial({color:0xffefc0}));headlamp.position.set(0,1.24,4.94);group.add(headlamp);
+ return {group,carriages,paint,wheels:[],frontPivots:[],doorPivots:[],steeringWheel:{rotation:{z:0}}};
+}
 function makeBoat(type='speedboat',color=0x347d90){
  const group=new THREE.Group(),paint=mat(color,.38,.25),deck=mat(0xc5b99f,.72),glass=new THREE.MeshPhysicalMaterial({color:0x9bc7d0,transparent:true,opacity:.38,roughness:.12,depthWrite:false,side:THREE.DoubleSide}),dark=mat(0x1d292d,.86);
  const ferry=type==='ferry',yacht=type==='yacht',fishing=type==='fishing';
@@ -1556,7 +1585,7 @@ function makePlane(type='cessna172'){
 function addVehicle(kind,x,z,yaw,usable=true,color=0x397f94,simpleTraffic=false,aircraftType='cessna172'){
  const model=kind==='car'?(simpleTraffic?makeTrafficCar(color,aircraftType):makeCar(color)):kind==='bike'?(aircraftType==='scooter'?makeScooter():makeBike()):kind==='boat'?makeBoat(aircraftType,color):kind==='helicopter'?makeHelicopter(color,aircraftType):kind==='train'?makeTrain(color):makePlane(aircraftType);
  model.group.position.set(x,kind==='plane'||kind==='helicopter'?2:kind==='boat' ? .1 : 0,z);model.group.rotation.y=yaw;scene.add(model.group);
- const item={kind,group:model.group,model,speed:0,yaw,usable,traffic:false,color,vehicleType:kind==='plane'||kind==='boat'?aircraftType:kind==='helicopter'?'helicopter':kind==='bike'?(aircraftType==='scooter'?'scooter':'bicycle'):simpleTraffic?aircraftType:'car',planeType:kind==='plane'?aircraftType:null,aimYaw:yaw,aimPitch:0,aimX:0,aimY:0,bank:0,verticalSpeed:0,throttle:0,collective:.5,forwardSpeed:0,rollInput:0,pitchInput:0,rollRate:0,pitchRate:0,stalled:false,stallWarning:false,route:null,routeIndex:0,pitch:0,lean:0,damage:0,health:100,phase:0,axis:'x',direction:1,lane:0};
+ const item={kind,group:model.group,model,speed:0,yaw,usable,traffic:false,color,vehicleType:kind==='plane'||kind==='boat'||kind==='train'?aircraftType:kind==='helicopter'?'helicopter':kind==='bike'?(aircraftType==='scooter'?'scooter':'bicycle'):simpleTraffic?aircraftType:'car',planeType:kind==='plane'?aircraftType:null,aimYaw:yaw,aimPitch:0,aimX:0,aimY:0,bank:0,verticalSpeed:0,throttle:0,collective:.5,forwardSpeed:0,rollInput:0,pitchInput:0,rollRate:0,pitchRate:0,stalled:false,stallWarning:false,route:null,routeIndex:0,pitch:0,lean:0,damage:0,health:100,phase:0,axis:'x',direction:1,lane:0};
  vehicles.push(item);return item;
 }
 const player=makeCharacter(0x327e91);scene.add(player.group);player.group.position.set(-12,0,-8);
@@ -1714,7 +1743,11 @@ const missionDefinitions=[
  {title:'Airport-to-Airport Link',description:'Fly between City International and the regional airfield',requiredKind:'plane',reward:420,timeLimit:540,checkpoints:[{x:1850,z:1750,r:85},{x:1900,z:-2070,r:85},{x:2225,z:-1905,r:70},{x:1850,z:1750,r:85}]},
  {title:'Harbour Cruise',description:'Follow the marked route along the marina and river',requiredKind:'boat',reward:190,timeLimit:480,checkpoints:[{x:820,z:-1510,r:38},{x:340,z:-1390,r:40},{x:-510,z:-1340,r:42},{x:-1120,z:-1260,r:42}]},
  {title:'Woodland Cycle Courier',description:'Deliver a parcel through the western forest trails',requiredKind:'bike',reward:175,timeLimit:480,checkpoints:[{x:-950,z:300,r:32},{x:-1420,z:820,r:34},{x:-1900,z:1450,r:40}]},
- {title:'Rotor Rescue',description:'Fly a helicopter between the hospital, town square and regional airfield',requiredKind:'helicopter',reward:360,timeLimit:540,checkpoints:[{x:-650,z:-1040,r:65},{x:0,z:0,r:45},{x:1900,z:-2070,r:75}]}
+ {title:'Rotor Rescue',description:'Fly a helicopter between the hospital, town square and regional airfield',requiredKind:'helicopter',reward:360,timeLimit:540,checkpoints:[{x:-650,z:-1040,r:65},{x:0,z:0,r:45},{x:1900,z:-2070,r:75}]},
+ {title:'Acceleration Run',description:'Accelerate through the marked test-centre straight and finish above 24 m/s',requiredKind:'car',finalMinSpeed:24,reward:230,timeLimit:110,checkpoints:[{x:-260,z:1500,r:28},{x:260,z:1500,r:34}]},
+ {title:'Precision Braking',description:'Approach the stopping box and bring the vehicle to a complete stop',requiredKind:'car',finalMaxSpeed:1.2,reward:220,timeLimit:120,checkpoints:[{x:-250,z:1660,r:28},{x:230,z:1660,r:34}]},
+ {title:'Slalom Handling',description:'Weave through the test-centre handling gates',requiredKind:'car',reward:250,timeLimit:150,checkpoints:[{x:-210,z:1370,r:22},{x:-110,z:1430,r:22},{x:0,z:1370,r:22},{x:110,z:1430,r:22},{x:210,z:1370,r:22},{x:260,z:1450,r:26}]},
+ {title:'Railway Passenger Shuttle',description:'Ride the commuter train between the woodland terminal and town station',requiredKind:'train',reward:320,timeLimit:420,checkpoints:[{x:-1780,z:1018,r:70},{x:520,z:1018,r:75}]}
 ];
 let selectedMission=0,wallet=250,missionSaveClock=0;
 let missionState={id:-1,currentCheckpoint:0,elapsed:0,active:false,completed:false,failed:false};
@@ -1892,10 +1925,11 @@ function startSelectedMission(){
  if(missionState.active){$('missionPanelStatus').textContent='Cancel the active mission before starting another.';return;}
  const mission=missionDefinitions[selectedMission];
  if(mission.requiredKind&&(!currentVehicle||currentVehicle.kind!==mission.requiredKind||(mission.requiredVehicle&&currentVehicle.vehicleType!==mission.requiredVehicle))){
-  const required=mission.requiredVehicle?mission.requiredVehicle.replace(/^[a-z]/,c=>c.toUpperCase()):mission.requiredKind==='plane'?'an aircraft':mission.requiredKind==='helicopter'?'a helicopter':mission.requiredKind==='boat'?'a boat':mission.requiredKind==='bike'?'a bicycle':'the required vehicle';
+  const required=mission.requiredVehicle?mission.requiredVehicle.replace(/^[a-z]/,c=>c.toUpperCase()):mission.requiredKind==='plane'?'an aircraft':mission.requiredKind==='helicopter'?'a helicopter':mission.requiredKind==='train'?'a train':mission.requiredKind==='boat'?'a boat':mission.requiredKind==='bike'?'a bicycle':'the required vehicle';
   $('missionPanelStatus').textContent='Board '+required+' first, then start this mission.';return;
  }
  missionState={id:selectedMission,currentCheckpoint:0,elapsed:0,active:true,completed:false,failed:false};
+ if(mission.requiredKind==='train'&&currentVehicle?.kind==='train')currentVehicle.railAuto=false;
  refreshMissionMarker();$('missionHint').textContent=mission.title+': reach checkpoint 1 of '+mission.checkpoints.length;
  $('missions').classList.remove('show');saveProgress();
 }
@@ -1916,6 +1950,9 @@ function updateMission(dt,position){
  }
  const cp=mission.checkpoints[missionState.currentCheckpoint],dx=position.x-cp.x,dz=position.z-cp.z;
  if(dx*dx+dz*dz<=cp.r*cp.r){
+  const isFinal=missionState.currentCheckpoint===mission.checkpoints.length-1,vehicleSpeed=currentVehicle?Math.abs(currentVehicle.speed):0;
+  if(isFinal&&mission.finalMinSpeed&&vehicleSpeed<mission.finalMinSpeed){$('missionHint').textContent='Keep accelerating. Target: '+mission.finalMinSpeed+' m/s; current: '+vehicleSpeed.toFixed(1)+' m/s.';return;}
+  if(isFinal&&Number.isFinite(mission.finalMaxSpeed)&&vehicleSpeed>mission.finalMaxSpeed){$('missionHint').textContent='Brake harder and stop inside the marked box. Current: '+vehicleSpeed.toFixed(1)+' m/s.';return;}
   missionState.currentCheckpoint++;
   if(missionState.currentCheckpoint>=mission.checkpoints.length){
    missionState.active=false;missionState.completed=true;wallet=clamp(wallet+mission.reward,0,10000000);
