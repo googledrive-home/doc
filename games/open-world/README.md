@@ -98,7 +98,7 @@ Requires CMake 3.20+, a C++17 compiler and an internet connection on the first c
 - **Click** the world to capture the mouse. **Escape** opens the compact pause menu (or closes the active panel); use Resume to return to play.
 - The gameplay HUD is intentionally minimal: area/time/weather at the top-left, interaction guidance at the bottom-left, minimap and speed at the bottom-right. Activities, Town & garage, Settings and Ideas are in the pause menu.
 - Cars and bicycles: **W/S** accelerate and brake/reverse, **Space** stronger braking, **A/D** steer. In the car cockpit, mouse movement looks around.
-- Aircraft: **W/S** increase and reduce throttle, **Space** reduces throttle quickly, **A/D** operate the rudder, and **Up/Down** add pitch trim. Mouse movement directly controls roll and pitch; speed-dependent lift, drag, stall warnings and aerodynamic stalls are modelled separately for each aircraft.
+- Aircraft: **W/S** increase and reduce throttle, **Space** reduces throttle quickly, **A/D** bank left/right, and **Up/Down** adjust the pitch aim point. Mouse-right banks right and mouse-up raises the nose; speed-dependent lift, drag, stall warnings and aerodynamic stalls are modelled separately for each aircraft.
 - Aircraft models include a Cessna 172, Boeing 737 and F-16. Approach a parked aircraft and press **E** to board; build airspeed before take-off, manage bank and angle of attack, and land before exiting.
 - Use **Spawn vehicle** in the HUD or pause menu to select saloon, SUV, pickup, sports/electric car, taxi, van, bus, coach, freight/refuse truck, fire engine or aircraft and spawn it nearby.
 - The mission board includes the Community Aid Run and Airfield Survey. Residential blocks also include multi-floor apartment buildings with furnished rooms, lift access and residents; shop, cafe and office interiors include staff/customers.
@@ -187,7 +187,7 @@ Validation for this follow-up:
 
 ## Flight, vehicle, airport and performance follow-up
 
-- Aircraft use a stable mouse-aim target: move the pointer right to bank right and up to raise the nose. The on-screen white director ring shows the requested direction; the cyan marker shows the current flight path. **W/S** control throttle, **A/D** rudder and **Up/Down** adjust the aim point.
+- Aircraft use a stable mouse-aim target: move the pointer right to bank right and up to raise the nose. The on-screen white director ring shows the requested direction; the cyan marker shows the current flight path. **W/S** control throttle, **A/D** bank left/right; **Up/Down** adjust pitch.
 - Corrected the shared left/right steering sign for cars, buses, trucks, bikes and boats. **A** turns left and **D** turns right.
 - Added a second regional airport in the southern district, with its own runway, taxiway, apron, terminal, hangar, control tower, runway lights and boardable Cessna/Boeing aircraft. Added an airport-to-airport flight mission.
 - Added specialist missions for taxis, freight trucks, city buses, aircraft, boats and bicycles. These require you to board the matching vehicle before starting.
@@ -197,3 +197,20 @@ Validation for this follow-up:
 - Low/medium graphics presets use reduced render resolution; multisample antialiasing is disabled to reduce GPU load. The simulation time-step safety cap is raised from 0.04s to 0.1s so slower frame rates do not make the world run unusually slowly.
 
 Validation for this pass: browser module syntax and UI-ID references are checked in the feature branch CI. No live browser/WebGL play-test or measured frame-rate benchmark has been run in this environment. These changes target the browser preview; native C++ gameplay systems are unchanged.
+
+## Camera, helicopter, shops and movement follow-up
+
+This browser-preview iteration fixes the look/orbit axes and adds a new vehicle and personal economy loop. The native C++ prototype is unchanged.
+
+- **Driving direction:** **A** steers left and **D** steers right across cars, buses, trucks, bikes and boats. Aircraft **A/D** now bank left/right; bank turns the plane, while the mouse flight director remains aligned with the pointer. **A/D** bank left/right, and mouse-up/Arrow-Up raises the nose.
+- **Camera:** mouse-right looks/orbits right and mouse-up looks up. Orbit mode is available on foot and in cars, bikes, buses, trucks and boats, with a full 360° sweep around the subject. Vertical orbit covers nearly 180° from looking down to looking up. **C** cycles orbit follow, first-person look and wide orbit. Aircraft keep their separate cockpit/flight camera so the flight director remains readable.
+- **Player movement:** **WASD** moves relative to the camera heading without turning the character just because the camera moved. **Space** jumps; **Ctrl** crouches and reduces movement speed.
+- **Helicopters:** a low-poly rotorcraft can be spawned, purchased at the vehicle showroom or boarded at either airport. **W/S** raises/lowers collective, **Arrow Up/Down** moves forward/back and **A/D** yaws left/right. The main rotor and tail rotor animate; the helicopter has a separate Rotor Rescue checkpoint mission.
+- **Retail interiors:** market and boutique buildings now open a catalogue at their shop till; the dealership opens a vehicle showroom. The building entrance and exit doors open immediately rather than playing an entry animation.
+- **Purchases:** clothing colours, explorer backpack, pocket camera, a harmless splash-only water tagger, bicycles, scooters, cars, taxis and a light helicopter can be purchased with the in-game wallet. Shop-owned items, outfits and purchased vehicles are stored in browser save data. The water toy creates only a temporary visual splash; it has no player damage or weapon mechanic.
+- **Performance:** the shop catalogue is built only when opened, the splash effect uses a small fixed pool of low-poly objects, and the helicopter uses compact low-poly geometry. Existing instancing, distance LOD and low-resolution quality settings remain enabled.
+
+Controls: click the world to capture the mouse; **Escape** releases capture or closes a panel; **C** changes camera; **Space** jumps on foot; **Ctrl** crouches; **F** uses the harmless water toy when owned; **E** enters vehicles/buildings or uses the shop till. In a plane, mouse-right and **D** bank right, mouse-left and **A** bank left, mouse-up/Arrow-Up raise the nose, and mouse-down/Arrow-Down lower it.
+
+Validation: the browser module is syntax-checked in the feature branch workflow and static checks cover HTML IDs and the new controls/shop hooks. A live browser/WebGL play-test and device-level FPS benchmark have not been run in this environment; smoothness still depends on the player's device and browser.
+
