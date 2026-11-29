@@ -161,6 +161,8 @@ renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=false;
 scene.add(new THREE.HemisphereLight(0xd9efff,0x596a48,2.05));
 const sun=new THREE.DirectionalLight(0xfff1d2,1.9);sun.position.set(-400,650,250);scene.add(sun);
 const fillLight=new THREE.AmbientLight(0xffffff,.22);scene.add(fillLight);
+const hemiLight=new THREE.HemisphereLight(0xd9efff,0x596a48,1.0);scene.add(hemiLight);
+let streetLampPositions=[],streetLampLights=[],streetLampBulbs=[];
 const mat=(color,roughness=1,metalness=0)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
 const mats={
  grass:mat(0x718f5d),grass2:mat(0x7f9c66),road:mat(0x333a3d,.96),wetRoad:mat(0x202c32,.24),
@@ -169,6 +171,7 @@ const mats={
  metal:mat(0x71838a,.55,.35),rubber:mat(0x151719,.98),chrome:mat(0xb4c0c2,.25,.8),
  sidewalkLine:mat(0xbbbdb0)
 };
+const buildingWindowMat=new THREE.MeshStandardMaterial({color:0x78949b,roughness:.82,emissive:0xffba70,emissiveIntensity:0});
 const boxGeometryCache=new Map();
 const sharedBoxGeometry=(w,h,d)=>{
  const key=w+":"+h+":"+d;
@@ -202,8 +205,8 @@ function buildBuildingBatches(){
  };
  const body=make(buildings.length,bodyMaterial);
  const roof=make(buildings.length,mats.roof);
- const frontWindow=make(buildings.length,mats.glass);
- const sideWindow=make(city.length,mats.glass);
+ const frontWindow=make(buildings.length,buildingWindowMat);
+ const sideWindow=make(city.length,buildingWindowMat);
  const door=make(houses.length,mats.dark);
  const dummy=new THREE.Object3D(),hidden=new THREE.Matrix4().makeScale(0,0,0);
  let sideIndex=0,doorIndex=0;
@@ -248,7 +251,7 @@ function setBuildingVisible(building,visible){
 }
 function makeRoad(x,z,w,d,markings=true,crossings=[]){
  addBox(scene,x,-.005,z,w,.10,d,mats.road);
- const addStrip=(horizontal,fixed,low,high,offset,width)=>{
+ const addStrip=(horizontal,fixed,low,high,width)=>{
   const sorted=crossings.slice().sort((a,b)=>a-b);let cursor=low;
   for(const cross of sorted){
    const half=(Math.min(w,d)*.5)+1.2;
@@ -407,6 +410,69 @@ function makeStreetTrees(){
  trunks.computeBoundingSphere();crowns.computeBoundingSphere();
  scene.add(trunks,crowns);
 }
+function makeStreetLights(){
+ let seed=1739;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
+ const positions=[],seen=new Set();
+ const add=(x,z)=>{
+  const key=Math.round(x)+":"+Math.round(z);if(seen.has(key))return;seen.add(key);
+  positions.push({x,z,arm:rand()>.5?1:-1});
+ };
+ // Downtown lamp posts sit on pavement, never inside the traffic lanes.
+ for(let p=-800;p<=800;p+=200){
+  for(let along=-780;along<=780;along+=90){
+   if(Math.abs(along%200)<22)continue;
+   add(p-11.5,along);add(p+11.5,along);
+   add(along,p-11.5);add(along,p+11.5);
+  }
+ }
+ // Residential streets have shorter, warmer lamps.
+ for(let p=850;p<=1550;p+=140){
+  for(let along=620;along<=1600;along+=70){
+   if(Math.abs((along-600)%140)<18)continue;
+   add(p-8,along);add(p+8,along);
+  }
+ }
+ for(let p=600;p<=1580;p+=140){
+  for(let along=870;along<=1640;along+=70){
+   if(Math.abs((along-850)%140)<18)continue;
+   add(along,p-8);add(along,p+8);
+  }
+ }
+ streetLampPositions=positions;
+ const dummy=new THREE.Object3D();
+ const poleMat=mat(0x37464b,.72,.3),armMat=mat(0x46555a,.64,.28);
+ const bulbMat=new THREE.MeshStandardMaterial({color:0xffdca0,emissive:0xffb64f,emissiveIntensity:0,roughness:.45});
+ const pole=new THREE.InstancedMesh(new THREE.CylinderGeometry(.11,.17,7.2,6),poleMat,positions.length);
+ const arm=new THREE.InstancedMesh(new THREE.BoxGeometry(1.25,.13,.13),armMat,positions.length);
+ const bulb=new THREE.InstancedMesh(new THREE.SphereGeometry(.23,8,6),bulbMat,positions.length);
+ positions.forEach((p,i)=>{
+  dummy.position.set(p.x,3.6,p.z);dummy.scale.set(1,1,1);dummy.rotation.set(0,0,0);dummy.updateMatrix();pole.setMatrixAt(i,dummy.matrix);
+  dummy.position.set(p.x+p.arm*.52,7.0,p.z);dummy.rotation.set(0,0,p.arm*.03);dummy.updateMatrix();arm.setMatrixAt(i,dummy.matrix);
+  dummy.position.set(p.x+p.arm*1.05,6.88,p.z);dummy.scale.set(1,1,1);dummy.updateMatrix();bulb.setMatrixAt(i,dummy.matrix);
+ });
+ for(const mesh of [pole,arm,bulb]){mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();}
+ scene.add(pole,arm,bulb);streetLampBulbs.push(bulbMat);
+ streetLampLights=Array.from({length:14},()=>{
+  const light=new THREE.PointLight(0xffc77a,0,42,2.0);light.castShadow=false;scene.add(light);return light;
+ });
+}
+function updateStreetLighting(daylight,now,force=false){
+ const night=clamp((.34-daylight)/.34,0,1);
+ for(const material of streetLampBulbs)material.emissiveIntensity=night*2.8;
+ buildingWindowMat.emissiveIntensity=night*.92;
+ if(!force&&now-lastLampRefresh<850)return;
+ lastLampRefresh=now;
+ const position=currentVehicle?currentVehicle.group.position:player.group.position;
+ const nearest=streetLampPositions.map(p=>({p,d:(p.x-position.x)**2+(p.z-position.z)**2}))
+  .sort((a,b)=>a.d-b.d).slice(0,streetLampLights.length);
+ streetLampLights.forEach((light,i)=>{
+  const item=nearest[i];
+  if(!item||night<.03){light.intensity=0;return;}
+  light.position.set(item.p.x+item.p.arm*1.05,6.8,item.p.z);light.intensity=night*6.8;
+  light.distance=night>0.5?42:28;
+ });
+}
+let lastLampRefresh=0;
 function makeTrafficLights(){
  const pole=mat(0x323c40,.7,.35);
  for(const [x,z] of [[0,-22],[0,22],[-22,0],[22,0]]){
@@ -419,7 +485,7 @@ function makeTrafficLights(){
 }
 const signalMeshes=[];
 function makeWorld(){
- makeGround();makeDowntown();makeResidential();makeAirport();buildBuildingBatches();makeTrees();makeStreetTrees();makeTrafficLights();
+ makeGround();makeDowntown();makeResidential();makeAirport();buildBuildingBatches();makeTrees();makeStreetTrees();makeStreetLights();makeTrafficLights();
 }
 function makeCharacter(shirt=0x3a7894){
  const group=new THREE.Group(),body=mat(shirt,.9),skin=mat(0xd2a783),trousers=mat(0x263541,.95);
@@ -561,7 +627,7 @@ function addPedestrians(){
 addPedestrians();
 
 let currentVehicle=null,paused=false,mouseLocked=false,camMode=0,yaw=0,pitch=.24;
-let weather='clear',timeOfDay=12,popDensity=.65,trafficDensity=.6,windStrength=.45,assist=true;
+let weather='clear',timeOfDay=12,popDensity=.65,trafficDensity=.6,windStrength=.45,assist=true,season='summer',autoClock=true;
 let trafficClock=0,treeWindTime=0,mountState=null,daySeconds=0;
 const keys=new Set();
 const missionDefinitions=[
@@ -995,22 +1061,30 @@ function updateWeather(dt){
  const phase=timeOfDay/24*Math.PI*2-Math.PI/2;
  const daylight=clamp((Math.sin(phase)+.16)*1.08,0.08,1);
  sun.position.set(Math.cos(phase)*600,Math.max(35,Math.sin(phase)*850),Math.sin(phase)*450);
- sun.intensity=.22+daylight*2.15;fillLight.intensity=.12+daylight*.2;
- const sky=weather==='fog'?new THREE.Color(0x9ba9a6):weather==='cloudy'?new THREE.Color(0x899fa9):new THREE.Color(0xa9c4cf);
- if(daylight<.24)sky.lerp(new THREE.Color(0x111d31),clamp((.24-daylight)*3,0,.85));
+ sun.intensity=.035+daylight*2.35;
+ fillLight.intensity=.018+daylight*.13;
+ hemiLight.intensity=.045+daylight*.95;
+ const night=clamp((.34-daylight)/.34,0,1);
+ let sky=weather==='fog'?new THREE.Color(0x9ba9a6):weather==='cloudy'?new THREE.Color(0x899fa9):new THREE.Color(0xa9c4cf);
+ if(night>0)sky.lerp(new THREE.Color(0x07111f),night*.96);
+ if(weather==='storm')sky.lerp(new THREE.Color(0x080d18),.28);
  scene.background.copy(sky);
- const near=weather==='fog'?80:weather==='rain'?170:weather==='cloudy'?230:260;
- const far=weather==='fog'?850:weather==='rain'?1250:weather==='cloudy'?1550:1850;
+ const near=weather==='fog'?65:weather==='rain'?150:weather==='cloudy'?210:night>.5?90:260;
+ const far=weather==='fog'?700:weather==='rain'?1100:weather==='cloudy'?1450:night>.5?650:1850;
  scene.fog.near=near;scene.fog.far=far;
- mats.road.color.set(weather==='rain'?0x202b31:0x333a3d);
- mats.road.roughness=weather==='rain'?.28:.96;
+ mats.road.color.set(weather==='rain'?0x202b31:night>.5?0x1d252a:season==='winter'?0x59636a:0x333a3d);
+ mats.road.roughness=weather==='rain'?.24:.96;
+ mats.grass.color.set(season==='winter'?0x788078:season==='autumn'?0x897b4f:season==='spring'?0x739764:0x718f5d);
+ mats.tree.color.set(season==='winter'?0x667c70:season==='autumn'?0x987341:season==='spring'?0x5e8852:0x426d43);
+ if(season==='winter'){mats.grass2.color.set(0x89938d);}else if(season==='autumn'){mats.grass2.color.set(0xa18a51);}else mats.grass2.color.set(season==='spring'?0x8eaa68:0x7f9c66);
+ updateStreetLighting(daylight,performance.now());
  for(const drop of rainDrops){
-  drop.position.y-=dt*(weather==='rain'?95:0);
+  drop.position.y-=dt*(weather==='rain'||weather==='storm'?105:0);
   if(drop.position.y<1)drop.position.y=90+Math.random()*90;
-  drop.visible=weather==='rain';
+  drop.visible=weather==='rain'||weather==='storm';
  }
  $('clock').textContent=formatTime(timeOfDay);
- $('weatherLabel').textContent=weather.toUpperCase();
+ $('weatherLabel').textContent=weather.toUpperCase()+' · '+season.toUpperCase();
 }
 function formatTime(t){const h=Math.floor(t)%24,m=Math.floor((t-Math.floor(t))*60);return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');}
 function createRain(){
