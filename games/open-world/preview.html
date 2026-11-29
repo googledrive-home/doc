@@ -1343,7 +1343,7 @@ function makeRailway(){
 }
 function makeTestCentre(){
  const x=0,z=1510,road=mat(0x343b3e,.94),line=mat(0xe3e5de,.84);
- addBox(scene,x,-.025,z-155,650,.12,14,road);addBox(scene,x,-.025,z+155,650,.12,14,road);
+ addBox(scene,x,-.025,z-155,650,.12,14,road);addBox(scene,x,-.025,z+155,650,.12,14,road);addBox(scene,x,-.025,z,600,.12,16,road);
  addBox(scene,x-318,-.025,z,14,.12,300,road);addBox(scene,x+318,-.025,z,14,.12,300,road);
  for(let p=-290;p<=290;p+=26){addBox(scene,p,.055,z-155,10,.035,.2,line);addBox(scene,p,.055,z+155,10,.035,.2,line);}
  for(let p=-125;p<=125;p+=25){addBox(scene,-318,.055,z+p,.2,.035,10,line);addBox(scene,318,.055,z+p,.2,.035,10,line);}
@@ -2083,13 +2083,14 @@ function loadProgress(){
     saved.vehicleUpgrades.slice(owned.length,4).forEach((state,i)=>{
      const car=addVehicle('car',-30+i*7,18,0,true,Number.isFinite(state.paint)?state.paint:0x397f94,true,state.vehicleType||'car');
      car.engineLevel=clamp(Number(state.engineLevel)||0,0,5);car.tyreLevel=clamp(Number(state.tyreLevel)||0,0,5);car.handlingLevel=clamp(Number(state.handlingLevel)||0,0,5);car.wheelLevel=clamp(Number(state.wheelLevel)||0,0,5);car.interiorLevel=clamp(Number(state.interiorLevel)||0,0,5);car.lightLevel=clamp(Number(state.lightLevel)||0,0,5);car.bodyKit=clamp(Number(state.bodyKit)||0,0,5);
-     car.color=Number.isFinite(state.paint)?state.paint:0x397f94;
+     car.color=Number.isFinite(state.paint)?state.paint:0x397f94;applyVehicleCustomisation(car);
     });
     owned=vehicles.filter(v=>v.kind==='car'&&!v.traffic);
     saved.vehicleUpgrades.slice(0,owned.length).forEach((state,i)=>{
      const car=owned[i];car.engineLevel=clamp(Number(state.engineLevel)||0,0,5);car.tyreLevel=clamp(Number(state.tyreLevel)||0,0,5);car.handlingLevel=clamp(Number(state.handlingLevel)||0,0,5);car.wheelLevel=clamp(Number(state.wheelLevel)||0,0,5);car.interiorLevel=clamp(Number(state.interiorLevel)||0,0,5);car.lightLevel=clamp(Number(state.lightLevel)||0,0,5);car.bodyKit=clamp(Number(state.bodyKit)||0,0,5);
      if(Number.isFinite(state.paint)){car.color=state.paint;car.model.paint.color.setHex(state.paint);}
      if(Number.isFinite(state.x)&&Number.isFinite(state.z))car.group.position.set(state.x,0,state.z);
+     applyVehicleCustomisation(car);
     });
    }
    activeJob=saved.activeJob&&typeof saved.activeJob.type==='string'?saved.activeJob:null;
@@ -2355,6 +2356,21 @@ function nearestOwnedCar(){
  }
  return best;
 }
+function applyVehicleCustomisation(car){
+ if(!car?.model?.group)return;
+ const model=car.model,level=car.bodyKit||0;
+ if(model.paint){model.paint.roughness=clamp(.32-(car.interiorLevel||0)*.035,.12,.32);model.paint.color.setHex(car.color||0x397f94);}
+ if(model.wheels)for(const wheel of model.wheels)wheel.scale.setScalar(1+(car.wheelLevel||0)*.035);
+ if(model.headlights)for(const lamp of model.headlights)lamp.intensity=Math.max(lamp.intensity,level>0?5+(car.lightLevel||0)*4:0);
+ if(car.bodyKitMesh){model.group.remove(car.bodyKitMesh);car.bodyKitMesh=null;}
+ if(level>0){
+  const kit=new THREE.Group(),trim=mat(0x283339,.54,.22),accent=mat(car.color||0x397f94,.32,.2);
+  addBox(kit,0,.44,2.35,2.22,.18,.34,trim);addBox(kit,0,.47,-2.34,2.16,.18,.32,trim);
+  addBox(kit,0,.84,1.55,1.8,.09,.3,accent);model.group.add(kit);car.bodyKitMesh=kit;
+ }
+ if(car.dashboardUpgrade){model.group.remove(car.dashboardUpgrade);car.dashboardUpgrade=null;}
+ if((car.interiorLevel||0)>0)car.dashboardUpgrade=addBox(model.group,0,1.03,.78,1.68,.075,.18,mat([0x4b5960,0x65716b,0x756454,0x536b77][(car.interiorLevel-1)%4],.56));
+}
 function upgradeCar(which){
  const pos=currentVehicle?currentVehicle.group.position:player.group.position;
  if(Math.hypot(pos.x,pos.z)>120){$('garageStatus').textContent='Visit the downtown garage near the town square (0, 0).';return;}
@@ -2383,6 +2399,7 @@ function upgradeCar(which){
   if(which==='lights'&&car.model.headlights)for(const lamp of car.model.headlights)lamp.intensity=Math.max(lamp.intensity,5+car.lightLevel*4);
   if(which==='wheels'&&car.model.wheels)for(const wheel of car.model.wheels)wheel.scale.setScalar(1+car.wheelLevel*.035);
   if(which==='interior'&&car.model.paint)car.model.paint.roughness=clamp(.32-car.interiorLevel*.035,.12,.32);
+  applyVehicleCustomisation(car);
   $('garageStatus').textContent=item.label+' upgraded to level '+(level+1)+'.';
  }else if(which==='repair'){
   if(car.damage<1){$('garageStatus').textContent='This car does not need repairs.';return;}
@@ -3334,7 +3351,7 @@ function updateRailTrain(v,dt,playerDriving){
  if(playerDriving){
   if(throttle>0)v.speed=approach(v.speed,18,7*dt);
   else if(throttle<0||keys.has('Space'))v.speed=approach(v.speed,0,14*dt);
-  else v.speed=approach(v.speed,7.5,1.6*dt);
+  else v.speed*=Math.exp(-.22*dt);
  }else v.speed=7.5;
  const p=v.group.position;p.x+=v.railDirection*v.speed*dt;
  if(p.x>=v.railMax){p.x=v.railMax;v.railDirection=-1;if(playerDriving)v.speed=0;}
@@ -3461,7 +3478,7 @@ function updateVehicle(v,dt,now){
   const steeringAngle=steer*lerp(.58,.2,clamp(speedAbs/48,0,1))/Math.sqrt(massClass);
   const surfaceGrip=weather==='storm'?.58:weather==='rain'?.72:weather==='fog'?.94:1;
   const grip=(assist?1:clamp(1-v.damage*.004,.52,1))*clamp(surfaceGrip+(v.tyreLevel||0)*.055,.55,1.12);
-  const yawRate=(v.speed/2.65)*Math.tan(steeringAngle)*grip;
+  const yawRate=(v.speed/2.65)*Math.tan(steeringAngle)*grip*(1+(v.handlingLevel||0)*.07);
   v.yaw+=clamp(yawRate,-2.7,2.7)*dt;
   const nx=v.group.position.x+Math.sin(v.yaw)*v.speed*dt,nz=v.group.position.z+Math.cos(v.yaw)*v.speed*dt;
   const collisionRadius=['bus','coach'].includes(v.vehicleType)?3.8:['truck','fire','garbage'].includes(v.vehicleType)?3.35:['van','ambulance'].includes(v.vehicleType)?2.65:['suv','pickup','police'].includes(v.vehicleType)?2.5:2.25;
@@ -3871,6 +3888,7 @@ function updateVehicleLOD(){
  const pos=currentVehicle?currentVehicle.group.position:player.group.position;
  for(const v of vehicles){
   if(v===currentVehicle){v.group.visible=true;continue;}
+  if(v.traffic&&v.densityVisible===false){v.group.visible=false;continue;}
   const distance=Math.hypot(v.group.position.x-pos.x,v.group.position.z-pos.z);
   const limit=v.kind==='train'?3200:v.traffic?620:2700;
   v.group.visible=distance<limit;
@@ -3884,8 +3902,8 @@ function applySettings(){
  $('populationLabel').textContent=Math.round(popDensity*100)+'%';
  const roadCars=vehicles.filter(v=>v.traffic&&v.kind==='car'),roadBikes=vehicles.filter(v=>v.traffic&&v.kind==='bike');
  const visibleCars=Math.ceil(roadCars.length*trafficDensity),visibleBikes=Math.ceil(roadBikes.length*trafficDensity);
- roadCars.forEach((v,i)=>v.group.visible=i<visibleCars);
- roadBikes.forEach((v,i)=>v.group.visible=i<visibleBikes);
+ roadCars.forEach((v,i)=>{v.densityVisible=i<visibleCars;v.group.visible=v.densityVisible;});
+ roadBikes.forEach((v,i)=>{v.densityVisible=i<visibleBikes;v.group.visible=v.densityVisible;});
  setQuality($('quality').value);updateWeather(0);
 }
 function resetSettings(){
@@ -3935,8 +3953,8 @@ document.addEventListener('pointerlockchange',()=>{mouseLocked=document.pointerL
 document.addEventListener('mousemove',e=>{
  if(!mouseLocked)return;
  if(currentVehicle?.kind==='plane'){
-  currentVehicle.aimX=clamp(currentVehicle.aimX-(e.movementX/Math.max(innerWidth,1))*2.35,-.72,.72);
-  currentVehicle.aimY=clamp(currentVehicle.aimY-(e.movementY/Math.max(innerHeight,1))*2.35,-.68,.68);
+  currentVehicle.aimX=clamp(currentVehicle.aimX-(e.movementX/Math.max(innerWidth,1))*2.35*cameraSensitivity,-.72,.72);
+  currentVehicle.aimY=clamp(currentVehicle.aimY-(e.movementY/Math.max(innerHeight,1))*2.35*cameraSensitivity,-.68,.68);
  }else if(currentVehicle?.kind==='helicopter'){
   currentVehicle.heliMouseYaw+=e.movementX*.0027*cameraSensitivity;
   currentVehicle.heliAimYaw=clamp(currentVehicle.heliAimYaw+e.movementX*.0027*cameraSensitivity,-.72,.72);
