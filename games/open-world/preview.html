@@ -212,66 +212,169 @@ let exteriorDoor=null,exteriorDoorPivot=null,exteriorDoorAngle=0,exteriorDoorTar
 let interiorInteractables=[],inventory=[],interiorToast='',stuckTimer=0;
 let cabinYaw=0,cabinPitch=0;
 function addBuilding(x,z,w,d,h,color,isHouse=false){
- const building={x,z,w,d,h,color,health:100,damaged:false,isHouse,visible:true,instanceMatrices:null,instanceIndices:null};
+ const building={x,z,w,d,h,color,health:100,damaged:false,isHouse,visible:true,
+  doorWidth:isHouse?2.9:4.6,doorHeight:2.72,doorOpen:false,instanceIndices:null,instanceMatrices:null};
  buildings.push(building);registerBuilding(building);
  return building;
 }
+function createStoreSignTextures(){
+ const labels=['MARKET','CAFE','HOTEL','GARAGE','BAKERY','CLINIC','BOOKS','OFFICE'];
+ return labels.map((label,index)=>{
+  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle=['#203d43','#4a3027','#23334b','#303a3a','#5a3e25','#24453e','#39314d','#2b3a4a'][index];
+  ctx.fillRect(0,0,256,64);
+  ctx.fillStyle='#e9dfc6';ctx.fillRect(4,4,248,56);
+  ctx.fillStyle=['#17343a','#4a3027','#23334b','#303a3a','#5a3e25','#24453e','#39314d','#2b3a4a'][index];
+  ctx.font='bold 29px system-ui, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(label,128,33);
+  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide});
+ });
+}
 function buildBuildingBatches(){
  if(!buildings.length)return;
- const geometry=new THREE.BoxGeometry(1,1,1);
+ const box=new THREE.BoxGeometry(1,1,1);
  const bodyMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.9});
- const houses=buildings.filter(b=>b.isHouse),city=buildings.filter(b=>!b.isHouse);
- const make=(count,material)=>{
+ const storeSigns=createStoreSignTextures();
+ const windowSpecs=[];
+ const signSpecs=Array.from({length:storeSigns.length},()=>[]);
+ const airSpecs=[],accentSpecs=[];
+ for(let bi=0;bi<buildings.length;bi++){
+  const b=buildings[bi],rows=Math.max(1,Math.min(8,Math.floor((b.h-1.5)/4.1)));
+  const faces=[
+   {side:0,span:b.w,originX:b.x,originZ:b.z+b.d/2+.22,rotation:0},
+   {side:1,span:b.w,originX:b.x,originZ:b.z-b.d/2-.22,rotation:Math.PI},
+   {side:2,span:b.d,originX:b.x+b.w/2+.22,originZ:b.z,rotation:Math.PI/2},
+   {side:3,span:b.d,originX:b.x-b.w/2-.22,originZ:b.z,rotation:-Math.PI/2}
+  ];
+  for(const face of faces){
+   const columns=Math.max(2,Math.min(5,Math.floor(face.span/5)));
+   const paneW=Math.min(2.15,face.span/(columns+1)*.58);
+   for(let row=0;row<rows;row++){
+    const y=3.45+row*4.05;
+    if(y+1.05>b.h-.35)continue;
+    for(let col=0;col<columns;col++){
+     const along=-face.span/2+(col+1)*face.span/(columns+1);
+     const x=face.side<2?face.originX+along:face.originX;
+     const z=face.side<2?face.originZ:face.originZ+along;
+     windowSpecs.push({x,y,z,w:paneW,h:1.65,rotation:face.rotation,building:bi});
+    }
+   }
+  }
+  const trim=Array.from({length:4},(_,i)=>({
+   x:b.x+(i%2?1:-1)*(b.w/2-.16),y:b.h/2,z:b.z+(i<2?1:-1)*(b.d/2-.16),
+   w:.22,h:b.h,d:.22
+  }));
+  accentSpecs.push(...trim);
+  if(!b.isHouse){
+   const signIndex=(Math.floor(Math.abs(b.x*13+b.z*7))%storeSigns.length);
+   signSpecs[signIndex].push({x:b.x,y:3.43,z:b.z+b.d/2+.48,w:Math.min(8,b.w*.72),h:1.0});
+   airSpecs.push({x:b.x+(bi%2?b.w*.2:-b.w*.2),y:b.h+.7,z:b.z-b.d*.18,w:2.4,h:1.15,d:1.8});
+  }
+ }
+ const make=(count,material,geometry=box)=>{
+  if(!count)return null;
   const mesh=new THREE.InstancedMesh(geometry,material,count);
-  mesh.castShadow=false;mesh.receiveShadow=false;
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.castShadow=false;mesh.receiveShadow=false;mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
   scene.add(mesh);return mesh;
  };
- const body=make(buildings.length,bodyMaterial);
+ const body=make(buildings.length*6,bodyMaterial);
  const roof=make(buildings.length,mats.roof);
- const frontWindow=make(buildings.length,buildingWindowMat);
- const sideWindow=make(city.length,buildingWindowMat);
- const door=make(houses.length,mats.dark);
+ const door=make(buildings.length,mats.dark);
+ const windows=make(windowSpecs.length,buildingWindowMat);
+ const frames=make(windowSpecs.length,mats.dark);
+ const sills=make(windowSpecs.length,mats.sidewalk);
+ const accents=make(accentSpecs.length,mat(0xaaa99e,.82));
+ const aircon=make(airSpecs.length,mat(0x69757a,.8));
+ const signBoards=make(buildings.filter(b=>!b.isHouse).length,mat(0x2e393d,.72));
+ const signMeshes=signSpecs.map((specs,index)=>({mesh:make(specs.length,storeSigns[index],new THREE.PlaneGeometry(1,1)),specs}));
  const dummy=new THREE.Object3D(),hidden=new THREE.Matrix4().makeScale(0,0,0);
- let sideIndex=0,doorIndex=0;
- const matrix=(mesh,index,x,y,z,w,h,d)=>{
-  dummy.position.set(x,y,z);dummy.rotation.set(0,0,0);dummy.scale.set(w,h,d);dummy.updateMatrix();
+ const put=(mesh,index,x,y,z,w,h,d,rotation=0)=>{
+  dummy.position.set(x,y,z);dummy.rotation.set(0,rotation,0);dummy.scale.set(w,h,d);dummy.updateMatrix();
   const saved=dummy.matrix.clone();mesh.setMatrixAt(index,saved);return saved;
  };
- buildings.forEach((b,index)=>{
-  const y=b.isHouse?b.h*.48:Math.max(2.2,b.h*.56);
-  const bodyMatrix=matrix(body,index,b.x,b.h/2,b.z,b.w,b.h,b.d);
-  const roofMatrix=matrix(roof,index,b.x,b.h+.14,b.z,b.w*1.06,.28,b.d*1.06);
-  const frontMatrix=matrix(frontWindow,index,b.isHouse?b.x-b.w*.25:b.x,y,b.z+b.d/2+.045,b.isHouse?b.w*.27:b.w*.78,b.isHouse?b.h*.25:.72,b.isHouse?.09:.08);
-  body.setColorAt(index,new THREE.Color(b.color));
-  b.instanceIndices={body:index,roof:index,frontWindow:index,sideWindow:-1,door:-1};
-  b.instanceMatrices={body:bodyMatrix,roof:roofMatrix,frontWindow:frontMatrix};
-  if(b.isHouse){
-   const doorMatrix=matrix(door,doorIndex,b.x,1.18,b.z+b.d/2+.09,b.w*.17,2.35,.13);
-   b.instanceIndices.door=doorIndex;b.instanceMatrices.door=doorMatrix;doorIndex++;
-  }else{
-   const sideMatrix=matrix(sideWindow,sideIndex,b.x+b.w/2+.045,y,b.z,.08,.72,b.d*.68);
-   b.instanceIndices.sideWindow=sideIndex;b.instanceMatrices.sideWindow=sideMatrix;sideIndex++;
+ const bodyMaterials=[];
+ let windowIndex=0,accentIndex=0,airIndex=0,signIndex=0,doorIndex=0;
+ const allWindowRefs=buildings.map(()=>[]),allAccentRefs=buildings.map(()=>[]);
+ buildings.forEach((b,bi)=>{
+  const front=b.z+b.d/2,back=b.z-b.d/2,left=b.x-b.w/2,right=b.x+b.w/2;
+  const dw=b.doorWidth,dh=b.doorHeight,sideW=(b.w-dw)/2;
+  const widths=[
+   {x:b.x-b.w/2+sideW/2,y:dh/2,z:front,w:sideW,h:dh,d:.34},
+   {x:b.x+b.w/2-sideW/2,y:dh/2,z:front,w:sideW,h:dh,d:.34},
+   {x:b.x,y:(b.h+dh)/2,z:front,w:b.w,h:Math.max(.2,b.h-dh),d:.34},
+   {x:b.x,y:b.h/2,z:back,w:b.w,h:b.h,d:.34},
+   {x:left,y:b.h/2,z:b.z,w:.34,h:b.h,d:b.d},
+   {x:right,y:b.h/2,z:b.z,w:.34,h:b.h,d:b.d}
+  ];
+  const bodyRefs=[];
+  widths.forEach((wall)=>{
+   const index=bi*6+bodyRefs.length;
+   const matrix=put(body,index,b.x+ (wall.x-b.x),wall.y,b.z+(wall.z-b.z),wall.w,wall.h,wall.d);
+   bodyRefs.push({index,matrix});
+   body.setColorAt(index,new THREE.Color(b.color));
+  });
+  const roofMatrix=put(roof,bi,b.x,b.h+.18,b.z,b.w+1.2,.36,b.d+1.2);
+  const doorMatrix=put(door,doorIndex,b.x,dh/2,front+.21,dw,dh,.16);
+  const ownDoorIndex=doorIndex++;
+  const windowRefs=[];
+  for(let wi=0;wi<windowSpecs.length;wi++){
+   const spec=windowSpecs[wi];if(spec.building!==bi)continue;
+   const paneDepth=.12,frameDepth=.16;
+   const pane=put(windows,windowIndex,spec.x,spec.y,spec.z,spec.w,spec.h,paneDepth,spec.rotation);
+   const frame=put(frames,windowIndex,spec.x,spec.y,spec.z-.015,spec.w+.24,spec.h+.24,frameDepth,spec.rotation);
+   const sill=put(sills,windowIndex,spec.x,spec.y-spec.h/2-.12,spec.z-.035,spec.w+.32,.14,.22,spec.rotation);
+   windows.setColorAt(windowIndex,new THREE.Color([0x8bb6c1,0x91adb0,0x718e9e,0xa6b8ad][(bi+windowIndex)%4]));
+   windowRefs.push({index:windowIndex,pane,frame,sill});
+   windowIndex++;
+  }
+  const accentRefs=[];
+  for(let i=0;i<4;i++){
+   const spec=accentSpecs[accentIndex];
+   const matrix=put(accents,accentIndex,spec.x,spec.y,spec.z,spec.w,spec.h,spec.d);accentRefs.push({index:accentIndex,matrix});accentIndex++;
+  }
+  b.instanceIndices={body:bodyRefs.map(x=>x.index),roof:bi,door:ownDoorIndex,windows:windowRefs.map(x=>x.index),accents:accentRefs.map(x=>x.index),aircon:b.isHouse?-1:airIndex};
+  b.instanceMatrices={body:bodyRefs,roof:roofMatrix,door:doorMatrix,windows:windowRefs,accents:accentRefs};
+  if(!b.isHouse){
+   const spec=airSpecs[airIndex];put(aircon,airIndex,spec.x,spec.y,spec.z,spec.w,spec.h,spec.d);airIndex++;
+   put(signBoards,signIndex,b.x,3.35,front+.35,Math.min(8,b.w*.72),1.25,.18);signIndex++;
   }
  });
- for(const mesh of [body,roof,frontWindow,sideWindow,door]){
-  mesh.instanceMatrix.needsUpdate=true;
-  mesh.computeBoundingBox();mesh.computeBoundingSphere();
+ signMeshes.forEach(({mesh,specs})=>{
+  if(!mesh)return;
+  specs.forEach((spec,index)=>{
+   dummy.position.set(spec.x,spec.y,spec.z);dummy.rotation.set(0,0,0);
+   dummy.scale.set(spec.w,spec.h,1);dummy.updateMatrix();mesh.setMatrixAt(index,dummy.matrix);
+  });
+ });
+ for(const mesh of [body,roof,door,windows,frames,sills,accents,aircon,signBoards,...signMeshes.map(x=>x.mesh)]){
+  if(!mesh)continue;
+  mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingBox();mesh.computeBoundingSphere();
   if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
  }
- buildingBatches={body,roof,frontWindow,sideWindow,door,hidden};
+ buildingBatches={body,roof,door,windows,frames,sills,accents,aircon,signBoards,signMeshes,hidden};
 }
 function setBuildingVisible(building,visible){
  building.visible=visible;
  if(!buildingBatches||!building.instanceIndices)return;
- const {body,roof,frontWindow,sideWindow,door,hidden}=buildingBatches;
+ const batches=buildingBatches,i=building.instanceIndices,m=building.instanceMatrices;
  const set=(mesh,index,saved)=>{
   if(!mesh||index==null||index<0)return;
-  mesh.setMatrixAt(index,visible?saved:hidden);mesh.instanceMatrix.needsUpdate=true;
+  mesh.setMatrixAt(index,visible?saved:batches.hidden);mesh.instanceMatrix.needsUpdate=true;
  };
- const i=building.instanceIndices,m=building.instanceMatrices;
- set(body,i.body,m.body);set(roof,i.roof,m.roof);set(frontWindow,i.frontWindow,m.frontWindow);
- set(sideWindow,i.sideWindow,m.sideWindow);set(door,i.door,m.door);
+ for(let n=0;n<i.body.length;n++)set(batches.body,i.body[n],m.body[n].matrix);
+ set(batches.roof,i.roof,m.roof);set(batches.door,i.door,m.door);
+ for(let n=0;n<i.windows.length;n++){
+  const ref=m.windows[n];set(batches.windows,i.windows[n],ref.pane);
+  set(batches.frames,i.windows[n],ref.frame);set(batches.sills,i.windows[n],ref.sill);
+ }
+ for(let n=0;n<i.accents.length;n++)set(batches.accents,i.accents[n],m.accents[n].matrix);
+ set(batches.aircon,i.aircon,i.aircon>=0?null:null);
+ if(batches.signBoards&&i.door>=0&&!building.isHouse){
+  const signIndex=buildings.filter((b,index)=>index<buildings.indexOf(building)&&!b.isHouse).length;
+  set(batches.signBoards,signIndex,visible?batches.signBoards.userData.matrices?.[signIndex]:batches.hidden);
+ }
 }
 function makeRoad(x,z,w,d,markings=true,crossings=[]){
  addBox(scene,x,-.005,z,w,.10,d,mats.road);
