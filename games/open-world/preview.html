@@ -246,16 +246,32 @@ function setBuildingVisible(building,visible){
  set(body,i.body,m.body);set(roof,i.roof,m.roof);set(frontWindow,i.frontWindow,m.frontWindow);
  set(sideWindow,i.sideWindow,m.sideWindow);set(door,i.door,m.door);
 }
-function makeRoad(x,z,w,d,markings=true){
+function makeRoad(x,z,w,d,markings=true,crossings=[]){
  addBox(scene,x,-.005,z,w,.10,d,mats.road);
+ const addStrip=(horizontal,fixed,low,high,offset,width)=>{
+  const sorted=crossings.slice().sort((a,b)=>a-b);let cursor=low;
+  for(const cross of sorted){
+   const half=(Math.min(w,d)*.5)+1.2;
+   const end=Math.max(cursor,Math.min(high,cross-half));
+   if(end-cursor>2){
+    const mid=(cursor+end)*.5,len=end-cursor;
+    addBox(scene,horizontal?mid:fixed,.035,horizontal?fixed:mid,horizontal?len:width,.08,horizontal?width:len,mats.sidewalk);
+   }
+   cursor=Math.max(cursor,cross+half);
+  }
+  if(high-cursor>2){
+   const mid=(cursor+high)*.5,len=high-cursor;
+   addBox(scene,horizontal?mid:fixed,.035,horizontal?fixed:mid,horizontal?len:width,.08,horizontal?width:len,mats.sidewalk);
+  }
+ };
  if(w<d){
-  addBox(scene,x-w*.67,.035,z,w*.16,.08,d,mats.sidewalk);
-  addBox(scene,x+w*.67,.035,z,w*.16,.08,d,mats.sidewalk);
-  if(markings)for(let p=-d/2+18;p<d/2-10;p+=42)addBox(scene,x,.055,z+p,.18,.025,8,mats.line);
+  addStrip(false,x-w*.67,z-d/2,z+d/2,w*.16);
+  addStrip(false,x+w*.67,z-d/2,z+d/2,w*.16);
+  if(markings)for(let p=-d/2+18;p<d/2-10;p+=42)if(!crossings.some(c=>Math.abs(p-c)<11))addBox(scene,x,.055,z+p,.18,.025,8,mats.line);
  }else{
-  addBox(scene,x,.035,z-d*.67,w,.08,d*.16,mats.sidewalk);
-  addBox(scene,x,.035,z+d*.67,w,.08,d*.16,mats.sidewalk);
-  if(markings)for(let p=-w/2+18;p<w/2-10;p+=42)addBox(scene,x+p,.055,z,8,.025,.18,mats.line);
+  addStrip(true,z-d*.67,x-w/2,x+w/2,d*.16);
+  addStrip(true,z+d*.67,x-w/2,x+w/2,d*.16);
+  if(markings)for(let p=-w/2+18;p<w/2-10;p+=42)if(!crossings.some(c=>Math.abs(p-c)<11))addBox(scene,x+p,.055,z,8,.025,.18,mats.line);
  }
 }
 function makeGround(){
@@ -279,7 +295,8 @@ function makeGround(){
  }
 }
 function makeDowntown(){
- for(let p=-800;p<=800;p+=200){makeRoad(p,0,16,1700);makeRoad(0,p,1700,16);}
+ const junctions=Array.from({length:9},(_,i)=>-800+i*200);
+ for(let p=-800;p<=800;p+=200){makeRoad(p,0,16,1700,true,junctions);makeRoad(0,p,1700,16,true,junctions);}
  let seed=9127;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
  const colours=[0x91a4aa,0x7d929b,0xb0b9b7,0x889da3,0x9dada8,0x8d9da4,0xa7aaa4];
  // 20 individual low-poly buildings in every 184 m × 184 m downtown block.
@@ -301,8 +318,10 @@ function makeDowntown(){
  }
 }
 function makeResidential(){
- for(let x=850;x<=1550;x+=140)makeRoad(x,1120,12,1120);
- for(let z=600;z<=1580;z+=140)makeRoad(1250,z,1000,12);
+ const crossRoads=Array.from({length:6},(_,i)=>850+i*140);
+ const crossStreets=Array.from({length:8},(_,i)=>600+i*140);
+ for(let x=850;x<=1550;x+=140)makeRoad(x,1120,12,1120,true,crossStreets);
+ for(let z=600;z<=1580;z+=140)makeRoad(1250,z,1000,12,true,crossRoads);
  const houseColours=[0xc8b99e,0xaebfae,0xc1a58e,0xb6c4c8,0xc9ad91,0xb9b5a8];
  // Dense residential streets: 4 columns × 5 rows = 20 houses per block.
  for(let x=850;x<1650;x+=140){
