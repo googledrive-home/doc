@@ -48,7 +48,7 @@ The browser preview is the playable entry linked from the home screen. The curre
 
 ### World systems
 
-Open **Town & garage** in the top bar or press **J**:
+Open **Town & garage** from the pause menu or press **J**:
 
 - Residents have simple day/night routines, commute-speed changes and a flee response to fast nearby vehicles.
 - Parcel delivery, taxi, cycle-courier, street-sprint, cycle-trial and car-meet activities award cash.
@@ -68,7 +68,7 @@ Open **Town & garage** in the top bar or press **J**:
 The home-screen **Open World Roadmap** tile opens `ideas.html`, which keeps the ten-feature plan and its next-step concepts visible.
   
 - Press **E** near a residential front door to enter; press **E** inside to leave.
-- Press **Escape** to release mouse capture or **F2** to open activities.
+- **Escape** releases mouse capture first; press it again to open the pause menu. **F2** opens activities directly.
   
 The native C++ project remains separate from this browser preview; the changes above target the browser version opened from the Home game hub.
 
@@ -94,15 +94,14 @@ Requires CMake 3.20+, a C++17 compiler and an internet connection on the first c
 
 ## Browser preview controls
 
-- WASD to walk / drive; the requested reversed horizontal layout is used: A moves right and D moves left.
-- Shift to sprint.
-- E to enter or leave a nearby car or bicycle.
-- C cycles camera modes; the Settings panel also selects the mode.
-- Right mouse button / click captures the mouse; Escape releases it.
-- Car and bicycle: W/S accelerate and brake, A/D steer.
-- Aircraft: W/S throttle, A/D turn, Up/Down pitch.
-- Missions in the browser preview: F2 opens the activity panel; use 1–3 to select a route, Enter to start, and Backspace to cancel. Glowing rings mark the next checkpoint.
-- Browser progress: wallet, position, and active checkpoint progress are saved locally in the current browser.
+- **WASD** move / drive; **Shift** sprint; **E** interact, enter or leave; **R** rescue; **C** cycle camera.
+- **Click** the world to capture the mouse. **Escape** opens the compact pause menu (or closes the active panel); use Resume to return to play.
+- The gameplay HUD is intentionally minimal: area/time/weather at the top-left, interaction guidance at the bottom-left, minimap and speed at the bottom-right. Activities, Town & garage, Settings and Ideas are in the pause menu.
+- Cars and bicycles: **W/S** accelerate and brake/reverse, **Space** stronger braking, **A/D** steer. In the car cockpit, mouse movement looks around.
+- Aircraft: **W** raises throttle, **S** reduces throttle, **Space** reduces throttle more quickly, **A/D** steer, **Up/Down** adjust pitch. Mouse movement aims the aircraft; the flight model banks into turns and uses speed-dependent lift and drag. The HUD displays aircraft type, altitude and throttle.
+- Aircraft are available at the airport as a Cessna 172, Boeing 737 and F-16. Approach a parked aircraft and press **E** to board; land and slow before exiting.
+- **F2** opens timed activities; use **1–3** to choose a route, **Enter** to start and **Backspace** to cancel. **J** opens Town & garage.
+- Browser progress (wallet, position and active mission checkpoint) is stored locally in the current browser.
 
 ## Implemented in this iteration
 
@@ -140,3 +139,45 @@ Requires CMake 3.20+, a C++17 compiler and an internet connection on the first c
 - Automated save-system tests cover round-trip persistence, object state, invalid settings and corrupt-file rejection.
 
 This remains an evolving prototype, not a finished realism simulation. The browser preview is the fast test bed; the native C++ project will continue to receive equivalent core systems. The supplied art is procedural placeholder geometry until visual-reference screenshots and licensed assets are added.
+
+
+## Latest browser-preview pass
+
+This feature-branch iteration adds the following browser-preview work while retaining the existing native C++ project and its independent systems:
+
+- A quieter corner HUD and a pause menu that groups Activities, Town & garage, Settings, Ideas and Exit.
+- Additional low-poly districts and landmarks: commercial streets, industrial yards, office towers, city hall, a stadium, station, museum, river, lake, bridges and curved roads.
+- Building-style variation with instanced gables, porches, chimneys, shop awnings, balconies and rooftop equipment. Small façade details are distance-culled while building silhouettes remain visible farther away.
+- Distinct shop, cafe, office, warehouse, terminal and civic interior layouts, plus alternate residential furniture layouts.
+- More varied traffic silhouettes (cars, buses, trucks and scooters), higher configurable traffic density and a larger pool of district-specific pedestrians.
+- Three boardable aircraft models and a revised mouse-aimed flight model with banking, pitch, throttle, lift and aircraft-specific handling values.
+- Clear-weather visibility increased to show more of the map, plus a minimap that marks the expanded districts and water features.
+- Cockpit and aircraft glazing now uses transparency rather than opaque blue panels.
+
+Validation for this iteration: the module JavaScript parses successfully with a Node-compatible syntax check, and a static scan found no missing DOM IDs or duplicate HTML IDs. A live browser/WebGL play-test and measured FPS check have not been run in this environment; 30 FPS is not claimed. The native C++ source was not changed; the later PR workflow run #288 built the native game and ran all CTest suites successfully.
+
+
+## Screenshot-driven follow-up pass
+
+The latest browser-preview pass addresses the indoor camera/spawn problem visible in the supplied screenshot and expands road and water transport.
+
+- Interior positions are transient. Saving while inside a building now stores the exterior doorstep location rather than an indoor coordinate. Older saves that restore a player inside a building are moved to the safe downtown plaza.
+- House and public-building interiors use brighter ceiling materials, recessed ceiling panels and additional warm lighting to reduce the dark overhead slab effect in first-person and third-person views.
+- AI road traffic now has visibly different vehicle silhouettes for SUVs, pickups, sports/electric cars, taxis, police vehicles, ambulances, fire engines, coaches, garbage trucks and freight trucks, alongside existing cars, vans, buses, scooters and bicycles.
+- Boarding a traffic vehicle preserves its vehicle class and model instead of converting most types into a generic sedan. Saved owned/boarded car variants also retain their type.
+- Larger vehicles use heavier acceleration/braking response and wider collision bounds than compact cars.
+- Added a Riverside marina with boardable speedboats, a fishing boat, a yacht and a ferry. Boats have their own low-poly models, water-limited steering and movement, and a rotating propeller. Use **E** to board or leave, **W** to accelerate, **S** to slow, **A/D** to steer and **Space** to brake. The boats are currently free-roam craft, not a scheduled ferry service.
+
+Validation for this follow-up:
+- The browser module passes a JavaScript syntax parse check.
+- Static HTML checks found 94 unique IDs, no duplicate IDs and no unresolved JavaScript `$('id')` references.
+- The source includes the interior-safe-save handling, additional road vehicle classes, marina and boat handling.
+- A live browser/WebGL play-test, in-game interaction test and measured FPS check have not been run in this environment. No 30 FPS guarantee is made.
+- GitHub Actions run #288 completed successfully: native game build, all CTest suites and the browser-preview JavaScript syntax check passed. No browser/WebGL interaction or visual screenshot test was performed.
+
+
+## Emergency-service and showroom landmarks
+
+- Added recognisable hospital, police-station, fire-and-rescue and vehicle-showroom exteriors, with dedicated signboards, entrance canopies, garage/display details and district placement.
+- Hospital, police and fire-station entrances use the shared civic interior layout; the dealership uses the shared shop layout. These are reusable prototype interiors rather than bespoke fully furnished service buildings.
+- The browser pedestrian pool now generates **220** lightweight character actors across downtown, residential, commercial, industrial and airport areas. District roles and simple daily activity/sleep/commute timing remain procedural; pedestrians still use fixed pavement lanes rather than complex pathfinding or individual dialogue.
