@@ -174,3 +174,10 @@ Validation for this follow-up:
 - The source includes the interior-safe-save handling, additional road vehicle classes, marina and boat handling.
 - A live browser/WebGL play-test, in-game interaction test and measured FPS check have not been run in this environment. No 30 FPS guarantee is made.
 - The native C++ project and its test suite were not changed by this browser-preview pass.
+
+
+## Emergency-service and showroom landmarks
+
+- Added recognisable hospital, police-station, fire-and-rescue and vehicle-showroom exteriors, with dedicated signboards, entrance canopies, garage/display details and district placement.
+- Hospital, police and fire-station entrances use the shared civic interior layout; the dealership uses the shared shop layout. These are reusable prototype interiors rather than bespoke fully furnished service buildings.
+- The browser pedestrian pool now generates **220** lightweight character actors across downtown, residential, commercial, industrial and airport areas. District roles and simple daily activity/sleep/commute timing remain procedural; pedestrians still use fixed pavement lanes rather than complex pathfinding or individual dialogue.
