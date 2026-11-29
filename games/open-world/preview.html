@@ -226,6 +226,10 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
     <button class="missionChoice" data-mission="16"><span>17 · Helipad Precision Landing</span><small>Land on the hospital and airport helipads · helicopter required</small><b>$280</b></button>
     <button class="missionChoice" data-mission="17"><span>18 · Helicopter Hover Practice</span><small>Hold a stable hover above the city helipad · helicopter required</small><b>$260</b></button>
     <button class="missionChoice" data-mission="18"><span>19 · Airport Passenger Transfer</span><small>Taxi passengers between both airports · taxi required</small><b>$310</b></button>
+    <button class="missionChoice" data-mission="19"><span>20 · BMX Skate Park Circuit</span><small>Ride ramps and pass the skate park gates · bicycle required</small><b>$230</b></button>
+    <button class="missionChoice" data-mission="20"><span>21 · Mini Golf Explorer</span><small>Visit all three mini-golf greens · on foot</small><b>$180</b></button>
+    <button class="missionChoice" data-mission="21"><span>22 · Bowling Night Out</span><small>Explore the bowling hall · on foot</small><b>$140</b></button>
+    <button class="missionChoice" data-mission="22"><span>23 · Wildlife Photo Trail</span><small>Explore forest clearings · photograph wildlife with P</small><b>$200</b></button>
   </div>
   <div class="footer"><button id="missionCancel">Cancel active</button><button id="missionStart">Start selected</button></div>
   <p id="missionPanelStatus">Select a mission and press Enter. Specialist routes require the matching vehicle; Backspace cancels an active mission.</p>
@@ -1057,7 +1061,7 @@ function makeDenseForest(){
     const atAirport=(x>1300&&x<2400&&z>1540&&z<2180)||(x>1320&&x<2420&&z> -2300&&z< -1760);
     if(inCity||inResidential||inCommercial||inIndustrial||atAirport)continue;
     if(x>-2120&&x<760&&Math.abs(z-1018)<34)continue;
-    if(Math.hypot(x,z-1510)<390||Math.hypot(x-740,z+1860)<300||isNavigableWater(x,z))continue;
+    if(Math.hypot(x,z-1510)<390||Math.hypot(x-740,z+1860)<300||Math.hypot(x-2070,z-860)<250||Math.hypot(x-1940,z-700)<270||Math.hypot(x-2250,z-1220)<105||isNavigableWater(x,z))continue;
     spots.push({x,z,scale:.78+rand()*.55,tone:rand(),species:Math.floor(rand()*4)});addObstacle(x,z);
    }
    if(!spots.length)continue;
@@ -1385,8 +1389,48 @@ function makeAirportServices(){
  }
 }
 
+
+function makeActivities(){
+ // Multi-use skate/BMX park: one paved bowl, low ramps and a grind rail.
+ const parkX=2070,parkZ=860,asphalt=mat(0x4b5557,.94),ramp=mat(0x85918d,.88),paint=mat(0xe1d4b4,.8);
+ addBox(scene,parkX,-.025,parkZ,360,.14,270,asphalt);
+ addBox(scene,parkX-110,.38,parkZ-55,74,.75,26,ramp);
+ addBox(scene,parkX+105,.38,parkZ+70,72,.75,24,ramp);
+ const rail=new THREE.Mesh(new THREE.CylinderGeometry(.12,.12,86,8),mats.chrome);rail.rotation.z=Math.PI/2;rail.position.set(parkX,1.15,parkZ-3);scene.add(rail);
+ for(let i=0;i<7;i++){
+  const stripe=addBox(scene,parkX-140+i*46,.06,parkZ+118,1,.025,18,paint);
+ }
+ // Mini-golf greens and three simple holes with obstacles.
+ const green=mat(0x557c4d,.96),cup=mat(0x151c1d,.95),flag=mat(0xe0d1a5,.75);
+ for(let hole=0;hole<3;hole++){
+  const x=1940+hole*112,z=640+(hole%2)*54;
+  const turf=new THREE.Mesh(new THREE.CylinderGeometry(40,40,.16,24),green);turf.position.set(x,.09,z);scene.add(turf);
+  const holeMesh=new THREE.Mesh(new THREE.CylinderGeometry(2.5,2.5,.12,12),cup);holeMesh.position.set(x+18,.18,z-10);scene.add(holeMesh);
+  const pole=new THREE.Mesh(new THREE.CylinderGeometry(.08,.08,8,6),mats.white);pole.position.set(x+18,4.1,z-10);scene.add(pole);
+  const pennant=new THREE.Mesh(new THREE.ConeGeometry(2.5,4,3),flag);pennant.position.set(x+19.2,6.3,z-10);pennant.rotation.z=-Math.PI/2;scene.add(pennant);
+  if(hole===1)addBox(scene,x-6,.7,z+8,22,1.4,4,mat(0x76624b,.88));
+  if(hole===2){const bridge=addBox(scene,x-5,.38,z+6,24,.42,5,mat(0x927e5d,.9));bridge.rotation.y=.12;}
+ }
+ // Exterior ten-pin bowling lane and ball return beside the bowling hall.
+ const bowling=addBuilding(2250,1220,94,54,14,0x82989a,false);bowling.type='bowling';bowling.doorWidth=8;
+ const laneMat=mat(0xa58c67,.72),gutter=mat(0x333c40,.9),pinMat=mat(0xe7e6dd,.5);
+ for(let lane=0;lane<2;lane++){
+  const z=1190+lane*20;
+  addBox(scene,2250,.1,z,8,.2,45,laneMat);
+  for(const side of [-1,1])addBox(scene,2250+side*4.3,.12,z,1,.22,45,gutter);
+  const pins=new THREE.InstancedMesh(new THREE.CylinderGeometry(.3,.48,2.2,7),pinMat,10),dummy=new THREE.Object3D();
+  let index=0;for(let row=0;row<4;row++)for(let col=0;col<=row;col++){
+   dummy.position.set(2250+(col-row/2)*1.1,1.25,1210+row*1.25+lane*20);dummy.rotation.set(0,0,0);dummy.updateMatrix();pins.setMatrixAt(index++,dummy.matrix);
+  }
+  pins.instanceMatrix.needsUpdate=true;pins.computeBoundingSphere();scene.add(pins);
+ }
+ addBox(scene,2310,.38,1210,8,.76,28,mat(0x48575b,.7));
+ addBox(scene,2250,7.3,1248,58,1.8,.25,mat(0x284a51,.6));
+ addBox(scene,parkX,5.5,parkZ-130,48,1.5,.24,mat(0x29454c,.6));
+}
+
 function makeWorld(){
- makeGround();makeDowntown();makeResidential();makeCommercialDistrict();makeIndustrialDistrict();makeLandmarks();makeServiceLandmarks();makeAirport();makeSecondAirport();makeAirportServices();makeRailway();makeTestCentre();makeRiverAndLake();makeMarina();buildBuildingBatches();makeBuildingArchitecture();makeCurvedRoadNetwork();makeTrees();makeDenseForest();makeStreetTrees();makeStreetLights();makeTrafficLights();
+ makeGround();makeDowntown();makeResidential();makeCommercialDistrict();makeIndustrialDistrict();makeLandmarks();makeServiceLandmarks();makeAirport();makeSecondAirport();makeAirportServices();makeRailway();makeTestCentre();makeActivities();makeRiverAndLake();makeMarina();buildBuildingBatches();makeBuildingArchitecture();makeCurvedRoadNetwork();makeTrees();makeDenseForest();makeStreetTrees();makeStreetLights();makeTrafficLights();
 }
 const characterGeometry={
  torso:new THREE.CapsuleGeometry(.25,.55,4,7),head:new THREE.SphereGeometry(.2,10,8),
@@ -1918,7 +1962,11 @@ const missionDefinitions=[
  {title:'Railway Passenger Shuttle',description:'Ride the commuter train between the woodland terminal and town station',requiredKind:'train',reward:320,timeLimit:420,checkpoints:[{x:-1780,z:1018,r:70},{x:520,z:1018,r:75}]},
  {title:'Helipad Precision Landing',description:'Land smoothly on the hospital or airport helipad and stop your helicopter',requiredKind:'helicopter',finalLanding:true,reward:280,timeLimit:300,checkpoints:[{x:-650,z:-1040,r:45},{x:1755,z:1875,r:42}]},
  {title:'Helicopter Hover Practice',description:'Hold a steady hover above the city helipad for five seconds',requiredKind:'helicopter',finalHover:true,hoverSeconds:5,reward:260,timeLimit:240,checkpoints:[{x:1755,z:1875,r:45}]},
- {title:'Airport Passenger Transfer',description:'Collect passengers at the main terminal and deliver them to the regional airfield',requiredKind:'car',requiredVehicle:'taxi',reward:310,timeLimit:480,checkpoints:[{x:2160,z:1905,r:55},{x:1900,z:-2070,r:55}]}
+ {title:'Airport Passenger Transfer',description:'Collect passengers at the main terminal and deliver them to the regional airfield',requiredKind:'car',requiredVehicle:'taxi',reward:310,timeLimit:480,checkpoints:[{x:2160,z:1905,r:55},{x:1900,z:-2070,r:55}]},
+ {title:'BMX Skate Park Circuit',description:'Ride the skate park ramps and pass the marked course gates',requiredKind:'bike',reward:230,timeLimit:220,checkpoints:[{x:1960,z:805,r:32},{x:2180,z:805,r:32},{x:2190,z:950,r:34},{x:1980,z:950,r:34}]},
+ {title:'Mini Golf Explorer',description:'Walk between the three mini-golf greens and complete the course tour',reward:180,timeLimit:260,checkpoints:[{x:1940,z:640,r:35},{x:2052,z:694,r:35},{x:2164,z:640,r:35}]},
+ {title:'Bowling Night Out',description:'Visit the bowling hall and its outdoor lanes',reward:140,timeLimit:180,checkpoints:[{x:2250,z:1220,r:45}]},
+ {title:'Woodland Wildlife Photo Trail',description:'Explore the western forest clearings and photograph different wildlife',reward:200,timeLimit:360,checkpoints:[{x:-1700,z:500,r:60},{x:-2050,z:1150,r:60},{x:-1850,z:1700,r:60}]}
 ];
 let selectedMission=0,wallet=250,missionSaveClock=0;
 let missionState={id:-1,currentCheckpoint:0,elapsed:0,active:false,completed:false,failed:false};
@@ -3863,6 +3911,9 @@ function tick(now){
    fpsWindow=0;fpsFrames=0;}
 }
 function zoneName(x,z){
+ if(Math.hypot(x-2070,z-860)<250)return 'SKATE PARK';
+ if(Math.hypot(x-1940,z-700)<270)return 'MINI GOLF';
+ if(Math.hypot(x-2250,z-1220)<105)return 'BOWLING';
  if(x>1320&&x<2420&&z> -2300&&z< -1760)return 'REGIONAL AIRPORT';
  if(x>1320&&x<2380&&z>1570&&z<2145)return 'AIRPORT';
  if(x>780&&x<1750&&z>480&&z<1800)return 'RESIDENTIAL';
