@@ -1128,6 +1128,8 @@ function makeWildlife(){
    bodyMesh.setMatrixAt(i,zero.matrix);headMesh.setMatrixAt(i,zero.matrix);detailMesh.setMatrixAt(i,zero.matrix);
   }
   bodyMesh.instanceMatrix.needsUpdate=true;headMesh.instanceMatrix.needsUpdate=true;detailMesh.instanceMatrix.needsUpdate=true;
+  const wildlifeBounds=new THREE.Sphere(new THREE.Vector3(0,0,0),WORLD_SIZE*1.35);
+  bodyMesh.boundingSphere=wildlifeBounds.clone();headMesh.boundingSphere=wildlifeBounds.clone();detailMesh.boundingSphere=wildlifeBounds.clone();
   wildlifeGroups.push({spec,animals,bodyMesh,headMesh,detailMesh});
  }
 }
@@ -1157,7 +1159,6 @@ function updateWildlife(dt,now,force=false){
    dummy.scale.set(...spec.detailScale);dummy.updateMatrix();detailMesh.setMatrixAt(i,dummy.matrix);
   }
   bodyMesh.instanceMatrix.needsUpdate=true;headMesh.instanceMatrix.needsUpdate=true;detailMesh.instanceMatrix.needsUpdate=true;
-  bodyMesh.computeBoundingSphere();headMesh.computeBoundingSphere();detailMesh.computeBoundingSphere();
  }
 }
 function photographWildlife(){
@@ -2103,7 +2104,7 @@ function loadProgress(){
    ownedShopItems=Array.isArray(saved.ownedShopItems)?saved.ownedShopItems.filter(item=>typeof item==='string').slice(0,80):ownedShopItems;
    shopStock=saved.shopStock&&typeof saved.shopStock==='object'?saved.shopStock:{};
    wildlifePhotoSaved=new Set(Array.isArray(saved.wildlifePhotos)?saved.wildlifePhotos.filter(item=>typeof item==='string').slice(0,100):[]);
-   if(saved.gpsWaypoint&&Number.isFinite(saved.gpsWaypoint.x)&&Number.isFinite(saved.gpsWaypoint.z))setGPSWaypoint(saved.gpsWaypoint.x,saved.gpsWaypoint.z);
+   if(saved.gpsWaypoint&&Number.isFinite(saved.gpsWaypoint.x)&&Number.isFinite(saved.gpsWaypoint.z))setGPSWaypoint(saved.gpsWaypoint.x,saved.gpsWaypoint.z,false);
    if(saved.playerOutfit&&typeof saved.playerOutfit==='object'){
     playerOutfit={shirt:Number.isFinite(saved.playerOutfit.shirt)?saved.playerOutfit.shirt:0x327e91,trousers:Number.isFinite(saved.playerOutfit.trousers)?saved.playerOutfit.trousers:0x263541,shoes:Number.isFinite(saved.playerOutfit.shoes)?saved.playerOutfit.shoes:0x1c2428,hair:Number.isFinite(saved.playerOutfit.hair)?saved.playerOutfit.hair:0x38291f,hat:!!saved.playerOutfit.hat,backpack:!!saved.playerOutfit.backpack};
     applyPlayerOutfit();
@@ -3214,7 +3215,7 @@ function updateWaterTagEffects(dt){
 
 function updateWalk(dt,now){
  if(houseTransition)return;
- const moveYaw=yaw+cameraOrbitYaw,forward=new THREE.Vector3(Math.sin(moveYaw),0,Math.cos(moveYaw)),right=new THREE.Vector3(forward.z,0,-forward.x),wish=new THREE.Vector3();
+ const moveYaw=camMode===4?cameraOrbitYaw:yaw+cameraOrbitYaw,forward=new THREE.Vector3(Math.sin(moveYaw),0,Math.cos(moveYaw)),right=new THREE.Vector3(forward.z,0,-forward.x),wish=new THREE.Vector3();
  if(keys.has('KeyW'))wish.add(forward);if(keys.has('KeyS'))wish.sub(forward);
  if(keys.has('KeyA'))wish.sub(right);if(keys.has('KeyD'))wish.add(right);
  if(wish.lengthSq()>0){
@@ -3592,7 +3593,7 @@ function updateCamera(){
 }
 
 
-function setGPSWaypoint(x,z){
+function setGPSWaypoint(x,z,persist=true){
  if(!Number.isFinite(x)||!Number.isFinite(z)||Math.abs(x)>WORLD_HALF||Math.abs(z)>WORLD_HALF)return;
  gpsWaypoint={x:clamp(x,-WORLD_HALF,WORLD_HALF),z:clamp(z,-WORLD_HALF,WORLD_HALF)};
  if(!gpsMarker){
@@ -3600,7 +3601,7 @@ function setGPSWaypoint(x,z){
   const ring=new THREE.Mesh(new THREE.TorusGeometry(5,.65,7,24),new THREE.MeshBasicMaterial({color:0xffce62}));ring.rotation.x=Math.PI/2;ring.position.y=.2;gpsMarker.add(ring);
   const beam=new THREE.Mesh(new THREE.CylinderGeometry(.32,.8,12,8,1,true),new THREE.MeshBasicMaterial({color:0xffcf6b,transparent:true,opacity:.22,depthWrite:false}));beam.position.y=6;gpsMarker.add(beam);scene.add(gpsMarker);
  }
- gpsMarker.position.set(gpsWaypoint.x,0,gpsWaypoint.z);gpsMarker.visible=true;if(gpsLine)gpsLine.visible=true;saveProgress();
+ gpsMarker.position.set(gpsWaypoint.x,0,gpsWaypoint.z);gpsMarker.visible=true;if(gpsLine)gpsLine.visible=true;if(persist)saveProgress();
 }
 function clearGPS(){gpsWaypoint=null;if(gpsMarker)gpsMarker.visible=false;if(gpsLine)gpsLine.visible=false;$('gpsStatus').textContent='GPS cleared · click the minimap to set a destination';saveProgress();}
 function updateGPS(){
