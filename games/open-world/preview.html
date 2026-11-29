@@ -1933,7 +1933,9 @@ function animateEjectedDrivers(dt){
 function enterHouse(house){
  if(insideHouse)return;
  house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;exteriorDoorAutoClose=.72;
- insideHouse=house;insideHouse.currentFloor=insideHouse.currentFloor||1;
+ insideHouse=house;
+ if(insideHouse.type==='apartments')insideHouse.currentFloor=insideHouse.currentFloor||1;
+ else insideHouse.currentFloor=1;
  const interior=house.isHouse?houseInterior:publicInterior;
  interior.position.set(house.x,0,house.z);houseInterior.visible=house.isHouse;publicInterior.visible=!house.isHouse;
  if(house.isHouse)applyHouseStyle(homeStyles[houseKey(house)]??(house.style%4));
@@ -1941,7 +1943,7 @@ function enterHouse(house){
  setBuildingVisible(house,false);
  houseDoorTarget=1;yaw=Math.PI;pitch=.12;
  player.group.visible=true;player.group.position.set(house.x,0,house.z+1.2);
- player.group.position.y=house.isHouse?0:(insideHouse.currentFloor-1)*3.6;
+ player.group.position.y=house.isHouse||house.type!=='apartments'?0:(insideHouse.currentFloor-1)*3.6;
  player.group.rotation.y=Math.PI;
  $('prompt').textContent='Door opened · entered '+(house.isHouse?'home':house.type==='apartments'?'apartment':'building');
 }
@@ -2257,7 +2259,7 @@ function interiorPrompt(){
  let best=null,bestDistance=2.65;
  for(const item of interiorInteractables){
   if(item.owner!==owner||item.used||(item.variantGroup&&!item.variantGroup.visible))continue;
-  if(item.floor!==undefined&&item.floor!==(insideHouse.currentFloor||1))continue;
+  if(item.floor!==undefined&&insideHouse.type==='apartments'&&item.floor!==(insideHouse.currentFloor||1))continue;
   const d=Math.hypot(px-item.x,pz-item.z);
   if(d<bestDistance){best=item;bestDistance=d;}
  }
@@ -2275,7 +2277,7 @@ function interactInterior(){
  let best=null,bestDistance=2.65;
  for(const item of interiorInteractables){
   if(item.owner!==owner||item.used||(item.variantGroup&&!item.variantGroup.visible))continue;
-  if(item.floor!==undefined&&item.floor!==(insideHouse.currentFloor||1))continue;
+  if(item.floor!==undefined&&insideHouse.type==='apartments'&&item.floor!==(insideHouse.currentFloor||1))continue;
   const d=Math.hypot(px-item.x,pz-item.z);
   if(d<bestDistance){best=item;bestDistance=d;}
  }
@@ -2308,7 +2310,7 @@ function interactInterior(){
   insideHouse.currentFloor=insideHouse.currentFloor||1;
   insideHouse.currentFloor=(insideHouse.currentFloor%maxFloor)+1;
   const y=(insideHouse.currentFloor-1)*3.6;
-  owner.position.y=0;player.group.position.y=y;
+  owner.position.y=insideHouse.type==='apartments'?0:y;player.group.position.y=y;
   $('prompt').textContent='Elevator: floor '+insideHouse.currentFloor+' of '+maxFloor;
   return true;
  }
