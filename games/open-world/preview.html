@@ -207,6 +207,7 @@ function nearbyBuildings(x,z,range=1){
  return found;
 }
 const houseInterior=new THREE.Group();houseInterior.visible=false;scene.add(houseInterior);
+const publicInterior=new THREE.Group();publicInterior.visible=false;scene.add(publicInterior);
 let insideHouse=null,houseTransition=null,houseDoorPivot=null,houseDoorAngle=0,houseDoorTarget=0;
 let exteriorDoor=null,exteriorDoorPivot=null,exteriorDoorAngle=0,exteriorDoorTarget=0;
 let interiorInteractables=[],inventory=[],interiorToast='',stuckTimer=0;
@@ -1127,6 +1128,34 @@ function closestHouse(){
  }
  return best;
 }
+function closestBuildingEntrance(){
+ if(insideHouse)return null;
+ let best=null,bestDistance=12;const p=player.group.position;
+ for(const b of nearbyBuildings(p.x,p.z,1)){
+  if(b.visible===false)continue;
+  const doorZ=b.z+b.d*.5+2.6,d=Math.hypot(p.x-b.x,p.z-doorZ);
+  if(d<bestDistance){bestDistance=d;best=b;}
+ }
+ return best;
+}
+function createExteriorDoor(building){
+ if(exteriorDoor){scene.remove(exteriorDoor);exteriorDoor=null;exteriorDoorPivot=null;}
+ const group=new THREE.Group(),dw=building.doorWidth||3,dh=building.doorHeight||2.7;
+ group.position.set(building.x,0,building.z+building.d*.5+.25);
+ const hinge=new THREE.Group();hinge.position.set(-dw/2,.08,0);group.add(hinge);
+ addBox(hinge,dw/2,dh/2,0,dw,dh,.18,mat(building.isHouse?0x694832:0x52636a,.85));
+ addBox(hinge,dw/2,dh/2,.11,.12,dh-.2,.03,mat(0x9a8463,.65));
+ addBox(hinge,dw-.28,dh/2,.15,.055,.17,.09,mats.chrome);
+ addBox(group,0,dh+.08,0,dw+.28,.16,.28,mat(0x8c928e,.8));
+ addBox(group,-dw/2-.08,dh/2,0,.16,dh,.28,mat(0x8c928e,.8));
+ addBox(group,dw/2+.08,dh/2,0,.16,dh,.28,mat(0x8c928e,.8));
+ exteriorDoor=group;exteriorDoorPivot=hinge;scene.add(group);exteriorDoorAngle=0;
+}
+function clearExteriorDoor(){
+ if(exteriorDoor)scene.remove(exteriorDoor);
+ exteriorDoor=null;exteriorDoorPivot=null;exteriorDoorAngle=0;exteriorDoorTarget=0;
+}
+
 function ejectDriver(v){
  if(!v.driver)return;
  const actor=v.driver;v.group.remove(actor.group);scene.add(actor.group);
@@ -1153,35 +1182,50 @@ function animateEjectedDrivers(dt){
  }
 }
 function enterHouse(house){
- applyHouseStyle(homeStyles[houseKey(house)]||0);
- const outside=new THREE.Vector3(house.x,0,house.z+house.d*.5+3);
+ if(houseTransition||insideHouse)return;
+ house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;
+ const outside=new THREE.Vector3(house.x,0,house.z+house.d*.5+2.7);
  const inside=new THREE.Vector3(house.x,0,house.z+1.2);
- insideHouse=house;houseInterior.position.set(house.x,0,house.z);houseInterior.visible=true;setBuildingVisible(house,false);
+ insideHouse=house;
+ const interior=house.isHouse?houseInterior:publicInterior;
+ interior.position.set(house.x,0,house.z);houseInterior.visible=house.isHouse;publicInterior.visible=!house.isHouse;
+ if(house.isHouse)applyHouseStyle(homeStyles[houseKey(house)]||0);
+ setBuildingVisible(house,false);
  houseDoorTarget=1;yaw=Math.PI;pitch=.12;
- houseTransition={kind:'enter',house,from:outside,to:inside,t:0};
+ houseTransition={kind:'enter',house,interior,from:outside,to:inside,t:0};
  player.group.visible=true;player.group.position.copy(outside);
 }
 function exitHouse(){
  if(!insideHouse||houseTransition)return;
  const house=insideHouse,from=player.group.position.clone();
- const to=new THREE.Vector3(house.x,0,house.z+house.d*.5+3);
- houseDoorTarget=1;houseTransition={kind:'exit',house,from,to,t:0};
+ const to=new THREE.Vector3(house.x,0,house.z+house.d*.5+2.7);
+ house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;
+ houseDoorTarget=1;houseTransition={kind:'exit',house,interior:house.isHouse?houseInterior:publicInterior,from,to,t:0};
 }
 function updateHouseTransition(dt){
  if(!houseTransition)return;
- const transition=houseTransition;transition.t=clamp(transition.t+dt/.62,0,1);
- player.group.position.lerpVectors(transition.from,transition.to,transition.t);
+ const transition=houseTransition;transition.t=clamp(transition.t+dt/.88,0,1);
+ const eased=transition.t*transition.t*(3-2*transition.t);
+ player.group.position.lerpVectors(transition.from,transition.to,eased);
  player.group.rotation.y=transition.kind==='enter'?Math.PI:0;
  if(transition.t>=1){
-  if(transition.kind==='exit'){
-   setBuildingVisible(transition.house,true);houseInterior.visible=false;insideHouse=null;houseDoorTarget=0;
+  if(transition.kind==='enter'){
+   clearExteriorDoor();exteriorDoorTarget=0;
+  }else{
+   setBuildingVisible(transition.house,true);
+   transition.interior.visible=false;
+   insideHouse=null;houseDoorTarget=0;transition.house.doorOpen=false;
+   clearExteriorDoor();
+   recoverPlayerFromBuilding();
   }
   houseTransition=null;
  }
 }
 function updateHouseDoor(dt){
- houseDoorAngle=approachAngle(houseDoorAngle,houseDoorTarget,dt*3.6);
+ houseDoorAngle=approachAngle(houseDoorAngle,houseDoorTarget,dt*4.2);
  if(houseDoorPivot)houseDoorPivot.rotation.y=-houseDoorAngle*1.25;
+ exteriorDoorAngle=approachAngle(exteriorDoorAngle,exteriorDoorTarget,dt*4.2);
+ if(exteriorDoorPivot)exteriorDoorPivot.rotation.y=-exteriorDoorAngle*1.35;
 }
 function approachAngle(value,target,step){
  if(value<target)return Math.min(target,value+step);
@@ -1249,8 +1293,8 @@ function beginInteract(){
   }
   return;
  }
- const house=closestHouse();
- if(house){enterHouse(house);return;}
+ const building=closestBuildingEntrance();
+ if(building){enterHouse(building);return;}
  $('prompt').textContent='No car, bicycle or front door nearby';
 }
 function updateMount(dt,now){
@@ -1708,9 +1752,9 @@ function tick(now){
  }else $('missionProgress').textContent=missionState.completed?'Completed':missionState.failed?'Timed out':'Free roam';
  if(insideHouse){$('prompt').textContent='Inside home · press E to leave';}
  else if(!currentVehicle&&!mountState&&!houseTransition){
-  const v=closestVehicle(),h=closestHouse();
+  const v=closestVehicle(),h=closestBuildingEntrance();
   $('prompt').textContent=v?'Press E to enter '+(v.kind==='bike'?'bicycle':v.kind==='plane'?'aircraft':'car')+(v.traffic?' · take vehicle':''):
-   h?'Press E to enter this house':'Find a vehicle or a residential front door';
+   h?'Press E to open '+(h.isHouse?'house':'building')+' door':'Find a vehicle or a building entrance';
  }
  drawMini();fpsWindow+=dt;fpsFrames++;
  if(fpsWindow>1){document.title='Open world · '+Math.round(fpsFrames/fpsWindow)+' FPS';fpsWindow=0;fpsFrames=0;}
