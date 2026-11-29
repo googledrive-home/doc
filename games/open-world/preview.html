@@ -2512,9 +2512,22 @@ function drawMini(){
  const map=(n)=>(n+WORLD_HALF)/WORLD_SIZE*300;
  mini.fillStyle='#30393c';
  for(let p=-800;p<=800;p+=200){const x=map(p);mini.fillRect(x-1,0,3,300);mini.fillRect(0,x-1,300,3);}
- mini.fillStyle='#bfc8c6';mini.fillRect(map(1850)-23,map(1750)-4,46,8);
- mini.fillStyle='#9be7ef';const pos=currentVehicle?currentVehicle.group.position:player.group.position;
- mini.beginPath();mini.arc(map(pos.x),map(pos.z),4.5,0,Math.PI*2);mini.fill();
+ // Distinct commercial and industrial street grids.
+ mini.fillStyle='#3a4244';
+ for(let x of [900,1100,1300,1500])mini.fillRect(map(x)-.7,map(-900),1.4,map(-120)-map(-900));
+ for(let z of [-800,-600,-400,-200])mini.fillRect(map(850),map(z)-.7,map(750)-map(850),1.4);
+ for(let x=-1770;x<=-1110;x+=220)mini.fillRect(map(x)-.7,map(-1010),1.4,map(-300)-map(-1010));
+ for(let z of [-980,-780,-580,-380])mini.fillRect(map(-1820),map(z)-.7,map(-1070)-map(-1820),1.4);
+ // Airport apron and runway.
+ mini.fillStyle='#bfc8c6';mini.fillRect(map(1460),map(1942),map(2240)-map(1460),map(1518)-map(1942));
+ mini.fillStyle='#d6d9d2';mini.fillRect(map(1460),map(1713),map(2240)-map(1460),map(1787)-map(1713));
+ // River and lake water silhouettes.
+ mini.strokeStyle='#4d9bad';mini.lineWidth=76/WORLD_SIZE*300;
+ const river=[[-2380,-1050],[-2050,-980],[-1700,-1040],[-1320,-1190],[-930,-1320],[-510,-1340],[-100,-1300],[360,-1400],[820,-1530],[1260,-1600],[1700,-1550],[2200,-1390]];
+ mini.beginPath();river.forEach(([x,z],i)=>{if(!i)mini.moveTo(map(x),map(z));else mini.lineTo(map(x),map(z));});mini.stroke();
+ mini.fillStyle='#4d9bad';mini.beginPath();mini.arc(map(-1780),map(-1830),222/WORLD_SIZE*300,0,Math.PI*2);mini.fill();
+ const pos=currentVehicle?currentVehicle.group.position:player.group.position;
+ mini.fillStyle='#9be7ef';mini.beginPath();mini.arc(map(pos.x),map(pos.z),4.5,0,Math.PI*2);mini.fill();
 }
 function setCameraMode(n){camMode=(n+3)%3;$('cameraMode').value=String(camMode);}
 function showSystems(show){
@@ -2627,8 +2640,8 @@ function tick(now){
  $('zone').textContent=zoneName(pos.x,pos.z);
  $('compactZone').textContent=zoneName(pos.x,pos.z);$('compactClock').textContent=formatTime(timeOfDay);
  $('compactWeather').textContent=weather.toUpperCase()+' · '+season.toUpperCase();
- $('compactActivity').textContent=currentVehicle?(currentVehicle.kind==='plane'?currentVehicle.planeType.toUpperCase()+' FLIGHT':currentVehicle.kind==='bike'?'CYCLING':'DRIVING'):insideHouse?'INSIDE BUILDING':'FREE ROAM';
- $('actionPrompt').textContent=$('prompt').textContent||'WASD move · E interact · C camera · Esc pause';
+ $('compactActivity').textContent=currentVehicle?(currentVehicle.kind==='plane'?currentVehicle.planeType.toUpperCase()+' · '+Math.round(currentVehicle.group.position.y)+'m · '+Math.round(currentVehicle.throttle*100)+'%':currentVehicle.kind==='bike'?'CYCLING':'DRIVING'):insideHouse?'INSIDE BUILDING':'FREE ROAM';
+ $('actionPrompt').textContent=currentVehicle?.kind==='plane'?'W throttle · S reduce · Mouse aim · A/D turn · Up/Down trim · C camera · Esc pause':$('prompt').textContent||'WASD move · E interact · C camera · Esc pause';
  $('pauseSummary').textContent=zoneName(pos.x,pos.z)+' · '+formatTime(timeOfDay)+' · $'+wallet.toLocaleString('en-GB');
  const active=currentVehicle&&currentVehicle.kind!=='plane'?currentVehicle:null,damage=active?active.damage:0;
  $('condition').textContent=Math.round(100-damage)+'%';$('damageFill').style.width=damage+'%';
@@ -2647,8 +2660,12 @@ function tick(now){
  if(fpsWindow>1){document.title='Open world · '+Math.round(fpsFrames/fpsWindow)+' FPS';fpsWindow=0;fpsFrames=0;}
 }
 function zoneName(x,z){
- if(Math.hypot(x-1850,z-1750)<360)return 'AIRPORT';
+ if(x>1320&&x<2380&&z>1570&&z<2145)return 'AIRPORT';
  if(x>780&&x<1750&&z>480&&z<1800)return 'RESIDENTIAL';
+ if(x>820&&x<1690&&z>-930&&z< -130)return 'COMMERCIAL';
+ if(x> -1980&&x< -900&&z> -1200&&z< -180)return 'INDUSTRIAL';
+ if(Math.hypot(x-740,z+1860)<210)return 'STADIUM';
+ if(Math.hypot(x+1780,z+1830)<320||z< -1200&&x> -2400&&x<2200)return 'RIVERSIDE';
  if(x< -1000&&z>200)return 'WOODLAND';
  if(Math.abs(x)<850&&Math.abs(z)<850)return 'DOWNTOWN';
  return 'COUNTRYSIDE';
