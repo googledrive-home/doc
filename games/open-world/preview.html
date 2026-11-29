@@ -1689,7 +1689,8 @@ const missionDefinitions=[
  {title:'Town Bus Route',description:'Drive a city bus around the marked public-transport loop',requiredKind:'car',requiredVehicle:'bus',reward:240,timeLimit:420,checkpoints:[{x:-600,z:-600,r:34},{x:600,z:-600,r:34},{x:600,z:600,r:34},{x:-600,z:600,r:34},{x:-600,z:-600,r:34}]},
  {title:'Airport-to-Airport Link',description:'Fly between City International and the regional airfield',requiredKind:'plane',reward:420,timeLimit:540,checkpoints:[{x:1850,z:1750,r:85},{x:1900,z:-2070,r:85},{x:2225,z:-1905,r:70},{x:1850,z:1750,r:85}]},
  {title:'Harbour Cruise',description:'Follow the marked route along the marina and river',requiredKind:'boat',reward:190,timeLimit:480,checkpoints:[{x:820,z:-1510,r:38},{x:340,z:-1390,r:40},{x:-510,z:-1340,r:42},{x:-1120,z:-1260,r:42}]},
- {title:'Woodland Cycle Courier',description:'Deliver a parcel through the western forest trails',requiredKind:'bike',reward:175,timeLimit:480,checkpoints:[{x:-950,z:300,r:32},{x:-1420,z:820,r:34},{x:-1900,z:1450,r:40}]}
+ {title:'Woodland Cycle Courier',description:'Deliver a parcel through the western forest trails',requiredKind:'bike',reward:175,timeLimit:480,checkpoints:[{x:-950,z:300,r:32},{x:-1420,z:820,r:34},{x:-1900,z:1450,r:40}]},
+ {title:'Rotor Rescue',description:'Fly a helicopter between the hospital, town square and regional airfield',requiredKind:'helicopter',reward:360,timeLimit:540,checkpoints:[{x:-650,z:-1040,r:65},{x:0,z:0,r:45},{x:1900,z:-2070,r:75}]}
 ];
 let selectedMission=0,wallet=250,missionSaveClock=0;
 let missionState={id:-1,currentCheckpoint:0,elapsed:0,active:false,completed:false,failed:false};
@@ -1751,7 +1752,7 @@ function buyShopItem(id){
   }
   if(!spot){$('shopStatus').textContent='There is no clear parking space nearby. Try another shop or open area.';return;}
   const vehicle=addVehicle(item.vehicleKind,spot.x,spot.z,0,true,item.color,item.vehicleKind==='car',item.vehicleType);
-  vehicle.shopPurchased=true;vehicle.vehicleType=item.vehicleType;vehicle.usable=true;vehicle.traffic=false;
+  vehicle.shopPurchased=true;vehicle.vehicleType=item.vehicleType;vehicle.usable=true;vehicle.traffic=false;ownedShopItems.push(item.id);
  }else if(item.kind==='outfit'){
   playerOutfit.shirt=item.shirt;applyPlayerOutfit();inventory.push(item.name);ownedShopItems.push(item.id);
  }else if(item.kind==='backpack'){
@@ -1866,7 +1867,7 @@ function startSelectedMission(){
  if(missionState.active){$('missionPanelStatus').textContent='Cancel the active mission before starting another.';return;}
  const mission=missionDefinitions[selectedMission];
  if(mission.requiredKind&&(!currentVehicle||currentVehicle.kind!==mission.requiredKind||(mission.requiredVehicle&&currentVehicle.vehicleType!==mission.requiredVehicle))){
-  const required=mission.requiredVehicle?mission.requiredVehicle.replace(/^[a-z]/,c=>c.toUpperCase()):mission.requiredKind==='plane'?'an aircraft':mission.requiredKind==='boat'?'a boat':'a bicycle';
+  const required=mission.requiredVehicle?mission.requiredVehicle.replace(/^[a-z]/,c=>c.toUpperCase()):mission.requiredKind==='plane'?'an aircraft':mission.requiredKind==='helicopter'?'a helicopter':mission.requiredKind==='boat'?'a boat':mission.requiredKind==='bike'?'a bicycle':'the required vehicle';
   $('missionPanelStatus').textContent='Board '+required+' first, then start this mission.';return;
  }
  missionState={id:selectedMission,currentCheckpoint:0,elapsed:0,active:true,completed:false,failed:false};
@@ -2625,7 +2626,7 @@ function beginInteract(){
  if(insideHouse){interactInterior();return;}
  if(currentVehicle){
   const v=currentVehicle;
-  if(v.kind==='plane'&&v.group.position.y>3){$('prompt').textContent='Land safely before leaving the aircraft';return;}
+  if((v.kind==='plane'||v.kind==='helicopter')&&v.group.position.y>3){$('prompt').textContent='Land safely before leaving the aircraft';return;}
   if(v.kind==='bike'){mountState={kind:'dismount',vehicle:v,t:0};}
   else{
    const start=new THREE.Vector3(-1.18,0,0);v.group.localToWorld(start);
@@ -2673,7 +2674,7 @@ function updateMount(dt,now){
  }else if(m.kind==='vehicle-mount'){
   player.group.visible=true;player.group.position.lerpVectors(m.start,m.target,t);player.group.rotation.y=v.yaw;
   player.leftArm.rotation.x=lerp(player.leftArm.rotation.x,-.35,t);player.rightArm.rotation.x=lerp(player.rightArm.rotation.x,-.35,t);
-  if(t>=1){currentVehicle=v;player.group.visible=false;mountState=null;cabinyawReset();camMode=(v.kind==='car'||v.kind==='plane')?1:0;$('cameraMode').value=String(camMode);v.doorTarget=0;
+  if(t>=1){currentVehicle=v;player.group.visible=false;mountState=null;cabinyawReset();camMode=v.kind==='plane'?1:0;$('cameraMode').value=String(camMode);v.doorTarget=0;
   if(v.kind==='plane'){v.aimYaw=v.yaw;v.aimPitch=v.pitch||0;v.rollInput=0;v.pitchInput=0;v.rollRate=0;v.pitchRate=0;v.stalled=false;v.stallWarning=false;}}
  }else if(m.kind==='vehicle-exit'){
   player.group.visible=true;player.group.position.lerpVectors(m.start,m.finish,t);player.group.rotation.y=v.yaw-Math.PI/2;
@@ -2702,9 +2703,9 @@ function spawnSelectedVehicle(){
  const base=insideHouse?new THREE.Vector3(insideHouse.x,0,insideHouse.z+insideHouse.d*.5+4):
   (currentVehicle?currentVehicle.group.position:player.group.position);
  const heading=currentVehicle?currentVehicle.yaw:yaw;
- const isPlane=category==='plane',isLargePlane=isPlane&&type==='boeing737';
- const clearance=isLargePlane?22:isPlane?(type==='f16'?10:9):category==='bus'?7:category==='truck'?7:category==='bike'?1.4:3.4;
- const baseOffset=isPlane?28:category==='bus'||category==='truck'?10:6;
+ const isPlane=category==='plane',isHelicopter=category==='helicopter',isLargePlane=isPlane&&type==='boeing737';
+ const clearance=isLargePlane?22:isPlane?(type==='f16'?10:9):isHelicopter?5:category==='bus'?7:category==='truck'?7:category==='bike'?1.4:3.4;
+ const baseOffset=isPlane?28:isHelicopter?12:category==='bus'||category==='truck'?10:6;
  let position=null;
  for(let distance=baseOffset;distance<=150&&!position;distance+=5){
   for(let step=0;step<16&&!position;step++){
@@ -2717,8 +2718,9 @@ function spawnSelectedVehicle(){
  }
  if(!position){$('vehicleSpawnStatus').textContent='No clear space nearby. Move to an open area and try again.';return;}
  const colourMap={car:0x397f94,suv:0x697e88,pickup:0x9a7859,sports:0x9a3e39,electric:0x5f9d91,taxi:0xd8b54e,van:0x9aa7a4,bicycle:0x3299a5,scooter:0x4d838d,
-  cessna172:0xe8e8dd,boeing737:0xe9eceb,f16:0x69766b,bus:0x3c7382,coach:0x627b89,truck:0x9ba39e,garbage:0x5d7861,fire:0xc44338};
- const vehicle=addVehicle(category==='bike'?'bike':isPlane?'plane':'car',position.x,position.z,heading,true,colourMap[type]||0x397f94,true,type);
+  cessna172:0xe8e8dd,boeing737:0xe9eceb,f16:0x69766b,lightHelicopter:0x617d83,bus:0x3c7382,coach:0x627b89,truck:0x9ba39e,garbage:0x5d7861,fire:0xc44338};
+ const vehicleKind=category==='bike'?'bike':isPlane?'plane':isHelicopter?'helicopter':'car';
+ const vehicle=addVehicle(vehicleKind,position.x,position.z,heading,true,colourMap[type]||0x397f94,vehicleKind==='car',type);
  const earlierSpawns=vehicles.filter(v=>v.spawned);
  if(earlierSpawns.length>=12){
   const oldest=earlierSpawns.find(v=>v!==currentVehicle);
@@ -2726,6 +2728,7 @@ function spawnSelectedVehicle(){
  }
  vehicle.spawned=true;vehicle.traffic=false;vehicle.usable=true;vehicle.speed=0;vehicle.cruiseSpeed=0;vehicle.group.visible=true;
  if(isPlane){vehicle.group.position.y=1;vehicle.throttle=0;vehicle.verticalSpeed=0;vehicle.stalled=false;}
+ if(isHelicopter){vehicle.group.position.y=2;vehicle.collective=.52;vehicle.verticalSpeed=0;vehicle.forwardSpeed=0;}
  showVehicleSpawn(false);
  $('prompt').textContent='Spawned '+(spawnCatalog[category].find(item=>item[0]===type)?.[1]||type)+' nearby';
  saveProgress();
@@ -3155,8 +3158,8 @@ function updateFlightHud(){
  if(!currentVehicle||currentVehicle.kind!=='plane'){overlay.classList.remove('show');return;}
  overlay.classList.add('show');
  const v=currentVehicle;
- $('flightAim').style.left=(innerWidth*(.5+v.aimX*.35))+'px';
- $('flightAim').style.top=(innerHeight*(.5+v.aimY*.35))+'px';
+ $('flightAim').style.left=(innerWidth*(.5-v.aimX*.35))+'px';
+ $('flightAim').style.top=(innerHeight*(.5-v.aimY*.35))+'px';
  const gamma=Math.atan2(v.verticalSpeed,Math.max(v.speed,1));
  const direction=new THREE.Vector3(Math.sin(v.yaw)*Math.cos(gamma),Math.sin(gamma),Math.cos(v.yaw)*Math.cos(gamma));
  const flightPoint=v.group.position.clone().add(direction.multiplyScalar(260));
@@ -3333,15 +3336,15 @@ function tick(now){
  updateCamera();updateFlightHud();renderViews();
  const pos=currentVehicle?currentVehicle.group.position:player.group.position;
  const speed=currentVehicle?Math.abs(currentVehicle.speed)*3.6:((keys.has('ShiftLeft')?8:4.7)*(keys.has('KeyW')||keys.has('KeyS')?1:0))*3.6;
- $('mode').textContent=currentVehicle?(currentVehicle.kind==='bike'?'Cycling':currentVehicle.kind==='plane'?'Flying':currentVehicle.kind==='boat'?'Boating':'Driving'):'On foot';
+ $('mode').textContent=currentVehicle?(currentVehicle.kind==='bike'?'Cycling':currentVehicle.kind==='plane'?'Flying':currentVehicle.kind==='helicopter'?'Helicopter':currentVehicle.kind==='boat'?'Boating':'Driving'):'On foot';
  if(coopEnabled)$('mode').textContent+=' · LOCAL CO-OP';
  $('speed').textContent=Math.round(speed)+' km/h';$('speedBig').textContent=String(Math.round(speed)).padStart(2,'0');
  $('coords').textContent=Math.round(pos.x)+', '+Math.round(pos.z);
  $('zone').textContent=zoneName(pos.x,pos.z);
  $('compactZone').textContent=zoneName(pos.x,pos.z);$('compactClock').textContent=formatTime(timeOfDay);
  $('compactWeather').textContent=weather.toUpperCase()+' · '+season.toUpperCase();
- $('compactActivity').textContent=currentVehicle?(currentVehicle.kind==='plane'?currentVehicle.planeType.toUpperCase()+' · '+Math.round(currentVehicle.group.position.y)+'m · '+Math.round(currentVehicle.throttle*100)+'%'+(currentVehicle.stalled?' · STALL':currentVehicle.stallWarning?' · STALL WARNING':''):currentVehicle.kind==='bike'?'CYCLING':currentVehicle.kind==='boat'?(currentVehicle.vehicleType||'BOAT').toUpperCase()+' · BOATING':(currentVehicle.vehicleType||'car').toUpperCase()+' · DRIVING'):insideHouse?'INSIDE BUILDING':'FREE ROAM';
- $('actionPrompt').textContent=currentVehicle?.kind==='plane'?'Pointer right banks right · pointer up raises nose · W/S throttle · A/D rudder · Up/Down trim · '+(currentVehicle.stalled?'STALL — lower nose and build speed':currentVehicle.stallWarning?'STALL WARNING':'C camera · Esc pause'):currentVehicle?.kind==='boat'?'W accelerate · S slow · A/D steer · Space brake · E leave boat · C camera':currentVehicle?.kind==='car'?'W/S accelerate · A left · D right · Space brake · E leave vehicle · C camera':$('prompt').textContent||'WASD move · E interact · C camera · Esc pause';
+ $('compactActivity').textContent=currentVehicle?(currentVehicle.kind==='plane'?currentVehicle.planeType.toUpperCase()+' · '+Math.round(currentVehicle.group.position.y)+'m · '+Math.round(currentVehicle.throttle*100)+'%'+(currentVehicle.stalled?' · STALL':currentVehicle.stallWarning?' · STALL WARNING':''):currentVehicle.kind==='helicopter'?'HELICOPTER · '+Math.round(currentVehicle.group.position.y)+'m':currentVehicle.kind==='bike'?'CYCLING':currentVehicle.kind==='boat'?(currentVehicle.vehicleType||'BOAT').toUpperCase()+' · BOATING':(currentVehicle.vehicleType||'car').toUpperCase()+' · DRIVING'):insideHouse?'INSIDE BUILDING':'FREE ROAM';
+ $('actionPrompt').textContent=currentVehicle?.kind==='plane'?'Mouse right banks right · mouse up raises nose · A/D bank · W/S throttle · Arrow Up/Down pitch · C camera':currentVehicle?.kind==='helicopter'?'W/S collective · Arrow Up/Down forward/back · A/D yaw · E exit when landed · C orbit camera':currentVehicle?.kind==='boat'?'W accelerate · S slow · A left · D right · Space brake · mouse orbit · E exit':currentVehicle?.kind==='car'?'W/S accelerate · A left · D right · Space brake · mouse orbit · E exit · C camera':(playerCrouched?'Ctrl crouch':'WASD move')+' · Space jump · Ctrl crouch · mouse orbit/look · E enter · C camera · F water toy';
  $('pauseSummary').textContent=zoneName(pos.x,pos.z)+' · '+formatTime(timeOfDay)+' · $'+wallet.toLocaleString('en-GB');
  const active=currentVehicle&&currentVehicle.kind!=='plane'?currentVehicle:null,damage=active?active.damage:0;
  $('condition').textContent=Math.round(100-damage)+'%';$('damageFill').style.width=damage+'%';
@@ -3426,9 +3429,10 @@ $('coopToggle').onclick=()=>{
  $('coopStatus').textContent=coopEnabled?'Split-screen on. Player 2: numpad 8/5 move, 4/6 strafe, 7/9 turn.':'Local co-op is off.';
  camera.aspect=coopEnabled?innerWidth/2/innerHeight:innerWidth/innerHeight;camera.updateProjectionMatrix();
 };
-$('cameraMode').onchange=e=>{camMode=Number(e.target.value);};
+$('cameraMode').onchange=e=>{camMode=Number(e.target.value);cameraOrbitYaw=0;cameraOrbitPitch=-.12;};
 $('exitBtn').onclick=()=>{location.href='../../index.html';};
-$('world').addEventListener('click',()=>{if(!paused&&!$('settings').classList.contains('show')&&!$('missions').classList.contains('show')&&!$('worldSystems').classList.contains('show')&&!$('vehicleSpawn').classList.contains('show'))$('world').requestPointerLock?.();});
+$('shopClose').onclick=()=>showShop(false);
+$('world').addEventListener('click',()=>{if(!paused&&!$('settings').classList.contains('show')&&!$('missions').classList.contains('show')&&!$('worldSystems').classList.contains('show')&&!$('vehicleSpawn').classList.contains('show')&&!$('shopPanel').classList.contains('show'))$('world').requestPointerLock?.();});
 document.addEventListener('pointerlockchange',()=>{mouseLocked=document.pointerLockElement===$('world');});
 document.addEventListener('mousemove',e=>{
  if(!mouseLocked)return;
@@ -3450,7 +3454,8 @@ addEventListener('keydown',e=>{
   const missionKey=/^Digit([0-9])$/.exec(e.code);
   if(missionKey){const digit=Number(missionKey[1]);selectedMission=digit===0?9:digit-1;}
   if(e.code==='Minus')selectedMission=10;
-  if(missionKey||e.code==='Minus')renderMissionChoices();
+  if(e.code==='Equal')selectedMission=11;
+  if(missionKey||e.code==='Minus'||e.code==='Equal')renderMissionChoices();
   else if(e.code==='Enter'){e.preventDefault();startSelectedMission();}
   else if(e.code==='Backspace'){e.preventDefault();cancelActiveMission();}
   else if(e.code==='Escape')showMissions(false);
@@ -3461,9 +3466,11 @@ addEventListener('keydown',e=>{
  if(e.code==='KeyR'&&!e.repeat){rescuePlayer();$('prompt').textContent='Moved to the nearest safe spot.';return;}
  if(e.code==='KeyJ'&&!e.repeat){e.preventDefault();showSystems(!$('worldSystems').classList.contains('show'));return;}
  if(e.code==='KeyC'&&!e.repeat)setCameraMode(camMode+1);
+ if(e.code==='KeyF'&&!e.repeat)useWaterTagger();
  if(e.code==='Escape'){
   e.preventDefault();
   if(document.pointerLockElement){document.exitPointerLock();return;}
+  if($('shopPanel').classList.contains('show')){showShop(false);return;}
   if($('settings').classList.contains('show')){showSettings(false);return;}
   if($('missions').classList.contains('show')){showMissions(false);return;}
   if($('worldSystems').classList.contains('show')){showSystems(false);return;}
