@@ -129,7 +129,7 @@ scene.background=new THREE.Color(0xa9c4cf);
 scene.fog=new THREE.Fog(0xa9c4cf,260,1850);
 const camera=new THREE.PerspectiveCamera(68,innerWidth/innerHeight,.1,3000);
 const renderer=new THREE.WebGLRenderer({canvas:$('world'),antialias:false,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.15));renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,.82));renderer.setSize(innerWidth,innerHeight);
 renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=false;
 scene.add(new THREE.HemisphereLight(0xd9efff,0x596a48,2.05));
 const sun=new THREE.DirectionalLight(0xfff1d2,1.9);sun.position.set(-400,650,250);scene.add(sun);
@@ -1024,11 +1024,11 @@ function zoneName(x,z){
  return 'COUNTRYSIDE';
 }
 function setQuality(value){
- const ratio=value==='high'?Math.min(devicePixelRatio,1.7):value==='medium'?Math.min(devicePixelRatio,1.3):Math.min(devicePixelRatio,1.0);
+ // Keep the large city responsive: render below native resolution and skip
+ // expensive real-time shadows even when the foliage preset is increased.
+ const ratio=value==='high'?Math.min(devicePixelRatio,1.15):value==='medium'?Math.min(devicePixelRatio,.95):Math.min(devicePixelRatio,.82);
  renderer.setPixelRatio(ratio);renderer.setSize(innerWidth,innerHeight);
- renderer.shadowMap.enabled=value==='high';
- sun.castShadow=value==='high';
- if(value==='high'){sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-1100;sun.shadow.camera.right=1100;sun.shadow.camera.top=1100;sun.shadow.camera.bottom=-1100;sun.shadow.camera.near=10;sun.shadow.camera.far=2600;sun.shadow.camera.updateProjectionMatrix();}
+ renderer.shadowMap.enabled=false;sun.castShadow=false;
  const maxTrees=value==='high'?trees.length:value==='medium'?Math.floor(trees.length*.72):Math.floor(trees.length*.48);
  trees.forEach((t,i)=>t.group.visible=i<maxTrees);
 }
