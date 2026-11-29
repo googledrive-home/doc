@@ -197,3 +197,20 @@ Validation for this follow-up:
 - Low/medium graphics presets use reduced render resolution; multisample antialiasing is disabled to reduce GPU load. The simulation time-step safety cap is raised from 0.04s to 0.1s so slower frame rates do not make the world run unusually slowly.
 
 Validation for this pass: browser module syntax and UI-ID references are checked in the feature branch CI. No live browser/WebGL play-test or measured frame-rate benchmark has been run in this environment. These changes target the browser preview; native C++ gameplay systems are unchanged.
+
+## Camera, helicopter, shops and movement follow-up
+
+This browser-preview iteration fixes the look/orbit axes and adds a new vehicle and personal economy loop. The native C++ prototype is unchanged.
+
+- **Driving direction:** **A** steers left and **D** steers right across cars, buses, trucks, bikes and boats. Aircraft **A/D** now bank left/right; bank turns the plane, while the mouse flight director remains aligned with the pointer.
+- **Camera:** mouse-right looks/orbits right and mouse-up looks up. Orbit mode is available on foot and in cars, bikes, buses, trucks and boats, with a full 360° sweep around the subject. Vertical orbit covers nearly 180° from looking down to looking up. **C** cycles orbit follow, first-person look and wide orbit. Aircraft keep their separate cockpit/flight camera so the flight director remains readable.
+- **Player movement:** **WASD** moves relative to the camera heading without turning the character just because the camera moved. **Space** jumps; **Ctrl** crouches and reduces movement speed.
+- **Helicopters:** a low-poly rotorcraft can be spawned, purchased at the vehicle showroom or boarded at either airport. **W/S** raises/lowers collective, **Arrow Up/Down** moves forward/back and **A/D** yaws left/right. The main rotor and tail rotor animate; the helicopter has a separate Rotor Rescue checkpoint mission.
+- **Retail interiors:** market and boutique buildings now open a catalogue at their shop till; the dealership opens a vehicle showroom. The building entrance and exit doors open immediately rather than playing an entry animation.
+- **Purchases:** clothing colours, explorer backpack, pocket camera, a harmless splash-only water tagger, bicycles, scooters, cars, taxis and a light helicopter can be purchased with the in-game wallet. Shop-owned items, outfits and purchased vehicles are stored in browser save data. The water toy creates only a temporary visual splash; it has no player damage or weapon mechanic.
+- **Performance:** the shop catalogue is built only when opened, the splash effect uses a small fixed pool of low-poly objects, and the helicopter uses compact low-poly geometry. Existing instancing, distance LOD and low-resolution quality settings remain enabled.
+
+Controls: click the world to capture the mouse; **Escape** releases capture or closes a panel; **C** changes camera; **Space** jumps on foot; **Ctrl** crouches; **F** uses the harmless water toy when owned; **E** enters vehicles/buildings or uses the shop till. In a plane, mouse-right and **D** bank right, mouse-left and **A** bank left, mouse-up/Arrow-Up raise the nose, and mouse-down/Arrow-Down lower it.
+
+Validation: the browser module is syntax-checked in the feature branch workflow and static checks cover HTML IDs and the new controls/shop hooks. A live browser/WebGL play-test and device-level FPS benchmark have not been run in this environment; smoothness still depends on the player's device and browser.
+
