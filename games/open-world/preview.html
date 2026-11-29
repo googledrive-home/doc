@@ -113,7 +113,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
   </div>
   <canvas id="mini" width="300" height="300"></canvas>
   <div class="bottom">
-    <div class="help panel">WASD move / drive · Shift sprint · E open / interact / enter · R rescue if stuck · C camera · Mouse look · Esc releases mouse</div>
+    <div class="help panel">WASD move / drive · Shift sprint · E interact / enter · C camera · R rescue · Esc pause · Find taxis, emergency vehicles, SUVs, pickups, sports cars, buses and trucks around town</div>
     <div class="speed panel"><strong id="speedBig">00</strong><br><small>KM/H</small></div>
   </div>
 </div>
@@ -1359,7 +1359,7 @@ function saveProgress(){
   missionId:missionState.id,currentCheckpoint:missionState.currentCheckpoint,elapsed:missionState.elapsed,active:missionState.active,
   activeJob,worldDay,discovered:[...discovered],ownedHomes:[...ownedHomes],homeStyles,
   props:customWorldProps.map(p=>({id:p.id,type:p.type,x:p.x,z:p.z,rotation:p.rotation||0})),
-  vehicleUpgrades:vehicles.filter(v=>v.kind==='car'&&!v.traffic).map(v=>({x:v.group.position.x,z:v.group.position.z,engineLevel:v.engineLevel||0,tyreLevel:v.tyreLevel||0,paint:v.color||0x397f94}))
+  vehicleUpgrades:vehicles.filter(v=>v.kind==='car'&&!v.traffic).map(v=>({x:v.group.position.x,z:v.group.position.z,engineLevel:v.engineLevel||0,tyreLevel:v.tyreLevel||0,paint:v.color||0x397f94,vehicleType:v.vehicleType||'car'}))
  };
  try{localStorage.setItem(SAVE_KEY,JSON.stringify(payload));}catch(error){/* storage may be unavailable; keep this session playable */}
 }
@@ -1370,13 +1370,14 @@ function loadProgress(){
   if(Number.isFinite(saved.wallet))wallet=clamp(Math.round(saved.wallet),0,10000000);
   if(Number.isFinite(saved.x)&&Number.isFinite(saved.z)&&Math.abs(saved.x)<=WORLD_HALF&&Math.abs(saved.z)<=WORLD_HALF)player.group.position.set(saved.x,0,saved.z);
   // Older saves may contain interior coordinates without an interior-state flag. Reject those.
-  if(inBuilding(player.group.position.x,player.group.position.z,.8)){player.group.position.set(-12,0,-8);yaw=0;}
-  if(Number.isFinite(saved.yaw))yaw=saved.yaw;
+  const invalidSavedSpawn=inBuilding(player.group.position.x,player.group.position.z,.8);
+  if(invalidSavedSpawn){player.group.position.set(-12,0,-8);yaw=0;}
+  else if(Number.isFinite(saved.yaw))yaw=saved.yaw;
   if(saved.version>=2){
    if(Array.isArray(saved.vehicleUpgrades)){
     let owned=vehicles.filter(v=>v.kind==='car'&&!v.traffic);
     saved.vehicleUpgrades.slice(owned.length,4).forEach((state,i)=>{
-     const car=addVehicle('car',-30+i*7,18,0,true,Number.isFinite(state.paint)?state.paint:0x397f94);
+     const car=addVehicle('car',-30+i*7,18,0,true,Number.isFinite(state.paint)?state.paint:0x397f94,true,state.vehicleType||'car');
      car.engineLevel=clamp(Number(state.engineLevel)||0,0,5);car.tyreLevel=clamp(Number(state.tyreLevel)||0,0,5);
      car.color=Number.isFinite(state.paint)?state.paint:0x397f94;
     });
@@ -2380,7 +2381,7 @@ function updateVehicle(v,dt,now){
   if(v.model.prop)v.model.prop.rotation.z+=v.speed*dt*2.5;
   if(v.model.engineFans)for(const fan of v.model.engineFans)fan.rotation.z+=v.speed*dt*.12;
  }else if(v.kind==='car'){
-  const speedAbs=Math.abs(v.speed),massClass=v.vehicleType==='bus'?2.0:v.vehicleType==='truck'?1.75:v.vehicleType==='van'?1.25:1;
+  const speedAbs=Math.abs(v.speed),massClass=['bus','coach'].includes(v.vehicleType)?2.0:['truck','fire','garbage'].includes(v.vehicleType)?1.75:['van','ambulance'].includes(v.vehicleType)?1.25:['suv','pickup','police'].includes(v.vehicleType)?1.12:1;
   const braking=keys.has('Space')||(keys.has('KeyS')&&v.speed>.4);
   const reversing=keys.has('KeyS')&&!braking;
   const brakeForce=25/Math.sqrt(massClass);
@@ -2396,7 +2397,7 @@ function updateVehicle(v,dt,now){
   const yawRate=(v.speed/2.65)*Math.tan(steeringAngle)*grip;
   v.yaw+=clamp(yawRate,-2.7,2.7)*dt;
   const nx=v.group.position.x+Math.sin(v.yaw)*v.speed*dt,nz=v.group.position.z+Math.cos(v.yaw)*v.speed*dt;
-  const collisionRadius=v.vehicleType==='bus'?3.8:v.vehicleType==='truck'?3.35:v.vehicleType==='van'?2.65:2.25;
+  const collisionRadius=['bus','coach'].includes(v.vehicleType)?3.8:['truck','fire','garbage'].includes(v.vehicleType)?3.35:['van','ambulance'].includes(v.vehicleType)?2.65:['suv','pickup','police'].includes(v.vehicleType)?2.5:2.25;
   if(!collideEntity(v,nx,nz,collisionRadius,speedAbs)){
    v.group.position.x=clamp(nx,-WORLD_HALF+8,WORLD_HALF-8);v.group.position.z=clamp(nz,-WORLD_HALF+8,WORLD_HALF-8);
   }else{v.speed=-v.speed*.12;v.yaw+=steer*.07;}
