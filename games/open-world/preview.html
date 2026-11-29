@@ -1324,11 +1324,12 @@ function updateVehicle(v,dt,now){
   const braking=keys.has('Space')||(keys.has('KeyS')&&v.speed>.4);
   const reversing=keys.has('KeyS')&&!braking;
   if(braking)v.speed=approach(v.speed,0,25*dt);
-  else if(keys.has('KeyW'))v.speed=clamp(v.speed+11.5*dt,-8,assist?48:56);
+  else if(keys.has('KeyW'))v.speed=clamp(v.speed+11.5*(1+(v.engineLevel||0)*.1)*dt,-8,assist?48+(v.engineLevel||0)*2.5:56+(v.engineLevel||0)*2.5);
   else if(reversing)v.speed=clamp(v.speed-5.2*dt,-8,assist?48:56);
   else v.speed*=Math.exp(-(.52+speedAbs*.012)*dt);
   const steeringAngle=steer*lerp(.58,.2,clamp(speedAbs/48,0,1));
-  const grip=assist?1:clamp(1-v.damage*.004,.52,1);
+  const surfaceGrip=weather==='storm'?.58:weather==='rain'?.72:weather==='fog'?.94:1;
+  const grip=(assist?1:clamp(1-v.damage*.004,.52,1))*clamp(surfaceGrip+(v.tyreLevel||0)*.055,.55,1.12);
   const yawRate=(v.speed/2.65)*Math.tan(steeringAngle)*grip;
   v.yaw+=clamp(yawRate,-2.7,2.7)*dt;
   const nx=v.group.position.x+Math.sin(v.yaw)*v.speed*dt,nz=v.group.position.z+Math.cos(v.yaw)*v.speed*dt;
