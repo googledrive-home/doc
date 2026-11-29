@@ -1736,7 +1736,7 @@ function renderShopCatalog(){
   buy.addEventListener('click',()=>buyShopItem(item.id));
   footer.append(price,buy);card.append(heading,description,footer);grid.append(card);
  }
- $('shopStatus').textContent='Wallet: $'+wallet.toLocaleString('en-GB')+' · Purchased items are saved locally.';
+ $('shopStatus').textContent='Wallet: $'+wallet.toLocaleString('en-GB')+' · Personal items: '+inventory.length+' · Purchases are saved locally.';
 }
 function buyShopItem(id){
  const item=shopCatalog.find(entry=>entry.id===id);if(!item)return;
@@ -1753,7 +1753,7 @@ function buyShopItem(id){
    spot={x,z};
   }
   if(!spot){$('shopStatus').textContent='There is no clear parking space nearby. Try another shop or open area.';return;}
-  const vehicle=addVehicle(item.vehicleKind,spot.x,spot.z,0,true,item.color,item.vehicleKind==='car',item.vehicleType);
+  const vehicle=addVehicle(item.vehicleKind,spot.x,spot.z,0,true,item.color,false,item.vehicleType);
   vehicle.shopPurchased=true;vehicle.vehicleType=item.vehicleType;vehicle.usable=true;vehicle.traffic=false;ownedShopItems.push(item.id);
  }else if(item.kind==='outfit'){
   playerOutfit.shirt=item.shirt;applyPlayerOutfit();inventory.push(item.name);ownedShopItems.push(item.id);
@@ -1761,8 +1761,9 @@ function buyShopItem(id){
   playerOutfit.backpack=true;applyPlayerOutfit();inventory.push(item.name);ownedShopItems.push(item.id);
  }else{inventory.push(item.name);ownedShopItems.push(item.id);}
  wallet=clamp(wallet-item.price,0,10000000);$('wallet').textContent='$'+wallet.toLocaleString('en-GB');
+ renderShopCatalog();
  $('shopStatus').textContent='Purchased '+item.name+' for $'+item.price.toLocaleString('en-GB')+'.';
- renderShopCatalog();saveProgress();
+ saveProgress();
 }
 
 let worldDay=1;
@@ -1845,7 +1846,7 @@ function loadProgress(){
    }
    if(Array.isArray(saved.ownedVehicles))saved.ownedVehicles.slice(0,8).forEach(state=>{
     if(!state||!['car','bike','helicopter'].includes(state.kind)||!Number.isFinite(state.x)||!Number.isFinite(state.z))return;
-    const vehicle=addVehicle(state.kind,state.x,state.z,Number(state.yaw)||0,true,Number(state.color)||0x397f94,state.kind==='car',state.vehicleType||'car');
+    const vehicle=addVehicle(state.kind,state.x,state.z,Number(state.yaw)||0,true,Number(state.color)||0x397f94,false,state.vehicleType||'car');
     vehicle.shopPurchased=true;vehicle.vehicleType=state.vehicleType||vehicle.vehicleType;
    });
   }
@@ -3452,6 +3453,7 @@ addEventListener('keydown',e=>{
  if(e.code==='F2'&&!e.repeat){e.preventDefault();showMissions(!$('missions').classList.contains('show'));return;}
  if($('vehicleSpawn').classList.contains('show')){if(e.code==='Escape'){showVehicleSpawn(false);return;}return;}
  if($('worldSystems').classList.contains('show')){if(e.code==='Escape'){showSystems(false);return;} }
+ if($('shopPanel').classList.contains('show')){if(e.code==='Escape')showShop(false);return;}
  if($('missions').classList.contains('show')){
   const missionKey=/^Digit([0-9])$/.exec(e.code);
   if(missionKey){const digit=Number(missionKey[1]);selectedMission=digit===0?9:digit-1;}
