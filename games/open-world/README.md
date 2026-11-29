@@ -94,15 +94,14 @@ Requires CMake 3.20+, a C++17 compiler and an internet connection on the first c
 
 ## Browser preview controls
 
-- WASD to walk / drive; the requested reversed horizontal layout is used: A moves right and D moves left.
-- Shift to sprint.
-- E to enter or leave a nearby car or bicycle.
-- C cycles camera modes; the Settings panel also selects the mode.
-- Right mouse button / click captures the mouse; Escape releases it.
-- Car and bicycle: W/S accelerate and brake, A/D steer.
-- Aircraft: W/S throttle, A/D turn, Up/Down pitch.
-- Missions in the browser preview: F2 opens the activity panel; use 1–3 to select a route, Enter to start, and Backspace to cancel. Glowing rings mark the next checkpoint.
-- Browser progress: wallet, position, and active checkpoint progress are saved locally in the current browser.
+- **WASD** move / drive; **Shift** sprint; **E** interact, enter or leave; **R** rescue; **C** cycle camera.
+- **Click** the world to capture the mouse. **Escape** opens the compact pause menu (or closes the active panel); use Resume to return to play.
+- The gameplay HUD is intentionally minimal: area/time/weather at the top-left, interaction guidance at the bottom-left, minimap and speed at the bottom-right. Activities, Town & garage, Settings and Ideas are in the pause menu.
+- Cars and bicycles: **W/S** accelerate and brake/reverse, **Space** stronger braking, **A/D** steer. In the car cockpit, mouse movement looks around.
+- Aircraft: **W** raises throttle, **S** reduces throttle, **Space** reduces throttle more quickly, **A/D** steer, **Up/Down** adjust pitch. Mouse movement aims the aircraft; the flight model banks into turns and uses speed-dependent lift and drag. The HUD displays aircraft type, altitude and throttle.
+- Aircraft are available at the airport as a Cessna 172, Boeing 737 and F-16. Approach a parked aircraft and press **E** to board; land and slow before exiting.
+- **F2** opens timed activities; use **1–3** to choose a route, **Enter** to start and **Backspace** to cancel. **J** opens Town & garage.
+- Browser progress (wallet, position and active mission checkpoint) is stored locally in the current browser.
 
 ## Implemented in this iteration
 
@@ -140,3 +139,19 @@ Requires CMake 3.20+, a C++17 compiler and an internet connection on the first c
 - Automated save-system tests cover round-trip persistence, object state, invalid settings and corrupt-file rejection.
 
 This remains an evolving prototype, not a finished realism simulation. The browser preview is the fast test bed; the native C++ project will continue to receive equivalent core systems. The supplied art is procedural placeholder geometry until visual-reference screenshots and licensed assets are added.
+
+
+## Latest browser-preview pass
+
+This feature-branch iteration adds the following browser-preview work while retaining the existing native C++ project and its independent systems:
+
+- A quieter corner HUD and a pause menu that groups Activities, Town & garage, Settings, Ideas and Exit.
+- Additional low-poly districts and landmarks: commercial streets, industrial yards, office towers, city hall, a stadium, station, museum, river, lake, bridges and curved roads.
+- Building-style variation with instanced gables, porches, chimneys, shop awnings, balconies and rooftop equipment. Small façade details are distance-culled while building silhouettes remain visible farther away.
+- Distinct shop, cafe, office, warehouse, terminal and civic interior layouts, plus alternate residential furniture layouts.
+- More varied traffic silhouettes (cars, buses, trucks and scooters), higher configurable traffic density and a larger pool of district-specific pedestrians.
+- Three boardable aircraft models and a revised mouse-aimed flight model with banking, pitch, throttle, lift and aircraft-specific handling values.
+- Clear-weather visibility increased to show more of the map, plus a minimap that marks the expanded districts and water features.
+- Cockpit and aircraft glazing now uses transparency rather than opaque blue panels.
+
+Validation for this iteration: the module JavaScript parses successfully with a Node-compatible syntax check, and a static scan found no missing DOM IDs or duplicate HTML IDs. A live browser/WebGL play-test and measured FPS check have not been run in this environment; 30 FPS is not claimed. The native C++ test suite was not rerun because this branch changes the browser preview and its documentation only.
