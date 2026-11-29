@@ -616,17 +616,19 @@ addVehicle('car',-18,0,0,true,0x397f94);
 const bike=addVehicle('bike',-28,25,0,true);
 const aircraft=addVehicle('plane',1850,1750,Math.PI/2,true);
 function addTraffic(){
- for(let i=0;i<14;i++){
-  const axis=i%2?'z':'x',dir=i%4<2?1:-1,lane=(Math.floor(i/4)%2?4:-4);
-  const v=addVehicle('car',axis==='x'?-900+i*120:lane,axis==='z'?-900+i*135:lane,0,true,[0x8b9fa9,0xb4aa90,0x7e9b85,0x3c5966][i%4]);
-  v.traffic=true;v.axis=axis;v.direction=dir;v.lane=lane;v.speed=7+(i%4)*1.6;
+ for(let i=0;i<24;i++){
+  const axis=i%2?'z':'x',dir=i%4<2?1:-1,lane=(Math.floor(i/4)%2?5:-5);
+  const slot=Math.floor(i/2)%8,along=-900+slot*240;
+  const v=addVehicle('car',axis==='x'?along:lane,axis==='z'?along:lane,0,true,[0x8b9fa9,0xb4aa90,0x7e9b85,0x3c5966,0x9a7659,0x6c7e9e][i%6]);
+  v.traffic=true;v.axis=axis;v.direction=dir;v.lane=lane;v.speed=7+(i%4)*1.6;v.cruiseSpeed=v.speed;
   const driver=makeCharacter([0x80634f,0x4e7182,0x866c9b,0x657b58][i%4]);
   driver.group.scale.setScalar(.62);driver.group.position.set(-.43,.3,-.18);driver.group.rotation.y=Math.PI;
   v.group.add(driver.group);v.driver=driver;
  }
- for(let i=0;i<6;i++){
-  const v=addVehicle('bike',-700+i*230,-22,0,false);
-  v.traffic=true;v.axis='x';v.direction=i%2?1:-1;v.lane=-22;v.speed=3.5+i%3;v.cruiseSpeed=v.speed;
+ for(let i=0;i<8;i++){
+  const axis=i%2?'z':'x',slot=Math.floor(i/2),along=-760+slot*430,lane=i%4<2?-20:20;
+  const v=addVehicle('bike',axis==='x'?along:lane,axis==='z'?along:lane,0,false);
+  v.traffic=true;v.axis=axis;v.direction=i%2?1:-1;v.lane=lane;v.speed=3.5+i%3;v.cruiseSpeed=v.speed;
   cyclists.push(v);
  }
 }
@@ -1200,8 +1202,9 @@ function updateWalk(dt,now){
  player.leftLeg.rotation.x=swing;player.rightLeg.rotation.x=-swing;
  player.leftArm.rotation.x=-swing*.6;player.rightArm.rotation.x=swing*.6;
 }
-function trafficSignal(axis){
- const phase=trafficClock%24;
+function trafficSignal(axis,intersection=0){
+ const offset=(Math.round(intersection/200)%4)*2.8;
+ const phase=(trafficClock+offset)%24;
  if(phase<10)return axis==='x'?'green':'red';
  if(phase<12)return 'yellow';
  if(phase<22)return axis==='z'?'green':'red';
@@ -1216,13 +1219,15 @@ function updateSignals(){
 }
 function updateTraffic(v,dt){
  const p=v.group.position,axis=v.axis,dir=v.direction;
+ const along=axis==='x'?p.x:p.z,across=axis==='x'?p.z:p.x;
+ const crossing=Math.round(along/200)*200,toCross=(crossing-along)*dir;
+ const nearJunction=Math.abs(across)<13&&toCross>=0&&toCross<28;
  let targetSpeed=v.cruiseSpeed||v.speed;
- const along=axis==='x'?p.x:p.z;
- const across=axis==='x'?p.z:p.x;
- const atMain= Math.abs(across)<12&&Math.abs(along)<48;
- if(atMain&&trafficSignal(axis)!=='green'&&((dir>0&&along<0)||(dir<0&&along>0)))targetSpeed=0;
- v.speed=lerp(v.speed,targetSpeed,Math.min(1,dt*4));
- if(atMain&&trafficSignal(axis)!=='green'&&((dir>0&&along<0)||(dir<0&&along>0))){if(axis==='x')p.x=dir>0?-24:24;else p.z=dir>0?-24:24;v.speed=0;}
+ if(nearJunction&&trafficSignal(axis,crossing)!=='green')targetSpeed=0;
+ v.speed=lerp(v.speed,targetSpeed,Math.min(1,dt*(targetSpeed===0?5:2.6)));
+ if(targetSpeed===0&&toCross<6&&toCross>=0){
+  if(axis==='x')p.x=crossing-dir*5;else p.z=crossing-dir*5;
+ }
  if(axis==='x'){
   p.x+=dir*v.speed*dt;p.z=v.lane;v.yaw=dir>0?Math.PI/2:-Math.PI/2;
   if(p.x>980)p.x=-980;if(p.x< -980)p.x=980;
@@ -1504,7 +1509,7 @@ function applySettings(){
  $('populationLabel').textContent=Math.round(popDensity*100)+'%';
  let carIndex=0,bikeIndex=0;
  for(const v of vehicles){
-  if(v.traffic){if(v.kind==='car'){v.group.visible=carIndex++<Math.ceil(14*trafficDensity);}else{v.group.visible=bikeIndex++<Math.ceil(6*trafficDensity);}}
+  if(v.traffic){if(v.kind==='car'){v.group.visible=carIndex++<Math.ceil(24*trafficDensity);}else{v.group.visible=bikeIndex++<Math.ceil(8*trafficDensity);}}
  }
  setQuality($('quality').value);updateWeather(0);
 }
