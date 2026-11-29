@@ -251,6 +251,9 @@ function nearbyBuildings(x,z,range=1){
 }
 const houseInterior=new THREE.Group();houseInterior.visible=false;scene.add(houseInterior);
 const publicInterior=new THREE.Group();publicInterior.visible=false;scene.add(publicInterior);
+const publicInteriorVariants={shop:new THREE.Group(),cafe:new THREE.Group(),office:new THREE.Group(),warehouse:new THREE.Group(),terminal:new THREE.Group(),civic:new THREE.Group()};
+const houseLayoutVariants={fireplace:new THREE.Group(),family:new THREE.Group(),studio:new THREE.Group(),modern:new THREE.Group()};
+let currentPublicInteriorStyle='shop';
 let insideHouse=null,houseTransition=null,houseDoorPivot=null,houseDoorAngle=0,houseDoorTarget=0;
 let exteriorDoor=null,exteriorDoorPivot=null,exteriorDoorAngle=0,exteriorDoorTarget=0;
 let interiorInteractables=[],inventory=[],interiorToast='',stuckTimer=0;
@@ -1440,6 +1443,7 @@ function claimNearbyHome(){
 }
 function applyHouseStyle(style){
  houseStyleIndex=((style%4)+4)%4;
+ for(const [index,group] of Object.values(houseLayoutVariants).entries())group.visible=index===houseStyleIndex;
  if(!houseStyleMaterials)return;
  const palettes=[
   [0x887965,0xc9c0ad,0x47717a,0x9b876c,0xb6a080],
@@ -1651,7 +1655,8 @@ function enterHouse(house){
  insideHouse=house;
  const interior=house.isHouse?houseInterior:publicInterior;
  interior.position.set(house.x,0,house.z);houseInterior.visible=house.isHouse;publicInterior.visible=!house.isHouse;
- if(house.isHouse)applyHouseStyle(homeStyles[houseKey(house)]||0);
+ if(house.isHouse)applyHouseStyle(homeStyles[houseKey(house)]??(house.style%4));
+ else setPublicInteriorStyle(house);
  setBuildingVisible(house,false);
  houseDoorTarget=1;yaw=Math.PI;pitch=.12;
  houseTransition={kind:'enter',house,interior,from:outside,to:inside,t:0};
@@ -1740,6 +1745,126 @@ function buildHouseInteractables(materials){
  const tvScreen=mat(0x17252b,.4,.1);addBox(houseInterior,-.2,1.45,-2.68,2.1,1.05,.08,tvScreen);
  registerInteriorInteractable(houseInterior,'tv','Television',-.2,-2.2,tvScreen,{on:false});
 }
+function buildHouseLayoutVariants(){
+ const add=(group,x,y,z,w,h,d,material)=>addBox(group,x,y,z,w,h,d,material);
+ const brick=mat(0x795844,.9),stone=mat(0xb4a58d,.92),timber=mat(0x765438,.9),screen=mat(0x1b3038,.32,.15),plant=mat(0x4c7a55,.95);
+ for(const group of Object.values(houseLayoutVariants)){houseInterior.add(group);group.visible=false;}
+ const fire=houseLayoutVariants.fireplace;
+ add(fire,-7,1.3,-5.8,1.4,2.6,.5,brick);add(fire,-7,2.3,-5.45,1.65,.2,.7,stone);
+ add(fire,-7,1.05,-5.43,.7,1.5,.08,mat(0x252a2a,.8));add(fire,-4.4,.95,-7.2,1.4,1.8,.5,timber);
+ for(let i=0;i<5;i++)add(fire,-4.95+i*.27,1.0,-6.92,.05,1.55,.1,stone);
+ const family=houseLayoutVariants.family;
+ add(family,0,.72,5.4,3.8,.18,2.2,timber);
+ for(const x of [-1.5,1.5])for(const z of [4.65,6.15]){
+  add(family,x,.55,z,.48,.9,.48,mat(0x83928a,.9));add(family,x,.99,z,.6,.12,.6,mat(0xa99a7e,.9));
+ }
+ add(family,-1.8,.25,-4.2,.5,.35,.6,mat(0x5c7891,.9));add(family,-1.2,.2,-4.4,.25,.25,.25,mat(0xd6b65c,.9));
+ const study=houseLayoutVariants.studio;
+ add(study,5,.78,-2,2.9,.18,1.25,timber);add(study,5,1.35,-2.45,1.45,.9,.12,timber);
+ add(study,5,1.47,-2.35,1.05,.62,.06,screen);add(study,5,1.0,-2.65,.5,.06,.28,mat(0x9eaa9e,.7));
+ add(study,5,.38,-1.7,.6,.75,.6,mat(0x58636a,.9));add(study,6.8,1.3,-7,1.5,2.1,.32,timber);
+ for(let i=0;i<6;i++)add(study,6.8, .55+i*.29,-6.78,1.1,.05,.4,stone);
+ const modern=houseLayoutVariants.modern;
+ add(modern,4,.72,3.8,3.8,.18,1.65,mat(0xd5d5cb,.6));
+ add(modern,4,1.12,3.8,3.2,.55,.12,mat(0x546a70,.58));
+ add(modern,-6,1.55,5.8,2.6,.08,.16,mat(0x303f42,.65));
+ for(const x of [-7,7]){const pot=new THREE.Mesh(new THREE.CylinderGeometry(.25,.36,.5,7),brick);pot.position.set(x,.25,-1);modern.add(pot);const leaf=new THREE.Mesh(new THREE.ConeGeometry(.6,1.6,7),plant);leaf.position.set(x,.95,-1);modern.add(leaf);}
+}
+
+function buildPublicInteriorVariants(){
+ const wood=mat(0x78583e,.88),metal=mat(0x56666a,.68,.3),dark=mat(0x29383d,.7),screen=mat(0x1b333b,.32,.12),fabric=mat(0x526e78,.93),crate=mat(0xb38a5d,.9),glass=mat(0x84b7c2,.22,.1);
+ for(const group of Object.values(publicInteriorVariants)){publicInterior.add(group);group.visible=false;}
+ const shop=publicInteriorVariants.shop;
+ for(let side=0;side<2;side++){
+  const x=side?6:-6;
+  for(let z=-5;z<=4;z+=3){
+   addBox(shop,x,.78,z,1.0,1.5,2.3,wood);
+   for(let shelf=0;shelf<3;shelf++)for(let item=0;item<4;item++)
+    addBox(shop,x+(item-1.5)*.2,.55+shelf*.42,z-0.35+item*.22,.22,.25,.24,mat([0xd1a260,0x719b88,0x9f718c,0x7896a2][(shelf+item+side)%4],.8));
+  }
+ }
+ addBox(shop,-1,.7,-4,2.8,.18,1.4,wood);addBox(shop,-1,1.1,-4,2.3,.7,.13,metal);
+ const cashRegister=addBox(shop,-1,1.5,-4,1.0,.38,.75,dark);
+ registerInteriorInteractable(publicInterior,'tv','Shop till',-1,-3.3,cashRegister,{on:false});
+ const cafe=publicInteriorVariants.cafe;
+ addBox(cafe,-4,.85,-4,4,.25,1.1,wood);addBox(cafe,-4,1.26,-4,3.6,.6,.13,mat(0x777f7b,.65));
+ addBox(cafe,-3.5,1.7,-4,.35,.45,.35,mat(0x252d30,.65));
+ for(const [x,z] of [[1,-5],[5,-5],[1,1],[5,1]]){
+  const table=new THREE.Mesh(new THREE.CylinderGeometry(.8,.8,.12,12),wood);table.position.set(x,.78,z);cafe.add(table);
+  const leg=new THREE.Mesh(new THREE.CylinderGeometry(.09,.12,.72,7),metal);leg.position.set(x,.39,z);cafe.add(leg);
+  for(const side of [-1,1])addBox(cafe,x+side*1.15,.5,z,.42,.9,.42,fabric);
+  const menu=addBox(cafe,x,.95,z,.75,.12,.45,screen);
+  registerInteriorInteractable(publicInterior,'tv','Cafe table menu',x,z,menu,{on:false});
+ }
+ addBox(cafe,6,1.2,5,1.1,2.2,.7,wood);
+ const office=publicInteriorVariants.office;
+ for(const z of [-5,-1,3]){
+  for(const x of [-4,1,5]){
+   addBox(office,x,.83,z,2.5,.16,1.35,wood);
+   addBox(office,x,1.42,z-.45,1.25,.82,.08,screen);
+   addBox(office,x,1.02,z-.18,.52,.05,.3,metal);
+   addBox(office,x,.45,z+1,.85,.8,.85,fabric);
+   for(let k=0;k<3;k++)addBox(office,x-1.05+k*.9,.12,z+1.2,.32,.22,.3,mat(0x657276,.88));
+  }
+ }
+ addBox(office,-6,1.65,-7,3.2,2.9,.55,wood);
+ const officeMonitor=addBox(office,0,1.7,7,1.5,.9,.08,screen);
+ registerInteriorInteractable(publicInterior,'tv','Office computer display',0,6,officeMonitor,{on:false});
+ const warehouse=publicInteriorVariants.warehouse;
+ for(let row=0;row<3;row++)for(let bay=0;bay<4;bay++){
+  const x=-6+bay*4,z=-5+row*5;
+  addBox(warehouse,x,1.25,z,3.4,.18,.45,metal);
+  addBox(warehouse,x,2.45,z,3.4,.18,.45,metal);
+  for(let tier=0;tier<2;tier++)for(let box=0;box<3;box++)
+   addBox(warehouse,x-1.0+box*.95,.75+tier*1.0,z+.15,.78,.72,.75,crate);
+  for(const side of [-1,1])addBox(warehouse,x+side*1.6,1.5,z,.15,3.0,.15,metal);
+ }
+ const toolbox=new THREE.Group();toolbox.position.set(5,.25,5);warehouse.add(toolbox);
+ addBox(toolbox,0,.35,0,.9,.7,.7,mat(0x9a563d,.85));registerInteriorInteractable(publicInterior,'pickup','Warehouse toolbox',5,5,toolbox,{reward:20,itemName:'Mechanic toolbox'});
+ const terminal=publicInteriorVariants.terminal;
+ addBox(terminal,-5,.95,1.5,4,.25,1.25,metal);
+ for(let i=0;i<3;i++){
+  const kiosk=addBox(terminal,-6+i*2,1.55,1.1,1.1,1.25,.08,screen);
+  registerInteriorInteractable(publicInterior,'tv','Airport check-in kiosk',-6+i*2,1.1,kiosk,{on:false});
+ }
+ addBox(terminal,4,.68,-1,6,.35,1.1,metal);
+ for(let i=0;i<4;i++){
+  const bag=new THREE.Mesh(new THREE.BoxGeometry(.85,.62,.55),mat([0x476a82,0x98764d,0x555f75,0x768b69][i],.9));
+  bag.position.set(2+i*1.3,.52,-1);terminal.add(bag);
+ }
+ for(let row=0;row<2;row++)for(let seat=0;seat<5;seat++){
+  const x=-5+seat*2.4,z=-5+row*2.5;
+  addBox(terminal,x,.62,z,1.45,.22,.85,fabric);addBox(terminal,x,1.15,z-.34,1.4,1.0,.18,fabric);
+  addBox(terminal,x-.6,.95,z,.12,.65,1.0,metal);addBox(terminal,x+.6,.95,z,.12,.65,1.0,metal);
+ }
+ const departures=addBox(terminal,0,2.8,-8,5.5,1.7,.12,screen);
+ registerInteriorInteractable(publicInterior,'tv','Departures board',0,-7.6,departures,{on:false});
+ const civic=publicInteriorVariants.civic;
+ for(let i=0;i<5;i++){
+  const x=-5+i*2.5;
+  addBox(civic,x,.28,-4,1.4,.55,1.4,wood);
+  const sculpture=new THREE.Mesh(new THREE.IcosahedronGeometry(.55,1),mat([0x9a987e,0x748f97,0xb7a17b,0x6e7878,0x9a8269][i],.55,.25));
+  sculpture.position.set(x,1.05,-4);civic.add(sculpture);
+  addBox(civic,x,2.6,-8,1.4,2.3,.14,mat(0x304b54,.7));
+ }
+ addBox(civic,0,.65,4,6,.25,1.4,wood);
+ registerInteriorInteractable(publicInterior,'pickup','Museum guide booklet',0,4,addBox(civic,0,.9,4,.5,.14,.35,mat(0xd9cfaf,.8)),{reward:15,itemName:'Museum guide booklet'});
+}
+function choosePublicInteriorStyle(building){
+ const type=building.type||'';
+ if(type==='terminal'||type==='baggage-hall'||type==='airport-services')return 'terminal';
+ if(type==='warehouse'||type==='cargo')return 'warehouse';
+ if(type==='skyscraper'||type==='control-tower'||type==='office')return 'office';
+ if(type==='museum'||type==='city-hall'||type==='stadium'||type==='rail-station')return 'civic';
+ if(type==='cafe'||type==='bakery')return 'cafe';
+ if(type==='hotel')return 'terminal';
+ return ['shop','cafe','office','warehouse','civic','shop'][building.style%6];
+}
+function setPublicInteriorStyle(building){
+ currentPublicInteriorStyle=choosePublicInteriorStyle(building);
+ for(const [name,group] of Object.entries(publicInteriorVariants))group.visible=name===currentPublicInteriorStyle;
+}
+
 function buildPublicInterior(){
  const wall=mat(0xb4b9b4),floor=mat(0x777a73),trim=mat(0x37474b,.7,.25),wood=mat(0x77583d,.9),glass=mat(0x8bb6c1,.28,.08);
  addBox(publicInterior,0,.04,0,16,.12,18,floor);
@@ -2561,7 +2686,7 @@ function addRainPoints(){
  return animateRain;
 }
 const animateRain=addRainPoints();
-buildHouseInterior();buildPublicInterior();makeWorld();addTraffic();initRiders();createDiscoveryObjects();loadProgress();resetSettings();
+buildHouseInterior();buildHouseLayoutVariants();buildPublicInterior();buildPublicInteriorVariants();makeWorld();addTraffic();initRiders();createDiscoveryObjects();loadProgress();resetSettings();
 $('wallet').textContent='$'+wallet.toLocaleString('en-GB');
 if(missionState.active){const mission=missionDefinitions[missionState.id];$('missionHint').textContent=mission.title+' restored. Continue to checkpoint '+(missionState.currentCheckpoint+1)+'.';}
 addEventListener('beforeunload',saveProgress);
