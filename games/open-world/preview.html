@@ -112,6 +112,13 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
 #flightPath:before{width:20px;height:1px;left:-6px;top:4px}#flightPath:after{height:20px;width:1px;left:4px;top:-6px}
 #flightReadout{position:absolute;left:50%;top:calc(50% + 34px);transform:translateX(-50%);padding:5px 8px;border-radius:7px;background:#06131ac9;border:1px solid #ffffff25;color:#e5f8ed;font:800 9px/1.2 system-ui;letter-spacing:.08em;white-space:nowrap}
 @media(max-width:650px){#flightAim{width:24px;height:24px}#flightAim:before{width:34px;left:-6px;top:10px}#flightAim:after{height:34px;left:10px;top:-6px}#flightReadout{font-size:8px;top:calc(50% + 28px)}}
+#shopPanel{position:fixed;inset:0;display:none;place-items:center;background:#02080de3;z-index:13;padding:14px;pointer-events:auto}
+#shopPanel.show{display:grid}.shopWindow{width:min(760px,96vw);max-height:88vh;overflow:auto;padding:18px}
+.shopWindow header{display:flex;align-items:flex-start;gap:12px;margin-bottom:12px}.shopWindow header h2{font-size:20px;margin:0 0 4px}.shopWindow header p{font-size:10px;color:var(--muted);margin:0;line-height:1.45}.shopWindow header button{margin-left:auto}
+.shopGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.shopProduct{background:#0b1d29;border:1px solid #ffffff18;border-radius:10px;padding:11px;min-width:0}
+.shopProduct h3{margin:0 0 5px;font-size:12px}.shopProduct p{margin:0 0 9px;color:var(--muted);font-size:9px;line-height:1.45;min-height:28px}.shopProduct footer{display:flex;align-items:center;justify-content:space-between;gap:8px}.shopProduct b{font-size:11px;color:var(--accent)}
+#shopStatus{font-size:10px;line-height:1.45;color:var(--accent);min-height:18px;margin:12px 0 0}
+@media(max-width:650px){.shopGrid{grid-template-columns:1fr}.shopWindow{padding:12px}}
 </style>
 </head>
 <body>
@@ -156,7 +163,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
   <header><div><h2>Spawn a vehicle</h2><p>Choose a model and place it nearby in a clear space.</p></div><button id="vehicleSpawnClose">Close</button></header>
   <div class="spawnFields">
    <label for="vehicleCategory">Vehicle category
-    <select id="vehicleCategory"><option value="car">Cars</option><option value="bike">Bicycles</option><option value="plane">Planes</option><option value="bus">Buses</option><option value="truck">Trucks</option></select>
+    <select id="vehicleCategory"><option value="car">Cars</option><option value="bike">Bicycles</option><option value="plane">Planes</option><option value="helicopter">Helicopters</option><option value="bus">Buses</option><option value="truck">Trucks</option></select>
    </label>
    <label for="vehicleModel">Vehicle model
     <select id="vehicleModel"></select>
@@ -171,6 +178,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
  <div id="flightPath" title="Current flight path"></div>
  <div id="flightReadout">FLIGHT PATH · MOUSE AIM</div>
 </div>
+<div id="shopPanel"><section class="shopWindow panel"><header><div><h2 id="shopTitle">Town shop</h2><p id="shopSubtitle">Clothing, personal items and vehicles.</p></div><button id="shopClose">Close</button></header><div id="shopGrid" class="shopGrid"></div><p id="shopStatus">Purchases are saved in this browser.</p></section></div>
 <div id="settings">
  <div class="settings panel">
   <header><h2>World settings</h2><span class="pill">LIVE CHANGES</span><button id="settingsClose">Close</button></header>
@@ -180,7 +188,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
    <div class="setting"><label for="timeOfDay">Time <b id="timeText">12:00</b></label><input id="timeOfDay" type="range" min="0" max="24" step=".25" value="12"><small>Controls daylight, sun angle and night lighting.</small></div>
    <div class="setting"><label for="population">Pedestrian density <b id="popText">65%</b></label><input id="population" type="range" min="0" max="100" value="65"><small>More pedestrians use more CPU time.</small></div>
    <div class="setting"><label for="trafficDensity">Traffic density <b id="trafficText">60%</b></label><input id="trafficDensity" type="range" min="0" max="100" value="60"><small>Adjusts the number of AI cars and cyclists.</small></div>
-   <div class="setting"><label for="cameraMode">Camera mode <b>C</b></label><select id="cameraMode"><option value="0">Third-person follow</option><option value="1">First-person</option><option value="2">Close / cinematic</option></select><small>Press C while playing to cycle views.</small></div>
+   <div class="setting"><label for="cameraMode">Camera mode <b>C</b></label><select id="cameraMode"><option value="0">Orbit follow</option><option value="1">First-person look</option><option value="2">Wide orbit</option></select><small>Mouse orbit/look: 180° left-right and almost 180° vertically.</small></div>
    <div class="setting"><label for="autoSave">Driving assists</label><select id="assists"><option value="on">Stability assist</option><option value="off">Simulation handling</option></select><small>Assists soften steering and reduce loss of grip.</small></div>
    <div class="setting"><label for="wind">Wind strength <b id="windText">45%</b></label><input id="wind" type="range" min="0" max="100" value="45"><small>Changes how strongly tree canopies sway.</small></div>
    <div class="setting"><label for="season">Season</label><select id="season"><option value="summer">Summer</option><option value="spring">Spring</option><option value="autumn">Autumn</option><option value="winter">Winter</option></select><small>Changes grass and foliage colours.</small></div>
@@ -205,6 +213,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
    <button class="missionChoice" data-mission="8"><span>9 · Airport-to-Airport Link</span><small>Fly from City International to the regional airfield and back</small><b>$420</b></button>
    <button class="missionChoice" data-mission="9"><span>10 · Harbour Cruise</span><small>Follow the river and marina checkpoints · boat required</small><b>$190</b></button>
    <button class="missionChoice" data-mission="10"><span>11 · Woodland Cycle Courier</span><small>Deliver a parcel through the western forest trails · bicycle required</small><b>$175</b></button>
+    <button class="missionChoice" data-mission="11"><span>12 · Rotor Rescue</span><small>Fly a helicopter between the hospital, town square and regional airfield</small><b>$360</b></button>
   </div>
   <div class="footer"><button id="missionCancel">Cancel active</button><button id="missionStart">Start selected</button></div>
   <p id="missionPanelStatus">Select a mission and press Enter. Specialist routes require the matching vehicle; Backspace cancels an active mission.</p>
@@ -313,8 +322,10 @@ const houseLayoutVariants={fireplace:new THREE.Group(),family:new THREE.Group(),
 let currentPublicInteriorStyle='shop';
 let insideHouse=null,houseTransition=null,houseDoorPivot=null,houseDoorAngle=0,houseDoorTarget=0;
 let exteriorDoor=null,exteriorDoorPivot=null,exteriorDoorAngle=0,exteriorDoorTarget=0;
-let interiorInteractables=[],inventory=[],interiorToast='',stuckTimer=0;
-let cabinYaw=0,cabinPitch=0;
+let interiorInteractables=[],inventory=[],ownedShopItems=[],interiorToast='',stuckTimer=0;
+let cabinYaw=0,cabinPitch=0,cameraOrbitYaw=0,cameraOrbitPitch=-.12;
+let playerVerticalSpeed=0,playerJumpLatch=false,playerCrouched=false,waterTagCooldown=0;
+let playerOutfit={shirt:0x327e91,backpack:false};
 function addBuilding(x,z,w,d,h,color,isHouse=false){
  const style=Math.abs((Math.floor(x/43)+Math.floor(z/37)*3+(isHouse?2:0))%6);
  const building={x,z,w,d,h,color,style,health:100,damaged:false,isHouse,visible:true,detailVisible:true,
@@ -1217,7 +1228,9 @@ function makeCharacter(shirt=0x3a7894,trousersColour=0x263541,skinColour=0xd2a78
  for(const arm of [leftArm,rightArm]){
   const mesh=new THREE.Mesh(characterGeometry.arm,skin);mesh.position.y=-.24;arm.add(mesh);group.add(arm);
  }
- return {group,leftLeg,rightLeg,leftArm,rightArm};
+ const backpack=new THREE.Mesh(new THREE.BoxGeometry(.58,.72,.3),characterMaterial(0x4b6170));
+ backpack.position.set(0,1.12,-.3);backpack.visible=false;group.add(backpack);
+ return {group,leftLeg,rightLeg,leftArm,rightArm,shirtMaterial:body,backpack};
 }
 function makeCar(color=0x397f94){
  const group=new THREE.Group(),paint=mat(color,.32,.24),glass=new THREE.MeshPhysicalMaterial({color:0x9ac8d2,transparent:true,opacity:.24,roughness:.12,metalness:.08,depthWrite:false,side:THREE.DoubleSide}),black=mat(0x111619,.9),rubber=mats.rubber,chrome=mats.chrome;
@@ -1353,6 +1366,23 @@ function makeBike(){
  rod([0,-.15,-.35],[0,-.15,.35],.035);
  return {group,wheels,crank};
 }
+function makeHelicopter(color=0x617d83){
+ const group=new THREE.Group(),paint=mat(color,.58,.22),glass=new THREE.MeshPhysicalMaterial({color:0x86bac7,transparent:true,opacity:.3,roughness:.12,depthWrite:false,side:THREE.DoubleSide}),dark=mat(0x20292d,.82),metal=mats.chrome;
+ const fuselage=new THREE.Mesh(new THREE.SphereGeometry(1,12,9),paint);fuselage.scale.set(1.02,.66,2.35);fuselage.position.set(0,1.28,.15);group.add(fuselage);
+ const canopy=new THREE.Mesh(new THREE.SphereGeometry(.82,12,8),glass);canopy.scale.set(.98,.72,.9);canopy.position.set(0,1.38,1.45);group.add(canopy);
+ addBox(group,0,1.12,-2.05,.22,.24,2.55,paint);addBox(group,0,1.18,-3.15,.12,1.15,.75,paint);addBox(group,0,1.72,-3.15,1.35,.12,.68,paint);
+ for(const side of [-1,1]){
+  addBox(group,side*.92,1.48,.12,.06,.44,.94,metal);addBox(group,side*.93,1.38,-.62,.07,.5,.72,glass);
+  const skid=new THREE.Mesh(new THREE.CylinderGeometry(.055,.055,3.8,7),dark);skid.rotation.z=Math.PI/2;skid.position.set(side*.78,.42,.12);group.add(skid);
+  for(const z of [-1.1,1.0]){const strut=new THREE.Mesh(new THREE.CylinderGeometry(.045,.055,.72,7),metal);strut.position.set(side*.72,.73,z);strut.rotation.z=side*.25;group.add(strut);}
+ }
+ const mast=new THREE.Mesh(new THREE.CylinderGeometry(.09,.12,1,8),metal);mast.position.set(0,2.28,-.05);group.add(mast);
+ const mainRotor=new THREE.Group();mainRotor.position.set(0,2.78,-.05);group.add(mainRotor);
+ for(let i=0;i<4;i++){const blade=addBox(mainRotor,0,0,0,.2,.055,7.6,mat(0x313b3e,.72,.18));blade.rotation.y=i*Math.PI/2;}
+ const tailRotor=new THREE.Group();tailRotor.position.set(0,1.4,-3.55);group.add(tailRotor);
+ for(let i=0;i<4;i++){const blade=addBox(tailRotor,0,0,0,.12,.08,1.25,metal);blade.rotation.y=i*Math.PI/2;}
+ return {group,wheels:[],mainRotor,tailRotor,cockpitEye:new THREE.Vector3(0,1.78,1.42),cockpitLook:new THREE.Vector3(0,1.75,12),paint,frontPivots:[],doorPivots:[],steeringWheel:{rotation:{z:0}}};
+}
 function makeBoat(type='speedboat',color=0x347d90){
  const group=new THREE.Group(),paint=mat(color,.38,.25),deck=mat(0xc5b99f,.72),glass=new THREE.MeshPhysicalMaterial({color:0x9bc7d0,transparent:true,opacity:.38,roughness:.12,depthWrite:false,side:THREE.DoubleSide}),dark=mat(0x1d292d,.86);
  const ferry=type==='ferry',yacht=type==='yacht',fishing=type==='fishing';
@@ -1394,6 +1424,7 @@ const spawnCatalog={
  car:[['car','Saloon'],['suv','SUV'],['pickup','Pickup'],['sports','Sports car'],['electric','Electric car'],['taxi','Taxi'],['van','Delivery van']],
  bike:[['bicycle','Bicycle'],['scooter','Scooter']],
  plane:[['cessna172','Cessna 172'],['boeing737','Boeing 737'],['f16','F-16 Fighting Falcon']],
+ helicopter:[['lightHelicopter','Light helicopter']],
  bus:[['bus','City bus'],['coach','Long-distance coach']],
  truck:[['truck','Freight truck'],['garbage','Refuse truck'],['fire','Fire engine']]
 };
@@ -1503,9 +1534,9 @@ function makePlane(type='cessna172'){
 }
 
 function addVehicle(kind,x,z,yaw,usable=true,color=0x397f94,simpleTraffic=false,aircraftType='cessna172'){
- const model=kind==='car'?(simpleTraffic?makeTrafficCar(color,aircraftType):makeCar(color)):kind==='bike'?(aircraftType==='scooter'?makeScooter():makeBike()):kind==='boat'?makeBoat(aircraftType,color):makePlane(aircraftType);
- model.group.position.set(x,kind==='plane'?1:kind==='boat' ? .1 : 0,z);model.group.rotation.y=yaw;scene.add(model.group);
- const item={kind,group:model.group,model,speed:0,yaw,usable,traffic:false,color,vehicleType:kind==='plane'||kind==='boat'?aircraftType:kind==='bike'?(aircraftType==='scooter'?'scooter':'bicycle'):simpleTraffic?aircraftType:'car',planeType:kind==='plane'?aircraftType:null,aimYaw:yaw,aimPitch:0,aimX:0,aimY:0,bank:0,verticalSpeed:0,throttle:0,rollInput:0,pitchInput:0,rollRate:0,pitchRate:0,stalled:false,stallWarning:false,route:null,routeIndex:0,pitch:0,lean:0,damage:0,health:100,phase:0,axis:'x',direction:1,lane:0};
+ const model=kind==='car'?(simpleTraffic?makeTrafficCar(color,aircraftType):makeCar(color)):kind==='bike'?(aircraftType==='scooter'?makeScooter():makeBike()):kind==='boat'?makeBoat(aircraftType,color):kind==='helicopter'?makeHelicopter(color):makePlane(aircraftType);
+ model.group.position.set(x,kind==='plane'||kind==='helicopter'?2:kind==='boat' ? .1 : 0,z);model.group.rotation.y=yaw;scene.add(model.group);
+ const item={kind,group:model.group,model,speed:0,yaw,usable,traffic:false,color,vehicleType:kind==='plane'||kind==='boat'?aircraftType:kind==='helicopter'?'helicopter':kind==='bike'?(aircraftType==='scooter'?'scooter':'bicycle'):simpleTraffic?aircraftType:'car',planeType:kind==='plane'?aircraftType:null,aimYaw:yaw,aimPitch:0,aimX:0,aimY:0,bank:0,verticalSpeed:0,throttle:0,collective:.52,forwardSpeed:0,rollInput:0,pitchInput:0,rollRate:0,pitchRate:0,stalled:false,stallWarning:false,route:null,routeIndex:0,pitch:0,lean:0,damage:0,health:100,phase:0,axis:'x',direction:1,lane:0};
  vehicles.push(item);return item;
 }
 const player=makeCharacter(0x327e91);scene.add(player.group);player.group.position.set(-12,0,-8);
