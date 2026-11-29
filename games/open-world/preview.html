@@ -258,25 +258,62 @@ function makeTrees(){
  const treeGeo=new THREE.CylinderGeometry(.18,.27,3.7,7);
  const canopyGeo=new THREE.ConeGeometry(2.7,6.4,8);
  const shrubGeo=new THREE.SphereGeometry(2.4,8,6);
- let seed=321;
- const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
- for(let i=0;i<420;i++){
+ let seed=321;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
+ for(let i=0;i<320;i++){
   let x,z;
-  if(i<240){x=-2250+rand()*550;z=250+rand()*1900;}
-  else if(i<320){x=900+rand()*1100;z=-2200+rand()*800;}
+  if(i<180){x=-2250+rand()*550;z=250+rand()*1900;}
+  else if(i<250){x=900+rand()*1100;z=-2200+rand()*800;}
   else{x=-2350+rand()*4700;z=-2350+rand()*4700;}
   if(Math.abs(x)<850&&Math.abs(z)<850)continue;
   if(x>780&&x<1700&&z>530&&z<1700)continue;
   if(Math.hypot(x-1850,z-1750)<430)continue;
   const scale=.75+rand()*1.1;
   const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);
-  const trunk=new THREE.Mesh(treeGeo,mats.trunk);trunk.scale.setScalar(scale);trunk.position.y=1.8*scale;trunk.castShadow=true;trunk.receiveShadow=true;g.add(trunk);
+  const trunk=new THREE.Mesh(treeGeo,mats.trunk);trunk.scale.setScalar(scale);trunk.position.y=1.8*scale;trunk.castShadow=false;g.add(trunk);
   const crown=new THREE.Group();crown.position.y=4.4*scale;g.add(crown);
-  const foliage=new THREE.Mesh(canopyGeo,mats.tree);foliage.scale.set(scale,scale,scale);foliage.position.y=1.1*scale;foliage.castShadow=true;foliage.receiveShadow=true;crown.add(foliage);
-  const low=new THREE.Mesh(shrubGeo,mats.tree);low.scale.set(.85*scale,.7*scale,.85*scale);low.position.y=2.2*scale;low.castShadow=true;low.receiveShadow=true;crown.add(low);
+  const foliage=new THREE.Mesh(canopyGeo,mats.tree);foliage.scale.set(scale,scale,scale);foliage.position.y=1.1*scale;foliage.castShadow=false;crown.add(foliage);
+  const low=new THREE.Mesh(shrubGeo,mats.tree);low.scale.set(.85*scale,.7*scale,.85*scale);low.position.y=2.2*scale;low.castShadow=false;crown.add(low);
   trees.push({group:g,crown,x,z,scale,phase:rand()*6.28,fall:0,falling:false,fallen:false});
  }
- // Hedges and small field boundaries.
+}
+function makeStreetTrees(){
+ // Instancing adds hundreds of trees using only two draw calls.
+ const spots=[],seen=new Set();
+ const add=(x,z)=>{
+  const key=Math.round(x)+":"+Math.round(z);
+  if(seen.has(key))return;seen.add(key);
+  spots.push({x,z,scale:.82+((spots.length*37)%29)/100});
+ };
+ for(let p=-800;p<=800;p+=200){
+  for(const side of [-1,1])for(let along=-780;along<=780;along+=34){
+   if(Math.abs((along+800)%200)<20)continue;
+   add(p+side*12,along);add(along,p+side*12);
+  }
+ }
+ for(let p=850;p<=1550;p+=140){
+  for(const side of [-1,1])for(let along=610;along<=1600;along+=32){
+   if(Math.abs((along-600)%140)<18)continue;
+   add(p+side*10,along);
+  }
+ }
+ for(let p=600;p<=1580;p+=140){
+  for(const side of [-1,1])for(let along=860;along<=1650;along+=32){
+   if(Math.abs((along-850)%140)<18)continue;
+   add(along,p+side*10);
+  }
+ }
+ const dummy=new THREE.Object3D();
+ const trunkGeometry=new THREE.CylinderGeometry(.17,.24,3.5,6);
+ const crownGeometry=new THREE.ConeGeometry(2.55,5.8,7);
+ const trunks=new THREE.InstancedMesh(trunkGeometry,mats.trunk,spots.length);
+ const crowns=new THREE.InstancedMesh(crownGeometry,mats.tree,spots.length);
+ trunks.castShadow=false;crowns.castShadow=false;trunks.receiveShadow=false;crowns.receiveShadow=false;
+ spots.forEach((tree,i)=>{
+  dummy.position.set(tree.x,1.75*tree.scale,tree.z);dummy.scale.setScalar(tree.scale);dummy.rotation.set(0,0,0);dummy.updateMatrix();trunks.setMatrixAt(i,dummy.matrix);
+  dummy.position.set(tree.x,4.25*tree.scale,tree.z);dummy.updateMatrix();crowns.setMatrixAt(i,dummy.matrix);
+ });
+ trunks.instanceMatrix.needsUpdate=true;crowns.instanceMatrix.needsUpdate=true;
+ scene.add(trunks,crowns);
 }
 function makeTrafficLights(){
  const pole=mat(0x323c40,.7,.35);
@@ -290,7 +327,7 @@ function makeTrafficLights(){
 }
 const signalMeshes=[];
 function makeWorld(){
- makeGround();makeDowntown();makeResidential();makeAirport();makeTrees();makeTrafficLights();
+ makeGround();makeDowntown();makeResidential();makeAirport();makeTrees();makeStreetTrees();makeTrafficLights();
 }
 function makeCharacter(shirt=0x3a7894){
  const group=new THREE.Group(),body=mat(shirt,.9),skin=mat(0xd2a783),trousers=mat(0x263541,.95);
@@ -308,46 +345,60 @@ function makeCharacter(shirt=0x3a7894){
  return {group,leftLeg,rightLeg,leftArm,rightArm};
 }
 function makeCar(color=0x397f94){
- const group=new THREE.Group(),paint=mat(color,.32,.24),glass=mat(0x739daa,.2,.24),black=mat(0x111619,.9),rubber=mat(0x141719,.98),chrome=mats.chrome;
- const wheels=[],frontPivots=[];
- // Body shell: lower sill, cabin, bonnet and boot create a recognisable saloon silhouette.
- addBox(group,0,.68,0,4.55,.65,2.03,paint);
- addBox(group,0,1.08,.76,1.7,.44,.54,paint);
- addBox(group,0,1.05,-.76,1.1,.38,.5,paint);
- const cabin=new THREE.Mesh(new THREE.BoxGeometry(2.3,.92,1.72),glass);cabin.position.set(0,1.57,-.06);group.add(cabin);
- addBox(group,0,2.02,-.06,2.05,.12,1.56,paint);
- addBox(group,0,.39,1.03,4.18,.2,.16,black);
- addBox(group,0,.38,-1.03,4.18,.2,.16,black);
- addBox(group,0,.72,1.08,1.05,.18,.07,chrome);
+ const group=new THREE.Group(),paint=mat(color,.32,.24),glass=mat(0x739daa,.2,.24),black=mat(0x111619,.9),rubber=mats.rubber,chrome=mats.chrome;
+ const wheels=[],frontPivots=[],doorPivots=[];
+ // Long axis is local Z (bonnet forward, boot rear); X is the car's width.
+ addBox(group,0,.65,0,2.02,.58,4.45,paint);
+ addBox(group,0,.91,1.35,1.9,.34,1.25,paint);
+ addBox(group,0,.9,-1.56,1.86,.33,.86,paint);
+ addBox(group,0,.38,0,1.82,.2,4.1,black);
+ addBox(group,0,1.94,-.13,1.78,.15,2.18,paint);
+ const windscreen=addBox(group,0,1.48,1.02,1.62,.72,.075,glass);windscreen.rotation.x=.42;
+ const rearGlass=addBox(group,0,1.47,-1.26,1.6,.68,.075,glass);rearGlass.rotation.x=-.42;
  for(const side of [-1,1]){
-  addBox(group,side*1.08,1.55,.04,.16,.3,.26,paint);
-  addBox(group,side*2.18,.78,0,.16,.2,1.65,paint);
-  addBox(group,side*1.45,1.08,.05,.14,.58,.12,black);
-  addBox(group,side*1.45,1.08,-.7,.14,.58,.12,black);
-  addBox(group,side*1.45,1.08,.72,.14,.58,.12,black);
-  addBox(group,side*2.29,.85,.73,.07,.2,.34,mats.white);
-  addBox(group,side*2.29,.84,-.73,.07,.2,.34,mat(0xb43e33));
+  addBox(group,side*.91,1.48,-.12,.055,.62,1.88,glass);
+  addBox(group,side*.92,1.45,.82,.08,.72,.13,black);
+  addBox(group,side*.92,1.45,-1.05,.08,.72,.13,black);
+  const hinge=new THREE.Group();hinge.position.set(side*1.01,.87,.8);group.add(hinge);
+  addBox(hinge,0,0,-.72,.08,.52,1.42,paint);
+  addBox(hinge,side*.045,.12,-.72,.025,.055,.24,chrome);
+  doorPivots.push(hinge);
  }
- // Front grille, bumper, lights and registration plate.
- addBox(group,0,.7,1.105,1.2,.3,.08,black);
- addBox(group,0,.48,1.1,1.5,.13,.14,chrome);
+ // Seats and cockpit controls remain visible through the low-opacity glazing.
+ for(const z of [.38,-.78])for(const x of [-.48,.48]){
+  addBox(group,x,.78,z,.7,.2,.78,black);
+  addBox(group,x,1.16,z-.24,.7,.78,.2,mat(0x35464b,.95));
+ }
+ addBox(group,0,1.12,.79,1.82,.25,.28,black);
+ addBox(group,0,.83,.12,.34,.42,.5,black);
+ const steeringColumn=new THREE.Mesh(new THREE.CylinderGeometry(.045,.055,.42,8),black);
+ steeringColumn.rotation.x=Math.PI/2;steeringColumn.position.set(-.5,1.12,.66);group.add(steeringColumn);
+ const steeringWheel=new THREE.Group();steeringWheel.position.set(-.5,1.31,.79);group.add(steeringWheel);
+ const wheelRing=new THREE.Mesh(new THREE.TorusGeometry(.25,.035,7,16),black);steeringWheel.add(wheelRing);
+ addBox(steeringWheel,0,0,0,.07,.43,.055,chrome);
+ addBox(group,.28,.83,.12,.12,.42,.12,chrome);
+ // Front grille, bumpers, headlights and tail lamps.
+ addBox(group,0,.52,2.25,2.12,.16,.16,black);
+ addBox(group,0,.53,-2.24,2.08,.16,.16,black);
+ addBox(group,0,.79,2.23,.92,.3,.07,black);
+ addBox(group,0,.49,2.31,1.25,.11,.05,chrome);
  for(const side of [-1,1]){
-  addBox(group,side*1.65,.91,1.06,.48,.19,.1,mats.white);
-  addBox(group,side*1.65,.48,-1.06,.44,.13,.08,mat(0xb63f34));
+  addBox(group,side*.7,1.0,2.22,.46,.2,.07,mats.white);
+  addBox(group,side*.72,.95,-2.22,.42,.19,.07,mat(0xb63f34));
+  addBox(group,side*.45,1.19,2.22,.16,.08,.05,mat(0xe9d8a1));
  }
- const wheelGeo=new THREE.CylinderGeometry(.43,.43,.3,18),rimGeo=new THREE.CylinderGeometry(.23,.23,.315,12);
- for(const x of [-1.56,1.56])for(const z of [-.95,.95]){
+ const tyreGeo=new THREE.CylinderGeometry(.43,.43,.3,16),rimGeo=new THREE.CylinderGeometry(.23,.23,.315,10);
+ for(const x of [-1.02,1.02])for(const z of [-1.48,1.48]){
   const pivot=new THREE.Group();pivot.position.set(x,.43,z);group.add(pivot);
-  const wheel=new THREE.Mesh(wheelGeo,rubber);wheel.rotation.z=Math.PI/2;pivot.add(wheel);
+  const tyre=new THREE.Mesh(tyreGeo,rubber);tyre.rotation.z=Math.PI/2;pivot.add(tyre);
   const rim=new THREE.Mesh(rimGeo,chrome);rim.rotation.z=Math.PI/2;pivot.add(rim);
   for(let j=0;j<5;j++){
    const angle=j*Math.PI*2/5;
-   const spoke=addBox(pivot,0,.0,0,.06,.31,.045,chrome);spoke.position.set(0,Math.cos(angle)*.12,Math.sin(angle)*.12);
+   const spoke=addBox(pivot,0,0,0,.045,.29,.04,chrome);spoke.position.set(0,Math.cos(angle)*.12,Math.sin(angle)*.12);
   }
-  wheels.push(wheel);if(z>0)frontPivots.push(pivot);
+  wheels.push(tyre);if(z>0)frontPivots.push(pivot);
  }
- const damagePanel=addBox(group,0,.76,1.12,3.9,.14,.16,paint);
- return {group,wheels,frontPivots,damagePanel,paint};
+ return {group,wheels,frontPivots,doorPivots,steeringWheel,paint};
 }
 function makeBike(){
  const group=new THREE.Group(),wheels=[],frame=mat(0x3299a5,.55,.18);
@@ -390,8 +441,11 @@ const aircraft=addVehicle('plane',1850,1750,Math.PI/2,true);
 function addTraffic(){
  for(let i=0;i<14;i++){
   const axis=i%2?'z':'x',dir=i%4<2?1:-1,lane=(Math.floor(i/4)%2?4:-4);
-  const v=addVehicle('car',axis==='x'?-900+i*120:lane,axis==='z'?-900+i*135:lane,0,false,[0x8b9fa9,0xb4aa90,0x7e9b85,0x3c5966][i%4]);
+  const v=addVehicle('car',axis==='x'?-900+i*120:lane,axis==='z'?-900+i*135:lane,0,true,[0x8b9fa9,0xb4aa90,0x7e9b85,0x3c5966][i%4]);
   v.traffic=true;v.axis=axis;v.direction=dir;v.lane=lane;v.speed=7+(i%4)*1.6;
+  const driver=makeCharacter([0x80634f,0x4e7182,0x866c9b,0x657b58][i%4]);
+  driver.group.scale.setScalar(.62);driver.group.position.set(-.43,.3,-.18);driver.group.rotation.y=Math.PI;
+  v.group.add(driver.group);v.driver=driver;
  }
  for(let i=0;i<6;i++){
   const v=addVehicle('bike',-700+i*230,-22,0,false);
@@ -399,7 +453,6 @@ function addTraffic(){
   cyclists.push(v);
  }
 }
-addTraffic();
 function addPedestrians(){
  for(let i=0;i<40;i++){
   const actor=makeCharacter([0x3c7187,0x9a694b,0x617e59,0x7a668f,0xb28a51][i%5]);scene.add(actor.group);
