@@ -1423,6 +1423,12 @@ function addTraffic(){
 function ensureTrafficNearPlayer(){
  if(trafficDensity<=.02)return;
  const position=currentVehicle?currentVehicle.group.position:player.group.position;
+ for(let i=vehicles.length-1;i>=0;i--){
+  const old=vehicles[i];
+  if(old.localTraffic&&old!==currentVehicle&&Math.hypot(old.group.position.x-position.x,old.group.position.z-position.z)>650){
+   scene.remove(old.group);vehicles.splice(i,1);
+  }
+ }
  const residential=position.x>760&&position.x<1740&&position.z>520&&position.z<1710;
  const downtown=Math.abs(position.x)<860&&Math.abs(position.z)<860;
  if(!residential&&!downtown)return;
@@ -1449,7 +1455,7 @@ function ensureTrafficNearPlayer(){
   const type=fleet[(Math.floor(Math.abs(along+lane)/37)+index)%fleet.length];
   const yaw=axis==='x'?(direction>0?Math.PI/2:-Math.PI/2):(direction>0?0:Math.PI);
   const vehicle=addVehicle('car',x,z,yaw,true,colours[index%colours.length],true,type);
-  vehicle.traffic=true;vehicle.axis=axis;vehicle.direction=direction;vehicle.lane=lane;
+  vehicle.traffic=true;vehicle.localTraffic=true;vehicle.axis=axis;vehicle.direction=direction;vehicle.lane=lane;
   vehicle.speed=5.5+(index%4)*1.7;vehicle.cruiseSpeed=vehicle.speed;
   vehicle.trafficSpacing=spacing;vehicle.trafficOffset=offset;vehicle.trafficMin=min;vehicle.trafficMax=max;vehicle.ignoreSignals=residential;
  };
@@ -2228,7 +2234,7 @@ function buildPublicInterior(){
  addBox(publicInterior,-6.3,2.0,-8.62,1.85,1.95,.05,mat(0x344f57,.6));
  // A second elevator pad cycles real interior floors in tall buildings.
  const elevatorPanel=addBox(publicInterior,2.8,1.35,-8.35,.28,.55,.12,mat(0x263b42,.55));
- registerInteriorInteractable(publicInterior,'elevator','Elevator panel',2.8,-7.65,elevatorPanel,{});
+ registerInteriorInteractable(publicInterior,'elevator','Elevator panel',2.8,-7.65,elevatorPanel,{floor:1});
  const shopDrawer=new THREE.Group();shopDrawer.position.set(-3,.55,2.05);publicInterior.add(shopDrawer);
  addBox(shopDrawer,0,0,0,1.1,.35,.65,wood);
  addBox(shopDrawer,0,0,.35,.15,.06,.08,mats.chrome);
@@ -2453,7 +2459,12 @@ function spawnSelectedVehicle(){
  const colourMap={car:0x397f94,suv:0x697e88,pickup:0x9a7859,sports:0x9a3e39,electric:0x5f9d91,taxi:0xd8b54e,van:0x9aa7a4,
   cessna172:0xe8e8dd,boeing737:0xe9eceb,f16:0x69766b,bus:0x3c7382,coach:0x627b89,truck:0x9ba39e,garbage:0x5d7861,fire:0xc44338};
  const vehicle=addVehicle(isPlane?'plane':'car',position.x,position.z,heading,true,colourMap[type]||0x397f94,true,type);
- vehicle.traffic=false;vehicle.usable=true;vehicle.speed=0;vehicle.cruiseSpeed=0;vehicle.group.visible=true;
+ const earlierSpawns=vehicles.filter(v=>v.spawned);
+ if(earlierSpawns.length>=12){
+  const oldest=earlierSpawns.find(v=>v!==currentVehicle);
+  if(oldest){scene.remove(oldest.group);vehicles.splice(vehicles.indexOf(oldest),1);}
+ }
+ vehicle.spawned=true;vehicle.traffic=false;vehicle.usable=true;vehicle.speed=0;vehicle.cruiseSpeed=0;vehicle.group.visible=true;
  if(isPlane){vehicle.group.position.y=1;vehicle.throttle=0;vehicle.verticalSpeed=0;vehicle.stalled=false;}
  showVehicleSpawn(false);
  $('prompt').textContent='Spawned '+(spawnCatalog[category].find(item=>item[0]===type)?.[1]||type)+' nearby';
@@ -2639,7 +2650,8 @@ function updateVehicle(v,dt,now){
   if(keys.has('ArrowDown'))v.pitchInput=clamp(v.pitchInput-dt*.7,-1,1);
   const speedRatio=v.speed/spec.stallSpeed;
   const thrust=spec.acceleration*v.throttle;
-  const drag=spec.acceleration*(.08+.78*speedRatio*speedRatio);
+  const cruiseRatio=v.speed/spec.maxSpeed;
+  const drag=spec.acceleration*(.06+.88*cruiseRatio*cruiseRatio);
   const inducedDrag=spec.acceleration*spec.inducedDrag/(speedRatio*speedRatio+.12);
   v.speed=clamp(v.speed+(thrust-drag-inducedDrag)*dt,0,spec.maxSpeed);
   v.rollInput=clamp(v.rollInput+steer*dt*.45,-1,1);
