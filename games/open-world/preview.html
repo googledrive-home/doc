@@ -1028,7 +1028,14 @@ function makeTrees(){
 }
 function makeDenseForest(){
  const regions=[[-2440,-1010,120,2440],[-2440,-1010,-2440,-1560],[-1000,900,-2440,2440],[900,2440,-2440,2440]];
- const tileSize=800,treeTrunkGeometry=new THREE.CylinderGeometry(.2,.34,8.6,6),treeCrownGeometry=new THREE.ConeGeometry(4.25,10.8,7);
+ const tileSize=800,treeTrunkGeometry=new THREE.CylinderGeometry(.2,.34,8.6,6);
+ const canopyGeometries=[
+  new THREE.ConeGeometry(4.25,10.8,7),       // spruce
+  new THREE.SphereGeometry(4.5,7,5),          // broadleaf oak
+  new THREE.ConeGeometry(3.2,13.5,6),         // tall fir
+  new THREE.SphereGeometry(3.5,8,6)           // birch-like crown
+ ];
+ const bushGeometry=new THREE.DodecahedronGeometry(1,0),randBushGeometry=new THREE.IcosahedronGeometry(1,0);
  let seed=77421;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
  const addObstacle=(x,z)=>{
   const key=Math.floor(x/FOREST_CELL)+':'+Math.floor(z/FOREST_CELL);
@@ -1047,26 +1054,39 @@ function makeDenseForest(){
     const atAirport=(x>1300&&x<2400&&z>1540&&z<2180)||(x>1320&&x<2420&&z> -2300&&z< -1760);
     if(inCity||inResidential||inCommercial||inIndustrial||atAirport)continue;
     if(x>-2120&&x<760&&Math.abs(z-1018)<34)continue;
-    if(Math.hypot(x,z-1510)<390)continue;
-    if(x>-2120&&x<760&&Math.abs(z-1018)<34)continue;
-    if(Math.hypot(x,z-1510)<390)continue;
-    if(Math.hypot(x-740,z+1860)<300||isNavigableWater(x,z))continue;
-    spots.push({x,z,scale:.78+rand()*.55,tone:rand()});addObstacle(x,z);
+    if(Math.hypot(x,z-1510)<390||Math.hypot(x-740,z+1860)<300||isNavigableWater(x,z))continue;
+    spots.push({x,z,scale:.78+rand()*.55,tone:rand(),species:Math.floor(rand()*4)});addObstacle(x,z);
    }
    if(!spots.length)continue;
    const trunks=new THREE.InstancedMesh(treeTrunkGeometry,mats.trunk,spots.length);
-   const crowns=new THREE.InstancedMesh(treeCrownGeometry,mats.tree,spots.length);
-   trunks.castShadow=false;crowns.castShadow=false;trunks.receiveShadow=false;crowns.receiveShadow=false;
-   trunks.instanceMatrix.setUsage(THREE.StaticDrawUsage);crowns.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-   const dummy=new THREE.Object3D();
-   spots.forEach((tree,i)=>{
-    dummy.position.set(tree.x,4.25*tree.scale,tree.z);dummy.scale.setScalar(tree.scale);dummy.rotation.set(0,tree.tone*Math.PI*2,0);dummy.updateMatrix();trunks.setMatrixAt(i,dummy.matrix);
-    dummy.position.set(tree.x,8.55*tree.scale,tree.z);dummy.scale.setScalar(tree.scale);dummy.updateMatrix();crowns.setMatrixAt(i,dummy.matrix);
-    const palette=[0x315d36,0x426d43,0x52784a,0x365f40];crowns.setColorAt(i,new THREE.Color(palette[Math.floor(tree.tone*palette.length)]));
+   const crownMeshes=canopyGeometries.map((geometry)=>new THREE.InstancedMesh(geometry,mats.tree,Math.max(1,spots.filter(t=>t.species===canopyGeometries.indexOf(geometry)).length)));
+   const bushSpots=spots.filter((_,i)=>i%2===0);
+   const bushes=new THREE.InstancedMesh(bushGeometry,mat(0x456c3e,.98),bushSpots.length);
+   const lowShrubs=new THREE.InstancedMesh(randBushGeometry,mat(0x66814b,.98),bushSpots.length);
+   trunks.castShadow=false;trunks.receiveShadow=false;trunks.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+   for(const mesh of [...crownMeshes,bushes,lowShrubs]){mesh.castShadow=false;mesh.receiveShadow=false;mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);}
+   const dummy=new THREE.Object3D(),palette=[0x315d36,0x426d43,0x52784a,0x365f40,0x597749,0x456b45];
+   const cursor=[0,0,0,0];
+   spots.forEach((tree)=>{
+    dummy.position.set(tree.x,4.25*tree.scale,tree.z);dummy.scale.setScalar(tree.scale);dummy.rotation.set(0,tree.tone*Math.PI*2,0);dummy.updateMatrix();trunks.setMatrixAt(cursor[0]++,dummy.matrix);
    });
-   trunks.instanceMatrix.needsUpdate=true;crowns.instanceMatrix.needsUpdate=true;if(crowns.instanceColor)crowns.instanceColor.needsUpdate=true;
-   trunks.computeBoundingSphere();crowns.computeBoundingSphere();scene.add(trunks,crowns);
-   forestTiles.push({x:(tileX+endX)*.5,z:(tileZ+endZ)*.5,trunks,crowns});
+   const speciesOffsets=[0,0,0,0];
+   spots.forEach(tree=>{
+    const species=tree.species,mesh=crownMeshes[species],index=speciesOffsets[species]++;
+    dummy.position.set(tree.x,tree.species===2?9.1*tree.scale:8.35*tree.scale,tree.z);
+    dummy.scale.set(tree.scale*(species===1?.95:species===2?.8:1),tree.scale*(species===1?.82:species===2?1.35:1),tree.scale*(species===1?.95:species===2?.8:1));
+    dummy.rotation.set(0,tree.tone*Math.PI*2,0);dummy.updateMatrix();mesh.setMatrixAt(index,dummy.matrix);
+    mesh.setColorAt(index,new THREE.Color(palette[Math.floor(tree.tone*palette.length)]));
+   });
+   bushSpots.forEach((tree,i)=>{
+    const scale=.75+rand()*.85;
+    dummy.position.set(tree.x+(rand()-.5)*7,.85*scale,tree.z+(rand()-.5)*7);dummy.scale.set(2.2*scale,1.45*scale,2.0*scale);dummy.rotation.set(rand()*.1,rand()*Math.PI*2,rand()*.1);dummy.updateMatrix();bushes.setMatrixAt(i,dummy.matrix);
+    dummy.position.set(tree.x+(rand()-.5)*9,.45*scale,tree.z+(rand()-.5)*9);dummy.scale.set(1.5*scale,.55*scale,1.3*scale);dummy.updateMatrix();lowShrubs.setMatrixAt(i,dummy.matrix);
+   });
+   trunks.instanceMatrix.needsUpdate=true;trunks.computeBoundingSphere();
+   for(const mesh of [...crownMeshes,bushes,lowShrubs]){mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;}
+   scene.add(trunks,...crownMeshes,bushes,lowShrubs);
+   forestTiles.push({x:(tileX+endX)*.5,z:(tileZ+endZ)*.5,trunks,crowns:crownMeshes,bushes,lowShrubs});
   }
  }
 }
@@ -1074,7 +1094,9 @@ function updateForestLOD(){
  const pos=currentVehicle?currentVehicle.group.position:player.group.position;
  for(const tile of forestTiles){
   const distance=Math.hypot(pos.x-tile.x,pos.z-tile.z);
-  tile.trunks.visible=distance<1750;tile.crowns.visible=distance<4200;
+  tile.trunks.visible=distance<1750;
+  for(const crown of tile.crowns)crown.visible=distance<4200;
+  tile.bushes.visible=distance<1150;tile.lowShrubs.visible=distance<720;
  }
 }
 function makeStreetTrees(){
