@@ -64,7 +64,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
     <div class="brand">OPEN <span>WORLD</span></div>
     <span class="pill">5 KM × 5 KM</span><span class="pill" id="zone">DOWNTOWN</span><span class="pill" id="clock">12:00</span><span class="pill" id="weatherLabel">CLEAR</span>
     <div class="spacer"></div>
-    <button id="missionBtn">Missions · F2</button><button id="settingsBtn">Settings</button><button id="pauseBtn">Pause</button><button id="exitBtn">Exit</button>
+    <button id="missionBtn">Missions · F2</button><button id="ideasBtn">10 ideas</button><button id="settingsBtn">Settings</button><button id="pauseBtn">Pause</button><button id="exitBtn">Exit</button>
   </div>
   <div class="side panel">
     <h3>Free roam · <span id="mode">On foot</span></h3>
@@ -142,26 +142,33 @@ const mats={
  sidewalkLine:mat(0xbbbdb0)
 };
 const addBox=(parent,x,y,z,w,h,d,material)=>{
- const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;
+ const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);mesh.position.set(x,y,z);mesh.castShadow=false;mesh.receiveShadow=false;parent.add(mesh);return mesh;
 };
-const buildings=[],trees=[],vehicles=[],pedestrians=[],cyclists=[],rainDrops=[];
+const buildings=[],trees=[],vehicles=[],pedestrians=[],cyclists=[],rainDrops=[],ejectedDrivers=[];
+const houseInterior=new THREE.Group();houseInterior.visible=false;scene.add(houseInterior);
+let insideHouse=null,houseTransition=null,houseDoorPivot=null,houseDoorAngle=0,houseDoorTarget=0;
+let cabinYaw=0,cabinPitch=0;
 function addBuilding(x,z,w,d,h,color,isHouse=false){
  const group=new THREE.Group();group.position.set(x,0,z);scene.add(group);
  const wall=mat(color,.9);
  const body=addBox(group,0,h/2,0,w,h,d,wall);
- const roof=addBox(group,0,h+.14,0,w*1.06,.28,d*1.06,mats.roof);
+ addBox(group,0,h+.14,0,w*1.06,.28,d*1.06,mats.roof);
  if(isHouse){
-  addBox(group,0,h*.38,d/2+.065,w*.17,h*.4,.12,mats.glass);
-  addBox(group,-w*.23,.72,d/2+.08,w*.13,1.38,.16,mats.dark);
-  addBox(group,w*.25,1.1,-d/2-.06,w*.28,.16,.12,mats.white);
+  addBox(group,-w*.25,h*.48,d/2+.065,w*.24,h*.25,.09,mats.glass);
+  addBox(group,w*.25,h*.48,d/2+.065,w*.24,h*.25,.09,mats.glass);
+  addBox(group,0,1.18,d/2+.09,w*.17,2.35,.13,mats.dark);
+  addBox(group,.12,1.18,d/2+.17,.07,.07,.06,mats.chrome);
+  addBox(group,0,h*.42,-d/2-.055,w*.34,h*.25,.09,mats.glass);
  }else{
-  const floors=Math.max(2,Math.floor(h/3.6));
-  for(let f=1;f<floors;f++){
-   for(const side of [-1,1])addBox(group,side*(w/2+.035),h*f/floors,0,.07,.76,d*.8,mats.glass);
-   addBox(group,0,h*f/floors,d/2+.035,w*.78,.76,.07,mats.glass);
+  const bands=Math.min(3,Math.max(1,Math.floor(h/14)));
+  for(let f=0;f<bands;f++){
+   const y=Math.min(h-1.2,2.6+f*Math.max(3.5,(h-4)/(bands||1)));
+   addBox(group,0,y,d/2+.045,w*.78,.72,.08,mats.glass);
+   addBox(group,w/2+.045,y,0,.08,.72,d*.68,mats.glass);
   }
  }
- buildings.push({x,z,w,d,h,group,body,wall,health:100,damaged:false});
+ const building={x,z,w,d,h,group,body,wall,health:100,damaged:false,isHouse};
+ buildings.push(building);
  return group;
 }
 function makeRoad(x,z,w,d,markings=true){
@@ -181,31 +188,37 @@ function makeGround(){
  const pos=geo.attributes.position;
  for(let i=0;i<pos.count;i++){
   const x=pos.getX(i),z=pos.getY(i);
-  const h=(Math.sin(x*.0014)*Math.cos(z*.0011)+Math.sin((x+z)*.0021)*.32)*4.5;
+  const city=(Math.abs(x)<900&&Math.abs(z)<900);
+  const residential=(x>820&&x<1740&&z>560&&z<1690);
+  const airport=(x>1440&&x<2250&&z>1600&&z<1880);
+  const h=(city||residential||airport)?0:(Math.sin(x*.0014)*Math.cos(z*.0011)+Math.sin((x+z)*.0021)*.32)*4.5;
   pos.setZ(i,h);
  }
  geo.computeVertexNormals();
- const ground=new THREE.Mesh(geo,mats.grass);ground.rotation.x=-Math.PI/2;ground.position.y=-.16;ground.receiveShadow=true;scene.add(ground);
+ const ground=new THREE.Mesh(geo,mats.grass);ground.rotation.x=-Math.PI/2;ground.position.y=-.16;ground.receiveShadow=false;scene.add(ground);
  for(let i=0;i<45;i++){
   const x=-2350+(i*397)%4700,z=-2350+(i*613)%4700;
   if(Math.abs(x)<850&&Math.abs(z)<850)continue;
   const patch=new THREE.Mesh(new THREE.CircleGeometry(75+(i%5)*18,18),i%2?mats.grass2:mats.grass);
-  patch.rotation.x=-Math.PI/2;patch.position.set(x,-.12,z);scene.add(patch);
+  patch.rotation.x=-Math.PI/2;patch.position.set(x,-.12,z);patch.receiveShadow=false;scene.add(patch);
  }
 }
 function makeDowntown(){
  for(let p=-800;p<=800;p+=200){makeRoad(p,0,16,1700);makeRoad(0,p,1700,16);}
- // Put every building in the middle of a block. The 100 m block centres leave the road reserve clear.
+ let seed=9127;
+ const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
+ const colours=[0x91a4aa,0x7d929b,0xb0b9b7,0x889da3,0x9dada8,0x8d9da4];
  for(let x=-800;x<=600;x+=200){
   for(let z=-800;z<=600;z+=200){
-   const downtown=Math.abs(x)<500&&Math.abs(z)<500;
-   const cx=x+100,cz=z+100;
-   const h=downtown?17+((Math.abs(x/200)+Math.abs(z/200))%5)*8:7;
-   const w=downtown?54:42,d=downtown?55:43;
-   addBuilding(cx,cz,w,d,h,downtown?[0x91a4aa,0x7d929b,0xb0b9b7,0x889da3][(Math.abs(x/200)+Math.abs(z/200))%4]:0xb9b6a8,!downtown);
+   for(let ix=0;ix<2;ix++)for(let iz=0;iz<2;iz++){
+    const cx=x+50+ix*100,cz=z+50+iz*100;
+    const downtown=Math.abs(cx)<500&&Math.abs(cz)<500;
+    const w=52+rand()*8,d=52+rand()*8;
+    const h=downtown?18+Math.floor(rand()*5)*5:9+Math.floor(rand()*4)*2.4;
+    addBuilding(cx,cz,w,d,h,colours[Math.floor(rand()*colours.length)],false);
+   }
   }
  }
- // Pedestrian paving and marked crossings at the main junction.
  for(const offset of [-14,14]){
   addBox(scene,0,.045,offset,1500,.05,2.6,mats.sidewalk);
   addBox(scene,offset,.045,0,2.6,.05,1500,mats.sidewalk);
@@ -216,19 +229,19 @@ function makeDowntown(){
  }
 }
 function makeResidential(){
- // District streets sit at 900–1600 m, homes are inset in each street block.
- for(let x=850;x<=1650;x+=140)makeRoad(x,1120,12,1120);
- for(let z=600;z<=1640;z+=140)makeRoad(1250,z,1000,12);
+ for(let x=850;x<=1550;x+=140)makeRoad(x,1120,12,1120);
+ for(let z=600;z<=1580;z+=140)makeRoad(1250,z,1000,12);
+ const houseColours=[0xc8b99e,0xaebfae,0xc1a58e,0xb6c4c8,0xc9ad91,0xb9b5a8];
  for(let x=850;x<1650;x+=140){
   for(let z=600;z<1640;z+=140){
-   const cx=x+70,cz=z+70;
-   addBuilding(cx,cz,34,38,5.8+(Math.abs((x+z)/140)%3)*.35,[0xc8b99e,0xaebfae,0xc1a58e,0xb6c4c8][Math.floor((x+z)/140)%4],true);
+   for(let ix=0;ix<2;ix++)for(let iz=0;iz<2;iz++){
+    const cx=x+35+ix*70,cz=z+35+iz*70;
+    const h=5.8+((Math.floor(x/140)+Math.floor(z/140)+ix+iz)%3)*.35;
+    addBuilding(cx,cz,34,38,h,houseColours[(Math.floor(x/140)+Math.floor(z/140)+ix+iz+12)%houseColours.length],true);
+   }
   }
  }
- // Country lanes and footpaths connect the residential area to the runway.
- makeRoad(1650,1120,12,1100,false);
- makeRoad(1820,1380,620,12,false);
- addBox(scene,1580,.04,1120,4,.06,1050,mats.sidewalk);
+ // The road-generated sidewalks stop at each junction instead of spanning over the carriageway.
 }
 function makeAirport(){
  const cx=1850,cz=1750;
