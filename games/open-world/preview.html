@@ -236,7 +236,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
   <header><div><h2>Town services & world tools</h2><p>Jobs, garage, homes, events, discoveries and the world editor.</p></div><button id="systemsClose">Close</button></header>
   <div class="systemsGrid">
    <section class="systemCard"><h3>Jobs & economy</h3><p id="jobStatus">No active job. Earn cash through deliveries and passenger runs.</p><div class="systemButtons"><button id="jobParcel">Parcel delivery · $90</button><button id="jobTaxi">Town taxi · $120</button><button id="jobBike">Cycle courier · $110</button></div></section>
-   <section class="systemCard"><h3>Garage & vehicle upgrades</h3><p id="garageStatus">Tune your current car or visit the downtown garage at (0, -880).</p><div class="systemButtons"><button id="upgradeEngine">Engine · $180</button><button id="upgradeTyres">Tyres · $120</button><button id="repairVehicle">Repair · $80</button><button id="paintVehicle">Change paint · $45</button><button id="buyCar">Buy second car · $900</button></div></section>
+   <section class="systemCard"><h3>Garage & vehicle upgrades</h3><p id="garageStatus">Tune your current car or visit the downtown garage at (0, -880).</p><div class="systemButtons"><button id="upgradeEngine">Engine · $180</button><button id="upgradeTyres">Tyres · $120</button><button id="upgradeHandling">Handling · $160</button><button id="upgradeWheels">Wheels · $130</button><button id="upgradeInterior">Interior · $110</button><button id="upgradeLights">Lights · $95</button><button id="upgradeBody">Body kit · $220</button><button id="repairVehicle">Repair · $80</button><button id="paintVehicle">Change paint · $45</button><button id="buyCar">Buy second car · $900</button></div></section>
    <section class="systemCard"><h3>Homes & personal space</h3><p id="homeStatus">Every residential home can be explored. Claim a home to save its style.</p><div class="systemButtons"><button id="claimHome">Claim nearby home · $450</button><button id="decorateHome">Change home style · $60</button><button id="homeWallpaper">Change wallpaper · $90</button><button id="homeFurniture">Move furniture · $80</button><button id="homeGarden">Customise garden · $130</button><button id="homeGarage">Build garage · $450</button></div></section>
    <section class="systemCard"><h3>Town events</h3><p id="eventStatus">Daily events rotate between the town square and the residential park.</p><div class="systemButtons"><button id="eventSprint">Start street sprint</button><button id="eventBike">Start cycle time trial</button><button id="eventMeet">Join evening car meet</button></div></section>
    <section class="systemCard"><h3>Exploration journal</h3><p id="discoveryStatus">Find glowing keepsakes around the map. Each discovery pays $35.</p><div class="systemButtons"><button id="journalButton">View discovery journal</button></div></section>
@@ -2063,7 +2063,7 @@ function saveProgress(){
   missionId:missionState.id,currentCheckpoint:missionState.currentCheckpoint,elapsed:missionState.elapsed,hoverHold:missionState.hoverHold||0,active:missionState.active,
   activeJob,worldDay,discovered:[...discovered],ownedHomes:[...ownedHomes],homeStyles,homeUpgrades,
   props:customWorldProps.map(p=>({id:p.id,type:p.type,x:p.x,z:p.z,rotation:p.rotation||0})),
-  vehicleUpgrades:vehicles.filter(v=>v.kind==='car'&&!v.traffic).map(v=>({x:v.group.position.x,z:v.group.position.z,engineLevel:v.engineLevel||0,tyreLevel:v.tyreLevel||0,paint:v.color||0x397f94,vehicleType:v.vehicleType||'car'}))
+  vehicleUpgrades:vehicles.filter(v=>v.kind==='car'&&!v.traffic).map(v=>({x:v.group.position.x,z:v.group.position.z,engineLevel:v.engineLevel||0,tyreLevel:v.tyreLevel||0,handlingLevel:v.handlingLevel||0,wheelLevel:v.wheelLevel||0,interiorLevel:v.interiorLevel||0,lightLevel:v.lightLevel||0,bodyKit:v.bodyKit||0,paint:v.color||0x397f94,vehicleType:v.vehicleType||'car'}))
  };
  try{localStorage.setItem(SAVE_KEY,JSON.stringify(payload));}catch(error){/* storage may be unavailable; keep this session playable */}
 }
@@ -2082,12 +2082,12 @@ function loadProgress(){
     let owned=vehicles.filter(v=>v.kind==='car'&&!v.traffic);
     saved.vehicleUpgrades.slice(owned.length,4).forEach((state,i)=>{
      const car=addVehicle('car',-30+i*7,18,0,true,Number.isFinite(state.paint)?state.paint:0x397f94,true,state.vehicleType||'car');
-     car.engineLevel=clamp(Number(state.engineLevel)||0,0,5);car.tyreLevel=clamp(Number(state.tyreLevel)||0,0,5);
+     car.engineLevel=clamp(Number(state.engineLevel)||0,0,5);car.tyreLevel=clamp(Number(state.tyreLevel)||0,0,5);car.handlingLevel=clamp(Number(state.handlingLevel)||0,0,5);car.wheelLevel=clamp(Number(state.wheelLevel)||0,0,5);car.interiorLevel=clamp(Number(state.interiorLevel)||0,0,5);car.lightLevel=clamp(Number(state.lightLevel)||0,0,5);car.bodyKit=clamp(Number(state.bodyKit)||0,0,5);
      car.color=Number.isFinite(state.paint)?state.paint:0x397f94;
     });
     owned=vehicles.filter(v=>v.kind==='car'&&!v.traffic);
     saved.vehicleUpgrades.slice(0,owned.length).forEach((state,i)=>{
-     const car=owned[i];car.engineLevel=clamp(Number(state.engineLevel)||0,0,5);car.tyreLevel=clamp(Number(state.tyreLevel)||0,0,5);
+     const car=owned[i];car.engineLevel=clamp(Number(state.engineLevel)||0,0,5);car.tyreLevel=clamp(Number(state.tyreLevel)||0,0,5);car.handlingLevel=clamp(Number(state.handlingLevel)||0,0,5);car.wheelLevel=clamp(Number(state.wheelLevel)||0,0,5);car.interiorLevel=clamp(Number(state.interiorLevel)||0,0,5);car.lightLevel=clamp(Number(state.lightLevel)||0,0,5);car.bodyKit=clamp(Number(state.bodyKit)||0,0,5);
      if(Number.isFinite(state.paint)){car.color=state.paint;car.model.paint.color.setHex(state.paint);}
      if(Number.isFinite(state.x)&&Number.isFinite(state.z))car.group.position.set(state.x,0,state.z);
     });
@@ -2360,12 +2360,30 @@ function upgradeCar(which){
  if(Math.hypot(pos.x,pos.z)>120){$('garageStatus').textContent='Visit the downtown garage near the town square (0, 0).';return;}
  const car=nearestOwnedCar();
  if(!car){$('garageStatus').textContent='Bring a player-owned car to the garage first.';return;}
- if(which==='engine'||which==='tyres'){
-  const level=which==='engine'?(car.engineLevel||0):(car.tyreLevel||0),cost=which==='engine'?180:120;
-  if(level>=5){$('garageStatus').textContent='That upgrade is already at level 5.';return;}
-  if(wallet<cost){$('garageStatus').textContent='Not enough cash for this upgrade.';return;}
-  wallet-=cost;if(which==='engine')car.engineLevel=level+1;else car.tyreLevel=level+1;
-  $('garageStatus').textContent=(which==='engine'?'Engine':'Tyre grip')+' upgraded to level '+(level+1)+'.';
+ const upgradeData={
+  engine:{field:'engineLevel',cost:180,label:'Engine power'},
+  tyres:{field:'tyreLevel',cost:120,label:'Tyre grip'},
+  handling:{field:'handlingLevel',cost:160,label:'Handling'},
+  wheels:{field:'wheelLevel',cost:130,label:'Wheel package'},
+  interior:{field:'interiorLevel',cost:110,label:'Interior trim'},
+  lights:{field:'lightLevel',cost:95,label:'Lighting package'},
+  body:{field:'bodyKit',cost:220,label:'Body kit'}
+ };
+ if(upgradeData[which]){
+  const item=upgradeData[which],level=car[item.field]||0;
+  if(level>=5){$('garageStatus').textContent=item.label+' is already at level 5.';return;}
+  if(wallet<item.cost){$('garageStatus').textContent=item.label+' costs $'+item.cost+'.';return;}
+  wallet-=item.cost;car[item.field]=level+1;
+  if(which==='body'&&car.model.group){
+   if(car.bodyKitMesh)car.model.group.remove(car.bodyKitMesh);
+   const kit=new THREE.Group(),trim=mat(0x283339,.54,.22),accent=mat(car.color||0x397f94,.32,.2);
+   addBox(kit,0,.44,2.35,2.22,.18,.34,trim);addBox(kit,0,.47,-2.34,2.16,.18,.32,trim);
+   addBox(kit,0,.84,1.55,1.8,.09,.3,accent);car.model.group.add(kit);car.bodyKitMesh=kit;
+  }
+  if(which==='lights'&&car.model.headlights)for(const lamp of car.model.headlights)lamp.intensity=Math.max(lamp.intensity,5+car.lightLevel*4);
+  if(which==='wheels'&&car.model.wheels)for(const wheel of car.model.wheels)wheel.scale.setScalar(1+car.wheelLevel*.035);
+  if(which==='interior'&&car.model.paint)car.model.paint.roughness=clamp(.32-car.interiorLevel*.035,.12,.32);
+  $('garageStatus').textContent=item.label+' upgraded to level '+(level+1)+'.';
  }else if(which==='repair'){
   if(car.damage<1){$('garageStatus').textContent='This car does not need repairs.';return;}
   if(wallet<80){$('garageStatus').textContent='Repair costs $80.';return;}
@@ -2376,7 +2394,7 @@ function upgradeCar(which){
   car.paintIndex=((car.paintIndex||0)+1)%paints.length;car.color=paints[car.paintIndex];car.model.paint.color.setHex(car.color);
   $('garageStatus').textContent='New paint applied.';
  }
- saveProgress();
+ $('wallet').textContent='$'+wallet.toLocaleString('en-GB');saveProgress();
 }
 function buySecondCar(){
  if(wallet<900){$('garageStatus').textContent='A second car costs $900.';return;}
@@ -3851,7 +3869,7 @@ $('pauseExit').onclick=()=>{saveProgress();location.href='../../index.html';};
 $('settings').addEventListener('input',applySettings);$('settings').addEventListener('change',applySettings);
 $('resetSettings').onclick=()=>{resetSettings();cameraSensitivity=1;cameraFollowDistance=10;cameraCollisionEnabled=true;adaptiveQuality=true;$('cameraSensitivity').value='100';$('cameraSensitivityText').textContent='100%';$('cameraDistance').value='10';$('cameraDistanceText').textContent='10 m';$('cameraCollision').checked=true;$('adaptiveQuality').checked=true;};
 $('jobParcel').onclick=()=>startJob('parcel');$('jobTaxi').onclick=()=>startJob('taxi');$('jobBike').onclick=()=>startJob('bike');
-$('upgradeEngine').onclick=()=>upgradeCar('engine');$('upgradeTyres').onclick=()=>upgradeCar('tyres');$('repairVehicle').onclick=()=>upgradeCar('repair');$('paintVehicle').onclick=()=>upgradeCar('paint');$('buyCar').onclick=buySecondCar;
+$('upgradeEngine').onclick=()=>upgradeCar('engine');$('upgradeTyres').onclick=()=>upgradeCar('tyres');$('upgradeHandling').onclick=()=>upgradeCar('handling');$('upgradeWheels').onclick=()=>upgradeCar('wheels');$('upgradeInterior').onclick=()=>upgradeCar('interior');$('upgradeLights').onclick=()=>upgradeCar('lights');$('upgradeBody').onclick=()=>upgradeCar('body');$('repairVehicle').onclick=()=>upgradeCar('repair');$('paintVehicle').onclick=()=>upgradeCar('paint');$('buyCar').onclick=buySecondCar;
 $('claimHome').onclick=claimNearbyHome;$('decorateHome').onclick=decorateNearbyHome;
 $('homeWallpaper').onclick=()=>upgradeHomeFeature('wallpaper');$('homeFurniture').onclick=()=>upgradeHomeFeature('furniture');$('homeGarden').onclick=()=>upgradeHomeFeature('garden');$('homeGarage').onclick=()=>upgradeHomeFeature('garage');
 $('eventSprint').onclick=()=>startJob('streetSprint');$('eventBike').onclick=()=>startJob('cycleTrial');$('eventMeet').onclick=()=>startJob('carMeet');
