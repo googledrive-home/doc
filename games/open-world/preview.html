@@ -208,6 +208,8 @@ function nearbyBuildings(x,z,range=1){
 }
 const houseInterior=new THREE.Group();houseInterior.visible=false;scene.add(houseInterior);
 let insideHouse=null,houseTransition=null,houseDoorPivot=null,houseDoorAngle=0,houseDoorTarget=0;
+let exteriorDoor=null,exteriorDoorPivot=null,exteriorDoorAngle=0,exteriorDoorTarget=0;
+let interiorInteractables=[],inventory=[],interiorToast='',stuckTimer=0;
 let cabinYaw=0,cabinPitch=0;
 function addBuilding(x,z,w,d,h,color,isHouse=false){
  const building={x,z,w,d,h,color,health:100,damaged:false,isHouse,visible:true,instanceMatrices:null,instanceIndices:null};
@@ -1198,10 +1200,58 @@ function cabinyawReset(){cabinYaw=0;cabinPitch=0;}
 
 function inBuilding(x,z,r){
  for(const b of nearbyBuildings(x,z,1)){
-  if(b===insideHouse)continue;
-  if(Math.abs(x-b.x)<b.w/2+r&&Math.abs(z-b.z)<b.d/2+r)return b;
+  if(b===insideHouse||b.visible===false)continue;
+  const withinX=Math.abs(x-b.x)<b.w/2+r,withinZ=Math.abs(z-b.z)<b.d/2+r;
+  if(!withinX||!withinZ)continue;
+  const doorWidth=b.doorWidth||(b.isHouse?2.8:4.4);
+  const atOpenDoor=b.doorOpen&&Math.abs(x-b.x)<doorWidth*.5+r*.35&&z>=b.z+b.d*.5-r;
+  if(atOpenDoor)continue;
+  return b;
  }
  return null;
+}
+function recoverPlayerFromBuilding(){
+ const p=player.group.position,r=.62;
+ for(let attempt=0;attempt<8;attempt++){
+  const b=inBuilding(p.x,p.z,r);if(!b)return true;
+  const exits=[
+   {d:p.x-(b.x-b.w/2-r),x:b.x-b.w/2-r-.08,z:p.z},
+   {d:(b.x+b.w/2+r)-p.x,x:b.x+b.w/2+r+.08,z:p.z},
+   {d:p.z-(b.z-b.d/2-r),x:p.x,z:b.z-b.d/2-r-.08},
+   {d:(b.z+b.d/2+r)-p.z,x:p.x,z:b.z+b.d/2+r+.08}
+  ].sort((a,b)=>a.d-b.d);
+  p.x=exits[0].x;p.z=exits[0].z;
+ }
+ return !inBuilding(p.x,p.z,r);
+}
+function movePlayerWithSlide(dx,dz,radius=.62){
+ const p=player.group.position;
+ recoverPlayerFromBuilding();
+ const oldX=p.x,oldZ=p.z;
+ const targetX=clamp(oldX+dx,-WORLD_HALF+10,WORLD_HALF-10);
+ if(!collideEntity(null,targetX,oldZ,radius,0))p.x=targetX;
+ const targetZ=clamp(oldZ+dz,-WORLD_HALF+10,WORLD_HALF-10);
+ if(!collideEntity(null,p.x,targetZ,radius,0))p.z=targetZ;
+ if(inBuilding(p.x,p.z,radius)){
+  p.x=oldX;p.z=oldZ;recoverPlayerFromBuilding();
+ }
+ return Math.hypot(p.x-oldX,p.z-oldZ)>0.0001;
+}
+function rescuePlayer(){
+ if(insideHouse){
+  player.group.position.set(insideHouse.x,0,insideHouse.z+1.2);
+  return;
+ }
+ recoverPlayerFromBuilding();
+ if(!inBuilding(player.group.position.x,player.group.position.z,.62))return;
+ const origin=player.group.position.clone();
+ for(let radius=2;radius<=42;radius+=2){
+  for(let i=0;i<16;i++){
+   const angle=i*Math.PI/8,x=origin.x+Math.cos(angle)*radius,z=origin.z+Math.sin(angle)*radius;
+   if(!inBuilding(x,z,.62)){player.group.position.set(x,0,z);return;}
+  }
+ }
+ player.group.position.set(-12,0,-8);
 }
 function nearTree(x,z,r){
  for(const t of trees){if(t.fallen||t.falling)continue;if(Math.hypot(x-t.x,z-t.z)<r+1.1)return t;}
@@ -1248,13 +1298,11 @@ function updateWalk(dt,now){
  if(keys.has('KeyA'))wish.add(r);if(keys.has('KeyD'))wish.sub(r);
  if(wish.lengthSq()>0){
   wish.normalize();const speed=keys.has('ShiftLeft')?8:4.7;
-  const nx=player.group.position.x+wish.x*speed*dt,nz=player.group.position.z+wish.z*speed*dt;
+  const dx=wish.x*speed*dt,dz=wish.z*speed*dt;
   if(insideHouse){
-   player.group.position.x=clamp(nx,insideHouse.x-6.8,insideHouse.x+6.8);
-   player.group.position.z=clamp(nz,insideHouse.z-7.6,insideHouse.z+7.6);
-  }else if(!collideEntity(null,nx,nz,.6,0)){
-   player.group.position.x=clamp(nx,-WORLD_HALF+10,WORLD_HALF-10);player.group.position.z=clamp(nz,-WORLD_HALF+10,WORLD_HALF-10);
-  }
+   player.group.position.x=clamp(player.group.position.x+dx,insideHouse.x-6.8,insideHouse.x+6.8);
+   player.group.position.z=clamp(player.group.position.z+dz,insideHouse.z-7.6,insideHouse.z+7.6);
+  }else movePlayerWithSlide(dx,dz,.62);
   player.group.rotation.y=lerp(player.group.rotation.y,Math.atan2(wish.x,wish.z),Math.min(1,dt*9));
  }
  const swing=Math.sin(now*.012)*.55*(wish.lengthSq()>0?1:0);
@@ -1501,7 +1549,8 @@ function updateSecondPlayer(dt,now){
  if(wish.lengthSq()>0){
   wish.normalize();
   const nx=playerTwo.group.position.x+wish.x*4.2*dt,nz=playerTwo.group.position.z+wish.z*4.2*dt;
-  if(!collideEntity(null,nx,nz,.6,0)){playerTwo.group.position.x=nx;playerTwo.group.position.z=nz;}
+  if(!inBuilding(nx,playerTwo.group.position.z,.62))playerTwo.group.position.x=nx;
+  if(!inBuilding(playerTwo.group.position.x,nz,.62))playerTwo.group.position.z=nz;
   playerTwo.group.rotation.y=Math.atan2(wish.x,wish.z);
  }
  const swing=Math.sin(now*.012)*.5*(wish.lengthSq()>0?1:0);
