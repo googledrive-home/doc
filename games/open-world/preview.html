@@ -1670,6 +1670,11 @@ function addPedestrians(){
 }
 addPedestrians();
 let currentVehicle=null,paused=false,mouseLocked=false,camMode=0,yaw=0,pitch=.24;
+function applyPlayerOutfit(){
+ if(!player)return;
+ player.shirtMaterial.color.setHex(playerOutfit.shirt);
+ player.backpack.visible=!!playerOutfit.backpack;
+}
 let weather='clear',timeOfDay=12,popDensity=.65,trafficDensity=.6,windStrength=.45,assist=true,season='summer',autoClock=true;
 let trafficClock=0,trafficSpawnClock=0,treeWindTime=0,mountState=null,daySeconds=0;
 const keys=new Set();
@@ -1693,6 +1698,70 @@ const jobMarkers=new THREE.Group();scene.add(jobMarkers);
 let activeJob=null,discovered=new Set(),ownedHomes=new Set(),homeStyles={},customWorldProps=[];
 let houseStyleMaterials=null,houseStyleIndex=0,worldPropSerial=0;
 const discoveryObjects=[];
+
+const shopCatalog=[
+ {id:'harbour-jacket',name:'Harbour jacket',kind:'outfit',price:120,description:'A blue jacket for exploring town.',shirt:0x426e8c},
+ {id:'woodland-hoodie',name:'Woodland hoodie',kind:'outfit',price:135,description:'A green everyday hoodie.',shirt:0x587d55},
+ {id:'sunset-hoodie',name:'Sunset hoodie',kind:'outfit',price:135,description:'An orange everyday hoodie.',shirt:0xb66d43},
+ {id:'backpack',name:'Explorer backpack',kind:'backpack',price:160,description:'A visible backpack accessory for your character.'},
+ {id:'camera',name:'Pocket camera',kind:'item',price:95,description:'A collectible camera for your inventory.'},
+ {id:'water-tagger',name:'Pocket water tagger',kind:'item',price:125,description:'A harmless splash toy with a visual-only water effect. It cannot hurt players.'},
+ {id:'bicycle',name:'City bicycle',kind:'vehicle',vehicleKind:'bike',vehicleType:'bicycle',price:240,color:0x3299a5,description:'A personal bicycle delivered outside the shop.'},
+ {id:'scooter',name:'Town scooter',kind:'vehicle',vehicleKind:'bike',vehicleType:'scooter',price:390,color:0x4d838d,description:'A compact scooter for short trips.'},
+ {id:'sportscar',name:'Sport coupé',kind:'vehicle',vehicleKind:'car',vehicleType:'sports',price:1850,color:0x9a3e39,description:'A quick personal car for your garage.'},
+ {id:'suv',name:'All-road SUV',kind:'vehicle',vehicleKind:'car',vehicleType:'suv',price:1450,color:0x697e88,description:'A roomy vehicle for longer journeys.'},
+ {id:'taxi',name:'Personal taxi',kind:'vehicle',vehicleKind:'car',vehicleType:'taxi',price:1120,color:0xd8b54e,description:'A city taxi you can keep and drive.'},
+ {id:'helicopter',name:'Light helicopter',kind:'vehicle',vehicleKind:'helicopter',vehicleType:'lightHelicopter',price:4200,color:0x617d83,description:'A personal helicopter with simple lift and directional flight controls.'}
+];
+function showShop(show){
+ $('shopPanel').classList.toggle('show',show);
+ if(show){if(document.pointerLockElement)document.exitPointerLock();renderShopCatalog();}
+}
+function renderShopCatalog(){
+ const grid=$('shopGrid');grid.replaceChildren();
+ const dealer=insideHouse?.type==='dealership';
+ $('shopTitle').textContent=dealer?'Motor House showroom':'Town market & personal shop';
+ $('shopSubtitle').textContent=dealer?'Choose a personal vehicle; it will be parked outside the dealership.':'Browse clothing, personal items, novelty toys and bikes.';
+ const items=shopCatalog.filter(item=>dealer?item.kind==='vehicle':item.kind!=='vehicle'||item.vehicleKind==='bike');
+ for(const item of items){
+  const card=document.createElement('article');card.className='shopProduct';
+  const heading=document.createElement('h3');heading.textContent=item.name;
+  const description=document.createElement('p');description.textContent=item.description;
+  const footer=document.createElement('footer'),price=document.createElement('b');price.textContent='$'+item.price.toLocaleString('en-GB');
+  const buy=document.createElement('button');buy.textContent=ownedShopItems.includes(item.id)?'Owned':'Buy';
+  buy.disabled=ownedShopItems.includes(item.id);
+  buy.addEventListener('click',()=>buyShopItem(item.id));
+  footer.append(price,buy);card.append(heading,description,footer);grid.append(card);
+ }
+ $('shopStatus').textContent='Wallet: $'+wallet.toLocaleString('en-GB')+' · Purchased items are saved locally.';
+}
+function buyShopItem(id){
+ const item=shopCatalog.find(entry=>entry.id===id);if(!item)return;
+ if(ownedShopItems.includes(id)){$('shopStatus').textContent='You already own '+item.name+'.';return;}
+ if(wallet<item.price){$('shopStatus').textContent='You need $'+(item.price-wallet).toLocaleString('en-GB')+' more for '+item.name+'.';return;}
+ if(item.kind==='vehicle'){
+  const count=vehicles.filter(v=>v.shopPurchased&&!v.traffic).length;
+  if(count>=8){$('shopStatus').textContent='Your personal garage is full (8 shop vehicles maximum).';return;}
+  const base=insideHouse?new THREE.Vector3(insideHouse.x,0,insideHouse.z+insideHouse.d*.5+24):player.group.position;
+  let spot=null;
+  for(let distance=8;distance<=54&&!spot;distance+=5)for(let step=0;step<12&&!spot;step++){
+   const angle=step*Math.PI/6,x=base.x+Math.sin(angle)*distance,z=base.z+Math.cos(angle)*distance;
+   if(inBuilding(x,z,4)||vehicles.some(v=>v.group.visible&&Math.hypot(v.group.position.x-x,v.group.position.z-z)<8))continue;
+   spot={x,z};
+  }
+  if(!spot){$('shopStatus').textContent='There is no clear parking space nearby. Try another shop or open area.';return;}
+  const vehicle=addVehicle(item.vehicleKind,spot.x,spot.z,0,true,item.color,item.vehicleKind==='car',item.vehicleType);
+  vehicle.shopPurchased=true;vehicle.vehicleType=item.vehicleType;vehicle.usable=true;vehicle.traffic=false;
+ }else if(item.kind==='outfit'){
+  playerOutfit.shirt=item.shirt;applyPlayerOutfit();inventory.push(item.name);ownedShopItems.push(item.id);
+ }else if(item.kind==='backpack'){
+  playerOutfit.backpack=true;applyPlayerOutfit();inventory.push(item.name);ownedShopItems.push(item.id);
+ }else{inventory.push(item.name);ownedShopItems.push(item.id);}
+ wallet=clamp(wallet-item.price,0,10000000);$('wallet').textContent='$'+wallet.toLocaleString('en-GB');
+ $('shopStatus').textContent='Purchased '+item.name+' for $'+item.price.toLocaleString('en-GB')+'.';
+ renderShopCatalog();saveProgress();
+}
+
 let worldDay=1;
 const calendarEvents=[
  {title:'Market deliveries',type:'parcel',hour:8},
@@ -1724,7 +1793,9 @@ function saveProgress(){
  const indoorExit=insideHouse?new THREE.Vector3(insideHouse.x,0,insideHouse.z+insideHouse.d*.5+3.4):null;
  const pos=indoorExit||(currentVehicle?currentVehicle.group.position:player.group.position);
  const payload={
-  version:2,wallet:Math.round(wallet),x:pos.x,z:pos.z,yaw,
+  version:3,wallet:Math.round(wallet),x:pos.x,z:pos.z,yaw,
+  inventory:[...new Set(inventory)],ownedShopItems:[...new Set(ownedShopItems)],playerOutfit,
+  ownedVehicles:vehicles.filter(v=>v.shopPurchased&&!v.traffic).map(v=>({kind:v.kind,vehicleType:v.vehicleType,x:v.group.position.x,z:v.group.position.z,yaw:v.yaw,color:v.color||0x397f94})),
   missionId:missionState.id,currentCheckpoint:missionState.currentCheckpoint,elapsed:missionState.elapsed,active:missionState.active,
   activeJob,worldDay,discovered:[...discovered],ownedHomes:[...ownedHomes],homeStyles,
   props:customWorldProps.map(p=>({id:p.id,type:p.type,x:p.x,z:p.z,rotation:p.rotation||0})),
@@ -1735,7 +1806,7 @@ function saveProgress(){
 function loadProgress(){
  try{
   const saved=JSON.parse(localStorage.getItem(SAVE_KEY)||localStorage.getItem('open-world-preview-v1')||'null');
-  if(!saved||![1,2].includes(saved.version))return;
+  if(!saved||![1,2,3].includes(saved.version))return;
   if(Number.isFinite(saved.wallet))wallet=clamp(Math.round(saved.wallet),0,10000000);
   if(Number.isFinite(saved.x)&&Number.isFinite(saved.z)&&Math.abs(saved.x)<=WORLD_HALF&&Math.abs(saved.z)<=WORLD_HALF)player.group.position.set(saved.x,0,saved.z);
   // Older saves may contain interior coordinates without an interior-state flag. Reject those.
@@ -1763,6 +1834,17 @@ function loadProgress(){
    ownedHomes=new Set(Array.isArray(saved.ownedHomes)?saved.ownedHomes:[]);
    homeStyles=saved.homeStyles&&typeof saved.homeStyles==='object'?saved.homeStyles:{};
    if(Array.isArray(saved.props))saved.props.slice(0,120).forEach(p=>createWorldProp(p.type,p.x,p.z,p.rotation||0,p.id,false));
+   inventory=Array.isArray(saved.inventory)?saved.inventory.filter(item=>typeof item==='string').slice(0,80):inventory;
+   ownedShopItems=Array.isArray(saved.ownedShopItems)?saved.ownedShopItems.filter(item=>typeof item==='string').slice(0,80):ownedShopItems;
+   if(saved.playerOutfit&&typeof saved.playerOutfit==='object'){
+    playerOutfit={shirt:Number.isFinite(saved.playerOutfit.shirt)?saved.playerOutfit.shirt:0x327e91,backpack:!!saved.playerOutfit.backpack};
+    applyPlayerOutfit();
+   }
+   if(Array.isArray(saved.ownedVehicles))saved.ownedVehicles.slice(0,8).forEach(state=>{
+    if(!state||!['car','bike','helicopter'].includes(state.kind)||!Number.isFinite(state.x)||!Number.isFinite(state.z))return;
+    const vehicle=addVehicle(state.kind,state.x,state.z,Number(state.yaw)||0,true,Number(state.color)||0x397f94,state.kind==='car',state.vehicleType||'car');
+    vehicle.shopPurchased=true;vehicle.vehicleType=state.vehicleType||vehicle.vehicleType;
+   });
   }
   if(activeJob)refreshJobMarker();
   const mission=missionDefinitions[saved.missionId];
@@ -2053,7 +2135,7 @@ function closestHouse(){
 }
 function closestBuildingEntrance(){
  if(insideHouse)return null;
- let best=null,bestDistance=12;const p=player.group.position;
+ let best=null,bestDistance=18;const p=player.group.position;
  for(const b of nearbyBuildings(p.x,p.z,1)){
   if(b.visible===false)continue;
   const doorZ=b.z+b.d*.5+2.6,d=Math.hypot(p.x-b.x,p.z-doorZ);
@@ -2106,7 +2188,7 @@ function animateEjectedDrivers(dt){
 }
 function enterHouse(house){
  if(insideHouse)return;
- house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;exteriorDoorAutoClose=.72;
+ house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;exteriorDoorAngle=1;exteriorDoorPivot.rotation.y=-1.35;exteriorDoorAutoClose=.72;
  insideHouse=house;
  if(insideHouse.type==='apartments')insideHouse.currentFloor=insideHouse.currentFloor||1;
  else insideHouse.currentFloor=1;
@@ -2115,7 +2197,7 @@ function enterHouse(house){
  if(house.isHouse)applyHouseStyle(homeStyles[houseKey(house)]??(house.style%4));
  else setPublicInteriorStyle(house);
  setBuildingVisible(house,false);
- houseDoorTarget=1;yaw=Math.PI;pitch=.12;
+ houseDoorTarget=1;houseDoorAngle=1;if(houseDoorPivot)houseDoorPivot.rotation.y=-1.25;yaw=Math.PI;pitch=.12;cameraOrbitYaw=0;cameraOrbitPitch=-.12;
  player.group.visible=true;player.group.position.set(house.x,0,house.z+1.2);
  player.group.position.y=house.isHouse||house.type!=='apartments'?0:(insideHouse.currentFloor-1)*3.6;
  player.group.rotation.y=Math.PI;
@@ -2124,7 +2206,7 @@ function enterHouse(house){
 function exitHouse(){
  if(!insideHouse)return;
  const house=insideHouse;
- house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;exteriorDoorAutoClose=.72;
+ house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;exteriorDoorAngle=1;exteriorDoorPivot.rotation.y=-1.35;exteriorDoorAutoClose=.72;
  setBuildingVisible(house,true);
  const interior=house.isHouse?houseInterior:publicInterior;
  interior.visible=false;interior.position.y=0;
@@ -2135,13 +2217,13 @@ function exitHouse(){
 function updateHouseTransition(dt){houseTransition=null;}
 let exteriorDoorAutoClose=0;
 function updateHouseDoor(dt){
- houseDoorAngle=approachAngle(houseDoorAngle,houseDoorTarget,dt*4.2);
+ houseDoorAngle=houseDoorTarget;
  if(houseDoorPivot)houseDoorPivot.rotation.y=-houseDoorAngle*1.25;
  if(exteriorDoorAutoClose>0){
   exteriorDoorAutoClose=Math.max(0,exteriorDoorAutoClose-dt);
   if(exteriorDoorAutoClose===0)exteriorDoorTarget=0;
  }
- exteriorDoorAngle=approachAngle(exteriorDoorAngle,exteriorDoorTarget,dt*4.2);
+ exteriorDoorAngle=exteriorDoorTarget;
  if(exteriorDoorPivot)exteriorDoorPivot.rotation.y=-exteriorDoorAngle*1.35;
  if(exteriorDoor&&exteriorDoorAutoClose===0&&exteriorDoorTarget===0&&exteriorDoorAngle<.01)clearExteriorDoor();
 }
@@ -2241,7 +2323,7 @@ function buildPublicInteriorVariants(){
  }
  addBox(shop,-1,.7,-4,2.8,.18,1.4,wood);addBox(shop,-1,1.1,-4,2.3,.7,.13,metal);
  const cashRegister=addBox(shop,-1,1.5,-4,1.0,.38,.75,dark);
- registerInteriorInteractable(publicInterior,'tv','Shop till',-1,-3.3,cashRegister,{on:false});
+ registerInteriorInteractable(publicInterior,'store','Browse shop catalogue',-1,-3.3,cashRegister,{});
  const cafe=publicInteriorVariants.cafe;
  addBox(cafe,-4,.85,-4,4,.25,1.1,wood);addBox(cafe,-4,1.26,-4,3.6,.6,.13,mat(0x777f7b,.65));
  addBox(cafe,-3.5,1.7,-4,.35,.45,.35,mat(0x252d30,.65));
@@ -2352,6 +2434,7 @@ function buildPublicInteriorVariants(){
 }
 function choosePublicInteriorStyle(building){
  const type=building.type||'';
+ if(type==='market'||type==='boutique'||type==='dealership')return 'shop';
  if(type==='apartments')return 'apartment';
  if(type==='terminal'||type==='baggage-hall'||type==='airport-services'||type==='marina')return 'terminal';
  if(type==='warehouse'||type==='cargo')return 'warehouse';
@@ -2438,7 +2521,7 @@ function interiorPrompt(){
   if(d<bestDistance){best=item;bestDistance=d;}
  }
  if(best){
-  const verb=best.type==='pickup'?'pick up':best.open?'close':'open';
+  const verb=best.type==='pickup'?'pick up':best.type==='store'?'browse':best.open?'close':'open';
   return 'E · '+verb+' '+best.label;
  }
  if(Math.hypot(px+1.1,pz-7.2)<2.0)return 'E · leave building';
@@ -2460,6 +2543,7 @@ function interactInterior(){
   $('prompt').textContent='Move closer to a drawer, window, cupboard or exit door';
   return true;
  }
+ if(best.type==='store'){showShop(true);return true;}
  if(best.type==='pickup'){
   best.used=true;best.target.visible=false;inventory.push(best.itemName);
   const reward=best.reward||0;wallet=clamp(wallet+reward,0,10000000);
