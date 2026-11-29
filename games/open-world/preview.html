@@ -270,6 +270,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
 
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+import { cameraRelativeAxes, horizontalSteer, pointerLookDelta, planePointerDelta, helicopterPointerDelta, planeBankTarget, planeYawRate, helicopterYawDelta } from './control-directions.mjs';
 
 const $=id=>document.getElementById(id),WORLD_HALF=2500,WORLD_SIZE=5000;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -3341,7 +3342,7 @@ function updateWaterTagEffects(dt){
 
 function updateWalk(dt,now){
  if(houseTransition)return;
- const moveYaw=camMode===4?cameraOrbitYaw:yaw+cameraOrbitYaw,forward=new THREE.Vector3(Math.sin(moveYaw),0,Math.cos(moveYaw)),right=new THREE.Vector3(forward.z,0,-forward.x),wish=new THREE.Vector3();
+ const moveYaw=camMode===4?cameraOrbitYaw:yaw+cameraOrbitYaw,axes=cameraRelativeAxes(moveYaw),forward=new THREE.Vector3(axes.forwardX,0,axes.forwardZ),right=new THREE.Vector3(axes.rightX,0,axes.rightZ),wish=new THREE.Vector3();
  if(keys.has('KeyW'))wish.add(forward);if(keys.has('KeyS'))wish.sub(forward);
  if(keys.has('KeyA'))wish.sub(right);if(keys.has('KeyD'))wish.add(right);
  if(wish.lengthSq()>0){
@@ -3427,7 +3428,7 @@ function updateVehicle(v,dt,now){
  if(v.kind==='train'&&v.railAuto&&v!==currentVehicle)updateRailTrain(v,dt,false);
  if(v!==currentVehicle)return;
  const throttle=(keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0);
- const steer=(keys.has('KeyD')?1:0)-(keys.has('KeyA')?1:0);
+ const steer=horizontalSteer(keys);
  if(v.kind==='train'){
   updateRailTrain(v,dt,true);
  }else if(v.kind==='plane'){
@@ -3446,14 +3447,14 @@ function updateVehicle(v,dt,now){
   v.speed=clamp(v.speed+(thrust-drag-inducedDrag)*dt,0,spec.maxSpeed);
   // Mouse aim uses a stable screen-space target: cursor right banks right,
   // cursor up raises the nose. A damped flight director follows the target.
-  const targetBank=clamp(-v.aimX*1.05+steer*.82,-.82,.82),targetPitch=clamp(v.aimY*.82,-.46,.52);
+  const targetBank=clamp(planeBankTarget(v.aimX,steer),-.82,.82),targetPitch=clamp(v.aimY*.82,-.46,.52);
   v.rollInput=clamp((targetBank-v.bank)*1.8-v.rollRate*.52,-1,1);
   v.pitchInput=clamp((targetPitch-v.pitch)*2.25-v.pitchRate*.5,-1,1);
   v.rollRate+=(v.rollInput*spec.rollAuthority-v.rollRate*spec.rollDamping)*dt;
   v.bank=clamp(v.bank+v.rollRate*dt,-1.12,1.12);
   v.pitchRate+=(v.pitchInput*spec.pitchAuthority-v.pitchRate*spec.pitchDamping)*dt;
   v.pitch=clamp(v.pitch+v.pitchRate*dt,-.58,.72);
-  const turnRate=9.81*Math.tan(v.bank)/Math.max(v.speed,14);
+  const turnRate=planeYawRate(v.bank,v.speed);
   v.yaw+=turnRate*dt;
   const flightPathAngle=Math.atan2(v.verticalSpeed,Math.max(v.speed,1));
   const angleOfAttack=v.pitch-flightPathAngle;
@@ -3488,7 +3489,7 @@ function updateVehicle(v,dt,now){
   const keyForward=(keys.has('ArrowUp')?1:0)-(keys.has('ArrowDown')?1:0);
   const mouseForward=-Math.sin(v.heliMousePitch)*.9,forwardInput=clamp(keyForward+mouseForward,-1,1);
   v.forwardSpeed=approach(v.forwardSpeed,forwardInput*17,dt*3.6);
-  v.yaw+=steer*.86*dt+v.heliMouseYaw;v.heliMouseYaw=0;
+  v.yaw+=helicopterYawDelta(steer,v.heliMouseYaw,dt);v.heliMouseYaw=0;
   v.pitch=approach(v.pitch,clamp(v.heliMousePitch*.72-forwardInput*.24,-.5,.5),dt*1.25);
   p.x=clamp(p.x+Math.sin(v.yaw)*v.forwardSpeed*dt,-WORLD_HALF+12,WORLD_HALF-12);
   p.z=clamp(p.z+Math.cos(v.yaw)*v.forwardSpeed*dt,-WORLD_HALF+12,WORLD_HALF-12);
@@ -3651,13 +3652,13 @@ function updateFlightHud(){
  overlay.classList.add('show');
  const v=currentVehicle;
  if(v.kind==='helicopter'){
-  $('flightAim').style.left=(innerWidth*(.5+v.heliAimYaw*.38))+'px';
+  $('flightAim').style.left=(innerWidth*(.5-v.heliAimYaw*.38))+'px';
   $('flightAim').style.top=(innerHeight*(.5-v.heliMousePitch*.42))+'px';
   $('flightPath').style.display='none';
   $('flightReadout').textContent='HELICOPTER · ALT '+Math.round(v.group.position.y)+' M · COLLECTIVE '+Math.round(v.collective*100)+'% · MOUSE YAW / PITCH';
   return;
  }
- $('flightAim').style.left=(innerWidth*(.5-v.aimX*.35))+'px';
+ $('flightAim').style.left=(innerWidth*(.5+v.aimX*.35))+'px';
  $('flightAim').style.top=(innerHeight*(.5-v.aimY*.35)+'px');
  const gamma=Math.atan2(v.verticalSpeed,Math.max(v.speed,1));
  const direction=new THREE.Vector3(Math.sin(v.yaw)*Math.cos(gamma),Math.sin(gamma),Math.cos(v.yaw)*Math.cos(gamma));
@@ -4013,17 +4014,21 @@ document.addEventListener('pointerlockchange',()=>{mouseLocked=document.pointerL
 document.addEventListener('mousemove',e=>{
  if(!mouseLocked)return;
  if(currentVehicle?.kind==='plane'){
-  currentVehicle.aimX=clamp(currentVehicle.aimX-(e.movementX/Math.max(innerWidth,1))*2.35*cameraSensitivity,-.72,.72);
-  currentVehicle.aimY=clamp(currentVehicle.aimY-(e.movementY/Math.max(innerHeight,1))*2.35*cameraSensitivity,-.68,.68);
+  const aim=planePointerDelta(e.movementX,e.movementY,innerWidth,innerHeight,cameraSensitivity);
+  currentVehicle.aimX=clamp(currentVehicle.aimX+aim.x,-.72,.72);
+  currentVehicle.aimY=clamp(currentVehicle.aimY+aim.y,-.68,.68);
  }else if(currentVehicle?.kind==='helicopter'){
-  currentVehicle.heliMouseYaw+=e.movementX*.0027*cameraSensitivity;
-  currentVehicle.heliAimYaw=clamp(currentVehicle.heliAimYaw+e.movementX*.0027*cameraSensitivity,-.72,.72);
-  currentVehicle.heliMousePitch=clamp(currentVehicle.heliMousePitch-e.movementY*.0022*cameraSensitivity,-.62,.62);
+  const aim=helicopterPointerDelta(e.movementX,e.movementY,cameraSensitivity);
+  currentVehicle.heliMouseYaw+=aim.yaw;
+  currentVehicle.heliAimYaw=clamp(currentVehicle.heliAimYaw+aim.yaw,-.72,.72);
+  currentVehicle.heliMousePitch=clamp(currentVehicle.heliMousePitch+aim.pitch,-.62,.62);
  }else if(currentVehicle&&camMode===1){
-  cabinYaw=clamp(cabinYaw+e.movementX*.0026*cameraSensitivity,-Math.PI,Math.PI);cabinPitch=clamp(cabinPitch-e.movementY*.0022*cameraSensitivity,-1.55,1.55);
+  const look=pointerLookDelta(e.movementX,e.movementY,cameraSensitivity,.0026,.0022);
+  cabinYaw=clamp(cabinYaw+look.yaw,-Math.PI,Math.PI);cabinPitch=clamp(cabinPitch+look.pitch,-1.55,1.55);
  }else if(!currentVehicle||currentVehicle.kind!=='plane'){
-  cameraOrbitYaw=clamp(cameraOrbitYaw+e.movementX*.0024*cameraSensitivity,-Math.PI,Math.PI);
-  cameraOrbitPitch=clamp(cameraOrbitPitch-e.movementY*.0022*cameraSensitivity,-1.55,1.55);
+  const look=pointerLookDelta(e.movementX,e.movementY,cameraSensitivity,.0024,.0022);
+  cameraOrbitYaw=clamp(cameraOrbitYaw+look.yaw,-Math.PI,Math.PI);
+  cameraOrbitPitch=clamp(cameraOrbitPitch+look.pitch,-1.55,1.55);
  }
 });
 addEventListener('keydown',e=>{

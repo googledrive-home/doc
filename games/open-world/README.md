@@ -249,3 +249,13 @@ This update extends the **Three.js browser preview**. The native C++ prototype r
 ### Validation notes
 The repository workflow checks the native C++ build/tests, JavaScript module syntax and browser control-direction regression tests. Those checks validate source and control math, not actual browser GPU frame rates or device-specific WebGL behaviour. A live play-test and measured FPS benchmark are still needed before claiming a particular frame rate or universal smoothness.
 
+
+
+## Screen-relative control direction correction
+
+The browser preview now uses one shared screen-relative direction convention across walking, cars, bikes, boats, planes, helicopters and mouse-look cameras. With the models facing local +Z, the chase camera's screen-right vector is world -X; the older control code incorrectly treated world +X as screen-right.
+
+- **D** now moves/steers/banks/yaws toward the player's screen-right; **A** moves/steers/banks/yaws toward screen-left.
+- Mouse-right turns first-person, cockpit and orbit cameras toward screen-right.
+- Plane and helicopter mouse directors move right when the pointer moves right; mouse-up raises the flight director / helicopter nose.
+- The browser regression test executes the shared direction helpers over multiple camera headings and checks projected screen direction for each supported control path. It also verifies that the preview uses the tested helpers.
