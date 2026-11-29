@@ -1987,7 +1987,7 @@ function saveProgress(){
  const pos=indoorExit||(currentVehicle?currentVehicle.group.position:player.group.position);
  const payload={
   version:4,wallet:Math.round(wallet),x:pos.x,z:pos.z,yaw,
-  wildlifePhotos:[...wildlifePhotoSaved],shopStock,
+  wildlifePhotos:[...wildlifePhotoSaved],shopStock,gpsWaypoint:gpsWaypoint?{x:gpsWaypoint.x,z:gpsWaypoint.z}:null,
   inventory:[...new Set(inventory)],ownedShopItems:[...new Set(ownedShopItems)],playerOutfit,
   ownedVehicles:vehicles.filter(v=>v.shopPurchased&&!v.traffic).map(v=>({kind:v.kind,vehicleType:v.vehicleType,x:v.group.position.x,z:v.group.position.z,yaw:v.yaw,color:v.color||0x397f94})),
   missionId:missionState.id,currentCheckpoint:missionState.currentCheckpoint,elapsed:missionState.elapsed,active:missionState.active,
@@ -2032,6 +2032,7 @@ function loadProgress(){
    ownedShopItems=Array.isArray(saved.ownedShopItems)?saved.ownedShopItems.filter(item=>typeof item==='string').slice(0,80):ownedShopItems;
    shopStock=saved.shopStock&&typeof saved.shopStock==='object'?saved.shopStock:{};
    wildlifePhotoSaved=new Set(Array.isArray(saved.wildlifePhotos)?saved.wildlifePhotos.filter(item=>typeof item==='string').slice(0,100):[]);
+   if(saved.gpsWaypoint&&Number.isFinite(saved.gpsWaypoint.x)&&Number.isFinite(saved.gpsWaypoint.z))setGPSWaypoint(saved.gpsWaypoint.x,saved.gpsWaypoint.z);
    if(saved.playerOutfit&&typeof saved.playerOutfit==='object'){
     playerOutfit={shirt:Number.isFinite(saved.playerOutfit.shirt)?saved.playerOutfit.shirt:0x327e91,backpack:!!saved.playerOutfit.backpack};
     applyPlayerOutfit();
@@ -3070,7 +3071,7 @@ function updateWaterTagEffects(dt){
 
 function updateWalk(dt,now){
  if(houseTransition)return;
- const moveYaw=yaw+cameraOrbitYaw,forward=new THREE.Vector3(Math.sin(moveYaw),0,Math.cos(moveYaw)),right=new THREE.Vector3(forward.z,0,-forward.x),wish=new THREE.Vector3();
+ const moveYaw=yaw+(camMode===1?cameraOrbitYaw:-cameraOrbitYaw),forward=new THREE.Vector3(Math.sin(moveYaw),0,Math.cos(moveYaw)),right=new THREE.Vector3(forward.z,0,-forward.x),wish=new THREE.Vector3();
  if(keys.has('KeyW'))wish.add(forward);if(keys.has('KeyS'))wish.sub(forward);
  if(keys.has('KeyA'))wish.sub(right);if(keys.has('KeyD'))wish.add(right);
  if(wish.lengthSq()>0){
@@ -3440,7 +3441,34 @@ function updateCamera(){
  camera.position.copy(resolveCameraPosition(focus,desired));camera.lookAt(focus);
 }
 
-const mini=$('mini').getContext('2d');
+
+function setGPSWaypoint(x,z){
+ if(!Number.isFinite(x)||!Number.isFinite(z)||Math.abs(x)>WORLD_HALF||Math.abs(z)>WORLD_HALF)return;
+ gpsWaypoint={x:clamp(x,-WORLD_HALF,WORLD_HALF),z:clamp(z,-WORLD_HALF,WORLD_HALF)};
+ if(!gpsMarker){
+  gpsMarker=new THREE.Group();
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(5,.65,7,24),new THREE.MeshBasicMaterial({color:0xffce62}));ring.rotation.x=Math.PI/2;ring.position.y=.2;gpsMarker.add(ring);
+  const beam=new THREE.Mesh(new THREE.CylinderGeometry(.32,.8,12,8,1,true),new THREE.MeshBasicMaterial({color:0xffcf6b,transparent:true,opacity:.22,depthWrite:false}));beam.position.y=6;gpsMarker.add(beam);scene.add(gpsMarker);
+ }
+ gpsMarker.position.set(gpsWaypoint.x,0,gpsWaypoint.z);gpsMarker.visible=true;if(gpsLine)gpsLine.visible=true;saveProgress();
+}
+function clearGPS(){gpsWaypoint=null;if(gpsMarker)gpsMarker.visible=false;if(gpsLine)gpsLine.visible=false;$('gpsStatus').textContent='GPS cleared · click the minimap to set a destination';saveProgress();}
+function updateGPS(){
+ if(!gpsWaypoint){$('gpsStatus').textContent='GPS: click the minimap to set a destination · G clears route';return;}
+ const pos=currentVehicle?currentVehicle.group.position:player.group.position,dx=gpsWaypoint.x-pos.x,dz=gpsWaypoint.z-pos.z,distance=Math.hypot(dx,dz);
+ $('gpsStatus').textContent='GPS · '+Math.round(distance)+' m · heading '+Math.round((Math.atan2(dx,dz)*180/Math.PI+360)%360)+'° · click map to retarget · G clear';
+ if(gpsLine){const attr=gpsLine.geometry.attributes.position;attr.setXYZ(0,pos.x,.25,pos.z);attr.setXYZ(1,gpsWaypoint.x,.25,gpsWaypoint.z);attr.needsUpdate=true;}
+ if(gpsMarker){gpsMarker.position.x=gpsWaypoint.x;gpsMarker.position.z=gpsWaypoint.z;}
+}
+
+const miniCanvas=$('mini'),mini=miniCanvas.getContext('2d');
+const gpsLineGeometry=new THREE.BufferGeometry();gpsLineGeometry.setAttribute('position',new THREE.Float32BufferAttribute([0,.25,0,0,.25,0],3));
+gpsLineGeometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,0,0),WORLD_SIZE);
+gpsLine=new THREE.Line(gpsLineGeometry,new THREE.LineBasicMaterial({color:0xffcf6b,transparent:true,opacity:.7}));gpsLine.visible=false;scene.add(gpsLine);
+miniCanvas.addEventListener('click',event=>{
+ const rect=miniCanvas.getBoundingClientRect(),px=clamp((event.clientX-rect.left)/rect.width,0,1),pz=clamp((event.clientY-rect.top)/rect.height,0,1);
+ setGPSWaypoint(px*WORLD_SIZE-WORLD_HALF,pz*WORLD_SIZE-WORLD_HALF);event.preventDefault();event.stopPropagation();
+});
 function drawMini(){
  mini.clearRect(0,0,300,300);mini.fillStyle='#526c58';mini.fillRect(0,0,300,300);
  const map=(n)=>(n+WORLD_HALF)/WORLD_SIZE*300;
@@ -3463,6 +3491,7 @@ function drawMini(){
  mini.beginPath();river.forEach(([x,z],i)=>{if(!i)mini.moveTo(map(x),map(z));else mini.lineTo(map(x),map(z));});mini.stroke();
  mini.fillStyle='#4d9bad';mini.beginPath();mini.arc(map(-1780),map(-1830),222/WORLD_SIZE*300,0,Math.PI*2);mini.fill();
  const pos=currentVehicle?currentVehicle.group.position:player.group.position;
+ if(gpsWaypoint){mini.strokeStyle='#ffcf6b';mini.lineWidth=2;mini.setLineDash([4,3]);mini.beginPath();mini.moveTo(map(pos.x),map(pos.z));mini.lineTo(map(gpsWaypoint.x),map(gpsWaypoint.z));mini.stroke();mini.setLineDash([]);mini.beginPath();mini.arc(map(gpsWaypoint.x),map(gpsWaypoint.z),6,0,Math.PI*2);mini.stroke();}
  mini.fillStyle='#9be7ef';mini.beginPath();mini.arc(map(pos.x),map(pos.z),4.5,0,Math.PI*2);mini.fill();
 }
 function setCameraMode(n){camMode=(n+5)%5;$('cameraMode').value=String(camMode);}
@@ -3545,7 +3574,7 @@ function tick(now){
  if(!currentVehicle&&!mountState&&!houseTransition){updatePlayerMotion(dt);updateWalk(dt,now);}
  updateWaterTagEffects(dt);
  const missionPosition=currentVehicle?currentVehicle.group.position:player.group.position;
- updateMission(dt,missionPosition);updateJob(dt,missionPosition);updateDiscoveries(missionPosition,dt,now);
+ updateMission(dt,missionPosition);updateJob(dt,missionPosition);updateDiscoveries(missionPosition,dt,now);updateGPS();
  missionSaveClock+=dt;if(missionSaveClock>=10){saveProgress();missionSaveClock=0;}
  // Pedestrian groups use fixed pavement lanes. They never choose road or building coordinates.
  updatePedestrians(dt,now);updateTreeWind(dt,now);updateWildlife(dt,now);
@@ -3596,7 +3625,10 @@ function tick(now){
    h?'Press E to open '+(h.isHouse?'house':'building')+' door':'Find a vehicle or a building entrance';
  }
  drawMini();fpsWindow+=dt;fpsFrames++;
- if(fpsWindow>1){document.title='Open world · '+Math.round(fpsFrames/fpsWindow)+' FPS';fpsWindow=0;fpsFrames=0;}
+ if(fpsWindow>1){const fps=Math.round(fpsFrames/fpsWindow);
+   document.title='Open world · '+fps+' FPS';
+   $('fpsMonitor').textContent='FPS '+fps+' · draw calls '+renderer.info.render.calls+' · wildlife '+wildlifePhotoSaved.size+'/'+wildlifeGroups.reduce((sum,g)=>sum+g.animals.length,0);
+   fpsWindow=0;fpsFrames=0;}
 }
 function zoneName(x,z){
  if(x>1320&&x<2420&&z> -2300&&z< -1760)return 'REGIONAL AIRPORT';
@@ -3685,7 +3717,7 @@ document.addEventListener('mousemove',e=>{
  }else if(currentVehicle&&camMode===1){
   cabinYaw=clamp(cabinYaw+e.movementX*.0026*cameraSensitivity,-Math.PI,Math.PI);cabinPitch=clamp(cabinPitch-e.movementY*.0022*cameraSensitivity,-1.55,1.55);
  }else if(!currentVehicle||currentVehicle.kind!=='plane'){
-  cameraOrbitYaw=clamp(cameraOrbitYaw+e.movementX*.0024*cameraSensitivity,-Math.PI,Math.PI);
+  cameraOrbitYaw=clamp(cameraOrbitYaw+e.movementX*.0024*cameraSensitivity*(camMode===1?1:-1),-Math.PI,Math.PI);
   cameraOrbitPitch=clamp(cameraOrbitPitch-e.movementY*.0022*cameraSensitivity,-1.55,1.55);
  }
 });
@@ -3712,6 +3744,7 @@ addEventListener('keydown',e=>{
  if(e.code==='KeyC'&&!e.repeat)setCameraMode(camMode+1);
  if(e.code==='KeyF'&&!e.repeat)useWaterTagger();
  if(e.code==='KeyP'&&!e.repeat)photographWildlife();
+ if(e.code==='KeyG'&&!e.repeat)clearGPS();
  if(e.code==='Escape'){
   e.preventDefault();
   if(document.pointerLockElement){document.exitPointerLock();return;}
