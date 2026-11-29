@@ -1048,6 +1048,8 @@ function makeDenseForest(){
     if(inCity||inResidential||inCommercial||inIndustrial||atAirport)continue;
     if(x>-2120&&x<760&&Math.abs(z-1018)<34)continue;
     if(Math.hypot(x,z-1510)<390)continue;
+    if(x>-2120&&x<760&&Math.abs(z-1018)<34)continue;
+    if(Math.hypot(x,z-1510)<390)continue;
     if(Math.hypot(x-740,z+1860)<300||isNavigableWater(x,z))continue;
     spots.push({x,z,scale:.78+rand()*.55,tone:rand()});addObstacle(x,z);
    }
@@ -1217,6 +1219,43 @@ function makeMarina(){
  addVehicle('boat',940,-1557,.05,true,0xdfe4dd,false,'yacht');
  addVehicle('boat',1045,-1570,.1,true,0x5c8291,false,'ferry');
 }
+
+function makeRailway(){
+ const startX=-2020,endX=720,centre=(startX+endX)*.5,length=endX-startX;
+ const ballast=mat(0x555c5a,.96),railMat=mat(0x8d9694,.52,.58),sleeperMat=mat(0x51463b,.98);
+ addBox(scene,centre,-.12,1018,length,.18,24,ballast);
+ addBox(scene,centre,.12,1011,length,.28,.34,railMat);addBox(scene,centre,.12,1025,length,.28,.34,railMat);
+ const count=Math.floor(length/8)+1,sl=new THREE.InstancedMesh(new THREE.BoxGeometry(7,.22,1.05),sleeperMat,count),dummy=new THREE.Object3D();
+ for(let i=0;i<count;i++){dummy.position.set(startX+i*8,.015,1018);dummy.updateMatrix();sl.setMatrixAt(i,dummy.matrix);}
+ sl.instanceMatrix.needsUpdate=true;sl.computeBoundingSphere();scene.add(sl);
+ const westStation=addBuilding(-1780,1018,112,40,10,0x8c9d9d,false);westStation.type='rail-station';westStation.doorWidth=9;
+ addBox(scene,-1780,.32,1044,132,.48,18,mat(0x737b79,.9));
+ addBox(scene,-1780,5.4,1039,56,.32,.45,mat(0x374f55,.7));
+ for(const x of [-1830,-1780,-1730])addBox(scene,x,.7,1054,1.8,1.4,.35,mat(0x65777a,.8));
+ addBox(scene,-1780,2.7,1041,48,3.3,.12,mat(0x233d48,.65));
+ addBox(scene,520,.3,1044,170,.48,18,mat(0x737b79,.9));
+ for(const [x,z] of [[-1780,1048],[520,1050]]){
+  addBox(scene,x,2.2,z,8.2,3.5,.32,mat(0x253b42,.82));addBox(scene,x,2.3,z+.18,7.4,2.65,.05,mat(0x9bb0b0,.62));
+ }
+ const eastTrain=addVehicle('train',520,1018,-Math.PI/2,true,0x536d79,false,'commuterTrain');
+ eastTrain.railAuto=true;eastTrain.railDirection=-1;eastTrain.railMin=startX;eastTrain.railMax=endX;eastTrain.speed=7.5;
+ const westTrain=addVehicle('train',-1780,1018,Math.PI/2,true,0x8d6c4e,false,'commuterTrain');
+ westTrain.railAuto=true;westTrain.railDirection=1;westTrain.railMin=startX;westTrain.railMax=endX;westTrain.speed=7.5;
+}
+function makeTestCentre(){
+ const x=0,z=1510,road=mat(0x343b3e,.94),line=mat(0xe3e5de,.84);
+ addBox(scene,x,-.025,z-155,650,.12,14,road);addBox(scene,x,-.025,z+155,650,.12,14,road);
+ addBox(scene,x-318,-.025,z,14,.12,300,road);addBox(scene,x+318,-.025,z,14,.12,300,road);
+ for(let p=-290;p<=290;p+=26){addBox(scene,p,.055,z-155,10,.035,.2,line);addBox(scene,p,.055,z+155,10,.035,.2,line);}
+ for(let p=-125;p<=125;p+=25){addBox(scene,-318,.055,z+p,.2,.035,10,line);addBox(scene,318,.055,z+p,.2,.035,10,line);}
+ const cones=new THREE.InstancedMesh(new THREE.ConeGeometry(.55,1.35,6),mat(0xe77b39,.78),12),dummy=new THREE.Object3D();
+ for(let i=0;i<12;i++){dummy.position.set(-230+i*42,.66,z+((i%2)?-60:60));dummy.rotation.z=.06;dummy.updateMatrix();cones.setMatrixAt(i,dummy.matrix);}
+ cones.instanceMatrix.needsUpdate=true;cones.computeBoundingSphere();scene.add(cones);
+ const centre=addBuilding(360,1420,52,38,10,0x83999a,false);centre.type='test-centre';centre.doorWidth=8;
+ addBox(scene,360,7.1,1441,30,2.3,.3,mat(0x32474b,.7));addBox(scene,360,9,1441,19,.3,.32,mat(0xe3b95e,.65));
+ const pad=new THREE.Mesh(new THREE.CylinderGeometry(15,15,.22,24),mat(0x697572,.9));pad.position.set(0,.08,z);scene.add(pad);
+}
+
 function makeWorld(){
  makeGround();makeDowntown();makeResidential();makeCommercialDistrict();makeIndustrialDistrict();makeLandmarks();makeServiceLandmarks();makeAirport();makeSecondAirport();makeRailway();makeTestCentre();makeRiverAndLake();makeMarina();buildBuildingBatches();makeBuildingArchitecture();makeCurvedRoadNetwork();makeTrees();makeDenseForest();makeStreetTrees();makeStreetLights();makeTrafficLights();
 }
@@ -2741,7 +2780,7 @@ function updateMount(dt,now){
  }else if(m.kind==='vehicle-exit'){
   player.group.visible=true;player.group.position.lerpVectors(m.start,m.finish,t);player.group.rotation.y=v.yaw-Math.PI/2;
   player.leftLeg.rotation.x=Math.sin(t*Math.PI)*.45;
-  if(t>=1){currentVehicle=null;mountState=null;camMode=0;$('cameraMode').value='0';v.doorTarget=0;}
+  if(t>=1){currentVehicle=null;mountState=null;camMode=0;$('cameraMode').value='0';v.doorTarget=0;if(v.kind==='train')v.railAuto=true;}
  }
 }
 function cabinyawReset(){cabinYaw=0;cabinPitch=0;}
@@ -2994,6 +3033,18 @@ function updateTraffic(v,dt){
  v.group.rotation.y=v.yaw;
  if(v.kind==='bike'){for(const wheel of v.model.wheels)wheel.rotation.x-=v.speed*dt*1.8;v.model.crank.rotation.x+=v.speed*dt*1.8;}
 }
+function updateRailTrain(v,dt,playerDriving){
+ const throttle=playerDriving?((keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0)):0;
+ if(playerDriving){
+  if(throttle>0)v.speed=approach(v.speed,18,7*dt);
+  else if(throttle<0||keys.has('Space'))v.speed=approach(v.speed,0,14*dt);
+  else v.speed=approach(v.speed,7.5,1.6*dt);
+ }else v.speed=7.5;
+ const p=v.group.position;p.x+=v.railDirection*v.speed*dt;
+ if(p.x>=v.railMax){p.x=v.railMax;v.railDirection=-1;if(playerDriving)v.speed=0;}
+ if(p.x<=v.railMin){p.x=v.railMin;v.railDirection=1;if(playerDriving)v.speed=0;}
+ v.group.rotation.y=v.railDirection>0?Math.PI/2:-Math.PI/2;
+}
 function updateVehicle(v,dt,now){
  if(v.traffic){if(v.group.visible)updateTraffic(v,dt);return;}
  // Animate doors even while the player is on foot beside the car.
@@ -3003,10 +3054,13 @@ function updateVehicle(v,dt,now){
    door.rotation.y=lerp(door.rotation.y,target,Math.min(1,dt*6));
   });
  }
+ if(v.kind==='train'&&v.railAuto&&v!==currentVehicle)updateRailTrain(v,dt,false);
  if(v!==currentVehicle)return;
  const throttle=(keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0);
  const steer=(keys.has('KeyD')?1:0)-(keys.has('KeyA')?1:0);
- if(v.kind==='plane'){
+ if(v.kind==='train'){
+  updateRailTrain(v,dt,true);
+ }else if(v.kind==='plane'){
   const spec=aircraftCatalog[v.planeType]||aircraftCatalog.cessna172;
   const p=v.group.position;
   if(throttle>0)v.throttle=clamp(v.throttle+dt*.38,0,1);
@@ -3398,7 +3452,7 @@ function tick(now){
  updateCamera();updateFlightHud();renderViews();
  const pos=currentVehicle?currentVehicle.group.position:player.group.position;
  const speed=currentVehicle?Math.abs(currentVehicle.speed)*3.6:((keys.has('ShiftLeft')?8:4.7)*(keys.has('KeyW')||keys.has('KeyS')?1:0))*3.6;
- $('mode').textContent=currentVehicle?(currentVehicle.kind==='bike'?'Cycling':currentVehicle.kind==='plane'?'Flying':currentVehicle.kind==='helicopter'?'Helicopter':currentVehicle.kind==='boat'?'Boating':'Driving'):'On foot';
+ $('mode').textContent=currentVehicle?(currentVehicle.kind==='bike'?'Cycling':currentVehicle.kind==='plane'?'Flying':currentVehicle.kind==='helicopter'?'Helicopter':currentVehicle.kind==='train'?'Train':currentVehicle.kind==='boat'?'Boating':'Driving'):'On foot';
  if(coopEnabled)$('mode').textContent+=' · LOCAL CO-OP';
  $('speed').textContent=Math.round(speed)+' km/h';$('speedBig').textContent=String(Math.round(speed)).padStart(2,'0');
  $('coords').textContent=Math.round(pos.x)+', '+Math.round(pos.z);
@@ -3406,7 +3460,7 @@ function tick(now){
  $('compactZone').textContent=zoneName(pos.x,pos.z);$('compactClock').textContent=formatTime(timeOfDay);
  $('compactWeather').textContent=weather.toUpperCase()+' · '+season.toUpperCase();
  $('compactActivity').textContent=currentVehicle?(currentVehicle.kind==='plane'?currentVehicle.planeType.toUpperCase()+' · '+Math.round(currentVehicle.group.position.y)+'m · '+Math.round(currentVehicle.throttle*100)+'%'+(currentVehicle.stalled?' · STALL':currentVehicle.stallWarning?' · STALL WARNING':''):currentVehicle.kind==='helicopter'?'HELICOPTER · '+Math.round(currentVehicle.group.position.y)+'m':currentVehicle.kind==='bike'?'CYCLING':currentVehicle.kind==='boat'?(currentVehicle.vehicleType||'BOAT').toUpperCase()+' · BOATING':(currentVehicle.vehicleType||'car').toUpperCase()+' · DRIVING'):insideHouse?'INSIDE BUILDING':'FREE ROAM';
- $('actionPrompt').textContent=currentVehicle?.kind==='plane'?'Mouse right banks right · mouse up raises nose · A/D bank · W/S throttle · Arrow Up/Down pitch · C camera':currentVehicle?.kind==='helicopter'?'W/S collective · Arrow Up/Down forward/back · A/D yaw · E exit when landed · C orbit camera':currentVehicle?.kind==='boat'?'W accelerate · S slow · A left · D right · Space brake · mouse orbit · E exit':currentVehicle?.kind==='car'?'W/S accelerate · A left · D right · Space brake · mouse orbit · E exit · C camera':(playerCrouched?'Ctrl crouch':'WASD move')+' · Space jump · Ctrl crouch · mouse orbit/look · E enter · C camera · F water toy';
+ $('actionPrompt').textContent=currentVehicle?.kind==='plane'?'Mouse right banks right · mouse up raises nose · A/D bank · W/S throttle · Arrow Up/Down pitch · C camera':currentVehicle?.kind==='helicopter'?'Mouse right/left yaw · mouse up/down tilt · W/S collective · Arrow Up/Down forward/back · A/D yaw · E exit when landed · C orbit camera':currentVehicle?.kind==='train'?'W accelerate · S brake · Space stop · E leave train · C camera':currentVehicle?.kind==='boat'?'W accelerate · S slow · A left · D right · Space brake · mouse orbit · E exit':currentVehicle?.kind==='car'?'W/S accelerate · A left · D right · Space brake · mouse orbit · E exit · C camera':(playerCrouched?'Ctrl crouch':'WASD move')+' · Space jump · Ctrl crouch · mouse orbit/look · E enter · C camera · F water toy';
  $('pauseSummary').textContent=zoneName(pos.x,pos.z)+' · '+formatTime(timeOfDay)+' · $'+wallet.toLocaleString('en-GB');
  const active=currentVehicle&&currentVehicle.kind!=='plane'?currentVehicle:null,damage=active?active.damage:0;
  $('condition').textContent=Math.round(100-damage)+'%';$('damageFill').style.width=damage+'%';
