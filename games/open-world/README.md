@@ -154,7 +154,7 @@ This feature-branch iteration adds the following browser-preview work while reta
 - Clear-weather visibility increased to show more of the map, plus a minimap that marks the expanded districts and water features.
 - Cockpit and aircraft glazing now uses transparency rather than opaque blue panels.
 
-Validation for this iteration: the module JavaScript parses successfully with a Node-compatible syntax check, and a static scan found no missing DOM IDs or duplicate HTML IDs. A live browser/WebGL play-test and measured FPS check have not been run in this environment; 30 FPS is not claimed. The native C++ test suite was not rerun because this branch changes the browser preview and its documentation only.
+Validation for this iteration: the module JavaScript parses successfully with a Node-compatible syntax check, and a static scan found no missing DOM IDs or duplicate HTML IDs. A live browser/WebGL play-test and measured FPS check have not been run in this environment; 30 FPS is not claimed. The native C++ source was not changed; the later PR workflow run #288 built the native game and ran all CTest suites successfully.
 
 
 ## Screenshot-driven follow-up pass
@@ -173,7 +173,7 @@ Validation for this follow-up:
 - Static HTML checks found 94 unique IDs, no duplicate IDs and no unresolved JavaScript `$('id')` references.
 - The source includes the interior-safe-save handling, additional road vehicle classes, marina and boat handling.
 - A live browser/WebGL play-test, in-game interaction test and measured FPS check have not been run in this environment. No 30 FPS guarantee is made.
-- The native C++ project and its test suite were not changed by this browser-preview pass.
+- GitHub Actions run #288 completed successfully: native game build, all CTest suites and the browser-preview JavaScript syntax check passed. No browser/WebGL interaction or visual screenshot test was performed.
 
 
 ## Emergency-service and showroom landmarks
