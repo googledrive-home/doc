@@ -229,6 +229,7 @@ function buildBuildingBatches(){
  });
  for(const mesh of [body,roof,frontWindow,sideWindow,door]){
   mesh.instanceMatrix.needsUpdate=true;
+  mesh.computeBoundingBox();mesh.computeBoundingSphere();
   if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
  }
  buildingBatches={body,roof,frontWindow,sideWindow,door,hidden};
@@ -279,20 +280,21 @@ function makeGround(){
 }
 function makeDowntown(){
  for(let p=-800;p<=800;p+=200){makeRoad(p,0,16,1700);makeRoad(0,p,1700,16);}
- let seed=9127;
- const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
- const colours=[0x91a4aa,0x7d929b,0xb0b9b7,0x889da3,0x9dada8,0x8d9da4];
+ let seed=9127;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
+ const colours=[0x91a4aa,0x7d929b,0xb0b9b7,0x889da3,0x9dada8,0x8d9da4,0xa7aaa4];
+ // 20 individual low-poly buildings in every 184 m × 184 m downtown block.
  for(let x=-800;x<=600;x+=200){
   for(let z=-800;z<=600;z+=200){
-   for(let ix=0;ix<2;ix++)for(let iz=0;iz<2;iz++){
-    const cx=x+50+ix*100,cz=z+50+iz*100;
+   for(let iz=0;iz<4;iz++)for(let ix=0;ix<5;ix++){
+    const cx=x+18+ix*36,cz=z+24+iz*46;
     const downtown=Math.abs(cx)<500&&Math.abs(cz)<500;
-    const w=52+rand()*8,d=52+rand()*8;
-    const h=downtown?18+Math.floor(rand()*5)*5:9+Math.floor(rand()*4)*2.4;
+    const w=28+rand()*2.5,d=33+rand()*2.5;
+    const h=downtown?16+Math.floor(rand()*7)*4:8+Math.floor(rand()*5)*2.2;
     addBuilding(cx,cz,w,d,h,colours[Math.floor(rand()*colours.length)],false);
    }
   }
  }
+ // Raised zebra crossings are aligned only to road approaches.
  for(let k=-3;k<=3;k++){
   addBox(scene,k*5,.08,21,2.4,.04,5,mats.white);
   addBox(scene,21,.08,k*5,5,.04,2.4,mats.white);
@@ -302,16 +304,16 @@ function makeResidential(){
  for(let x=850;x<=1550;x+=140)makeRoad(x,1120,12,1120);
  for(let z=600;z<=1580;z+=140)makeRoad(1250,z,1000,12);
  const houseColours=[0xc8b99e,0xaebfae,0xc1a58e,0xb6c4c8,0xc9ad91,0xb9b5a8];
+ // Dense residential streets: 4 columns × 5 rows = 20 houses per block.
  for(let x=850;x<1650;x+=140){
   for(let z=600;z<1640;z+=140){
-   for(let ix=0;ix<2;ix++)for(let iz=0;iz<2;iz++){
-    const cx=x+35+ix*70,cz=z+35+iz*70;
-    const h=5.8+((Math.floor(x/140)+Math.floor(z/140)+ix+iz)%3)*.35;
-    addBuilding(cx,cz,34,38,h,houseColours[(Math.floor(x/140)+Math.floor(z/140)+ix+iz+12)%houseColours.length],true);
+   for(let iz=0;iz<5;iz++)for(let ix=0;ix<4;ix++){
+    const cx=x+17+ix*33,cz=z+14+iz*27;
+    const h=5.8+((Math.floor(x/140)+Math.floor(z/140)+ix+iz)%4)*.45;
+    addBuilding(cx,cz,24,20,h,houseColours[(Math.floor(x/140)+Math.floor(z/140)+ix+iz+12)%houseColours.length],true);
    }
   }
  }
- // The road-generated sidewalks stop at each junction instead of spanning over the carriageway.
 }
 function makeAirport(){
  const cx=1850,cz=1750;
@@ -383,6 +385,7 @@ function makeStreetTrees(){
   dummy.position.set(tree.x,4.25*tree.scale,tree.z);dummy.updateMatrix();crowns.setMatrixAt(i,dummy.matrix);
  });
  trunks.instanceMatrix.needsUpdate=true;crowns.instanceMatrix.needsUpdate=true;
+ trunks.computeBoundingSphere();crowns.computeBoundingSphere();
  scene.add(trunks,crowns);
 }
 function makeTrafficLights(){
