@@ -650,6 +650,7 @@ function makeSecondAirport(){
  addBox(scene,2310,32,-2020,33,5,33,mat(0x6b929a,.28,.18));
  addVehicle('plane',1900,-1928,Math.PI/2,true,0xe8e8dd,false,'cessna172');
  addVehicle('plane',2050,-1928,Math.PI/2,true,0xe9eceb,false,'boeing737');
+ addVehicle('helicopter',1810,-1915,0,true,0x617d83,false,'lightHelicopter');
 }
 function makeRiverAndLake(){
  const coords=[[-2380,-1050],[-2050,-980],[-1700,-1040],[-1320,-1190],[-930,-1320],[-510,-1340],[-100,-1300],[360,-1400],[820,-1530],[1260,-1600],[1700,-1550],[2200,-1390]];
@@ -797,6 +798,7 @@ function makeAirport(){
  // Three aircraft classes occupy separate stands and can all be boarded.
  addVehicle('plane',1855,1885,Math.PI/2,true,0xe9eceb,false,'boeing737');
  addVehicle('plane',2040,1885,Math.PI/2,true,0x69766b,false,'f16');
+ addVehicle('helicopter',1750,1875,Math.PI/2,true,0x617d83,false,'lightHelicopter');
 }
 function makeCommercialDistrict(){
  const xs=[900,1100,1300,1500],zs=[-800,-600,-400,-200];
@@ -1536,7 +1538,7 @@ function makePlane(type='cessna172'){
 function addVehicle(kind,x,z,yaw,usable=true,color=0x397f94,simpleTraffic=false,aircraftType='cessna172'){
  const model=kind==='car'?(simpleTraffic?makeTrafficCar(color,aircraftType):makeCar(color)):kind==='bike'?(aircraftType==='scooter'?makeScooter():makeBike()):kind==='boat'?makeBoat(aircraftType,color):kind==='helicopter'?makeHelicopter(color):makePlane(aircraftType);
  model.group.position.set(x,kind==='plane'||kind==='helicopter'?2:kind==='boat' ? .1 : 0,z);model.group.rotation.y=yaw;scene.add(model.group);
- const item={kind,group:model.group,model,speed:0,yaw,usable,traffic:false,color,vehicleType:kind==='plane'||kind==='boat'?aircraftType:kind==='helicopter'?'helicopter':kind==='bike'?(aircraftType==='scooter'?'scooter':'bicycle'):simpleTraffic?aircraftType:'car',planeType:kind==='plane'?aircraftType:null,aimYaw:yaw,aimPitch:0,aimX:0,aimY:0,bank:0,verticalSpeed:0,throttle:0,collective:.52,forwardSpeed:0,rollInput:0,pitchInput:0,rollRate:0,pitchRate:0,stalled:false,stallWarning:false,route:null,routeIndex:0,pitch:0,lean:0,damage:0,health:100,phase:0,axis:'x',direction:1,lane:0};
+ const item={kind,group:model.group,model,speed:0,yaw,usable,traffic:false,color,vehicleType:kind==='plane'||kind==='boat'?aircraftType:kind==='helicopter'?'helicopter':kind==='bike'?(aircraftType==='scooter'?'scooter':'bicycle'):simpleTraffic?aircraftType:'car',planeType:kind==='plane'?aircraftType:null,aimYaw:yaw,aimPitch:0,aimX:0,aimY:0,bank:0,verticalSpeed:0,throttle:0,collective:.5,forwardSpeed:0,rollInput:0,pitchInput:0,rollRate:0,pitchRate:0,stalled:false,stallWarning:false,route:null,routeIndex:0,pitch:0,lean:0,damage:0,health:100,phase:0,axis:'x',direction:1,lane:0};
  vehicles.push(item);return item;
 }
 const player=makeCharacter(0x327e91);scene.add(player.group);player.group.position.set(-12,0,-8);
@@ -2728,7 +2730,7 @@ function spawnSelectedVehicle(){
  }
  vehicle.spawned=true;vehicle.traffic=false;vehicle.usable=true;vehicle.speed=0;vehicle.cruiseSpeed=0;vehicle.group.visible=true;
  if(isPlane){vehicle.group.position.y=1;vehicle.throttle=0;vehicle.verticalSpeed=0;vehicle.stalled=false;}
- if(isHelicopter){vehicle.group.position.y=2;vehicle.collective=.52;vehicle.verticalSpeed=0;vehicle.forwardSpeed=0;}
+ if(isHelicopter){vehicle.group.position.y=2;vehicle.collective=.5;vehicle.verticalSpeed=0;vehicle.forwardSpeed=0;}
  showVehicleSpawn(false);
  $('prompt').textContent='Spawned '+(spawnCatalog[category].find(item=>item[0]===type)?.[1]||type)+' nearby';
  saveProgress();
@@ -3005,7 +3007,7 @@ function updateVehicle(v,dt,now){
   p.x=clamp(p.x+Math.sin(v.yaw)*v.forwardSpeed*dt,-WORLD_HALF+12,WORLD_HALF-12);
   p.z=clamp(p.z+Math.cos(v.yaw)*v.forwardSpeed*dt,-WORLD_HALF+12,WORLD_HALF-12);
   p.y=clamp(p.y+v.verticalSpeed*dt,0,750);if(p.y<=.001&&v.verticalSpeed<0)v.verticalSpeed=0;
-  v.speed=Math.abs(v.forwardSpeed);v.bank=lerp(v.bank,-steer*.2,dt*2.4);
+  v.speed=Math.abs(v.forwardSpeed);v.bank=lerp(v.bank,steer*.2,dt*2.4);
   v.group.rotation.set(-v.pitch,v.yaw,-v.bank,'YXZ');
   if(v.model.mainRotor)v.model.mainRotor.rotation.y+=dt*28;
   if(v.model.tailRotor)v.model.tailRotor.rotation.z+=dt*38;
@@ -3180,14 +3182,14 @@ function updateCamera(){
  if(camMode===1&&currentVehicle&&currentVehicle.kind==='car'){
   const eye=new THREE.Vector3(0,1.48,.12);currentVehicle.group.localToWorld(eye);
   camera.position.copy(eye);
-  const viewYaw=heading+cabinYaw,viewPitch=clamp(cabinPitch,-1.52,1.52);
+  const viewYaw=heading+cabinYaw,viewPitch=clamp(cabinPitch,-1.55,1.55);
   const direction=new THREE.Vector3(Math.sin(viewYaw)*Math.cos(viewPitch),Math.sin(viewPitch),Math.cos(viewYaw)*Math.cos(viewPitch));
   camera.lookAt(eye.clone().add(direction));return;
  }
  if(camMode===1){
   const eye=currentVehicle?new THREE.Vector3(target.x,target.y+(currentVehicle.kind==='bike'?1.3:1.35),target.z):new THREE.Vector3(target.x,target.y+(playerCrouched?1.03:1.65),target.z);
   camera.position.copy(eye);
-  const viewYaw=heading+(currentVehicle?cabinYaw:cameraOrbitYaw),viewPitch=clamp(currentVehicle?cabinPitch:cameraOrbitPitch,-1.52,1.52);
+  const viewYaw=heading+(currentVehicle?cabinYaw:cameraOrbitYaw),viewPitch=clamp(currentVehicle?cabinPitch:cameraOrbitPitch,-1.55,1.55);
   const direction=new THREE.Vector3(Math.sin(viewYaw)*Math.cos(viewPitch),Math.sin(viewPitch),Math.cos(viewYaw)*Math.cos(viewPitch));
   camera.lookAt(eye.clone().add(direction));return;
  }
@@ -3198,7 +3200,7 @@ function updateCamera(){
  }
  const dist=camMode===2?14:(currentVehicle?9.5:8.2);
  const focus=new THREE.Vector3(target.x,target.y+(currentVehicle?1.2:playerCrouched?1:1.25),target.z);
- const orbitYaw=clamp(cameraOrbitYaw,-Math.PI,Math.PI),orbitPitch=clamp(cameraOrbitPitch,-1.52,1.52);
+ const orbitYaw=clamp(cameraOrbitYaw,-Math.PI,Math.PI),orbitPitch=clamp(cameraOrbitPitch,-1.55,1.55);
  const relativeHeading=heading-orbitYaw,horizontal=dist*Math.cos(orbitPitch);
  camera.position.set(focus.x-Math.sin(relativeHeading)*horizontal,Math.max(.35,focus.y-Math.sin(orbitPitch)*dist),focus.z-Math.cos(relativeHeading)*horizontal);
  camera.lookAt(focus);
@@ -3440,10 +3442,10 @@ document.addEventListener('mousemove',e=>{
   currentVehicle.aimX=clamp(currentVehicle.aimX-(e.movementX/Math.max(innerWidth,1))*2.35,-.72,.72);
   currentVehicle.aimY=clamp(currentVehicle.aimY-(e.movementY/Math.max(innerHeight,1))*2.35,-.68,.68);
  }else if(currentVehicle&&camMode===1){
-  cabinYaw=clamp(cabinYaw+e.movementX*.0026,-Math.PI,Math.PI);cabinPitch=clamp(cabinPitch-e.movementY*.0022,-1.52,1.52);
+  cabinYaw=clamp(cabinYaw+e.movementX*.0026,-Math.PI,Math.PI);cabinPitch=clamp(cabinPitch-e.movementY*.0022,-1.55,1.55);
  }else if(!currentVehicle||currentVehicle.kind!=='plane'){
   cameraOrbitYaw=clamp(cameraOrbitYaw+e.movementX*.0024,-Math.PI,Math.PI);
-  cameraOrbitPitch=clamp(cameraOrbitPitch-e.movementY*.0022,-1.52,1.52);
+  cameraOrbitPitch=clamp(cameraOrbitPitch-e.movementY*.0022,-1.55,1.55);
  }
 });
 addEventListener('keydown',e=>{
