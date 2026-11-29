@@ -142,8 +142,15 @@ const mats={
  metal:mat(0x71838a,.55,.35),rubber:mat(0x151719,.98),chrome:mat(0xb4c0c2,.25,.8),
  sidewalkLine:mat(0xbbbdb0)
 };
+const boxGeometryCache=new Map();
+const sharedBoxGeometry=(w,h,d)=>{
+ const key=w+":"+h+":"+d;
+ let geometry=boxGeometryCache.get(key);
+ if(!geometry){geometry=new THREE.BoxGeometry(w,h,d);boxGeometryCache.set(key,geometry);}
+ return geometry;
+};
 const addBox=(parent,x,y,z,w,h,d,material)=>{
- const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);mesh.position.set(x,y,z);mesh.castShadow=false;mesh.receiveShadow=false;parent.add(mesh);return mesh;
+ const mesh=new THREE.Mesh(sharedBoxGeometry(w,h,d),material);mesh.position.set(x,y,z);mesh.castShadow=false;mesh.receiveShadow=false;parent.add(mesh);return mesh;
 };
 const buildings=[],trees=[],vehicles=[],pedestrians=[],cyclists=[],rainDrops=[],ejectedDrivers=[];
 const houseInterior=new THREE.Group();houseInterior.visible=false;scene.add(houseInterior);
@@ -155,18 +162,15 @@ function addBuilding(x,z,w,d,h,color,isHouse=false){
  const body=addBox(group,0,h/2,0,w,h,d,wall);
  addBox(group,0,h+.14,0,w*1.06,.28,d*1.06,mats.roof);
  if(isHouse){
-  addBox(group,-w*.25,h*.48,d/2+.065,w*.24,h*.25,.09,mats.glass);
-  addBox(group,w*.25,h*.48,d/2+.065,w*.24,h*.25,.09,mats.glass);
-  addBox(group,0,1.18,d/2+.09,w*.17,2.35,.13,mats.dark);
-  addBox(group,.12,1.18,d/2+.17,.07,.07,.06,mats.chrome);
-  addBox(group,0,h*.42,-d/2-.055,w*.34,h*.25,.09,mats.glass);
+  // One broad window and a separate door keep the silhouette detailed
+  // without creating a dozen draw calls for every repeated house.
+  addBox(group,-w*.25,h*.48,d/2+.065,w*.27,h*.25,.09,mats.glass);
+  addBox(group,w*.25,1.18,d/2+.09,w*.17,2.35,.13,mats.dark);
  }else{
-  const bands=Math.min(3,Math.max(1,Math.floor(h/14)));
-  for(let f=0;f<bands;f++){
-   const y=Math.min(h-1.2,2.6+f*Math.max(3.5,(h-4)/(bands||1)));
-   addBox(group,0,y,d/2+.045,w*.78,.72,.08,mats.glass);
-   addBox(group,w/2+.045,y,0,.08,.72,d*.68,mats.glass);
-  }
+  // A pair of window bands works as a low-poly detail on every height.
+  const y=Math.max(2.2,h*.56);
+  addBox(group,0,y,d/2+.045,w*.78,.72,.08,mats.glass);
+  addBox(group,w/2+.045,y,0,.08,.72,d*.68,mats.glass);
  }
  const building={x,z,w,d,h,group,body,wall,health:100,damaged:false,isHouse};
  buildings.push(building);
@@ -190,7 +194,7 @@ function makeGround(){
  for(let i=0;i<pos.count;i++){
   const x=pos.getX(i),z=pos.getY(i);
   const city=(Math.abs(x)<900&&Math.abs(z)<900);
-  const residential=(x>820&&x<1740&&z>560&&z<1690);
+  const residential=(x>700&&x<1800&&z>500&&z<1750);
   const airport=(x>1440&&x<2250&&z>1600&&z<1880);
   const h=(city||residential||airport)?0:(Math.sin(x*.0014)*Math.cos(z*.0011)+Math.sin((x+z)*.0021)*.32)*4.5;
   pos.setZ(i,h);
@@ -219,10 +223,6 @@ function makeDowntown(){
     addBuilding(cx,cz,w,d,h,colours[Math.floor(rand()*colours.length)],false);
    }
   }
- }
- for(const offset of [-14,14]){
-  addBox(scene,0,.045,offset,1500,.05,2.6,mats.sidewalk);
-  addBox(scene,offset,.045,0,2.6,.05,1500,mats.sidewalk);
  }
  for(let k=-3;k<=3;k++){
   addBox(scene,k*5,.08,21,2.4,.04,5,mats.white);
