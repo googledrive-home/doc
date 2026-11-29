@@ -218,6 +218,43 @@ function addBuilding(x,z,w,d,h,color,isHouse=false){
  buildings.push(building);registerBuilding(building);
  return building;
 }
+function makeProceduralSurfaceTexture(kind){
+ const canvas=document.createElement('canvas');canvas.width=128;canvas.height=128;
+ const ctx=canvas.getContext('2d');
+ const seedBase=kind==='roof'?81:kind==='house'?37:19;let seed=seedBase;
+ const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
+ if(kind==='roof'){
+  ctx.fillStyle='#555d60';ctx.fillRect(0,0,128,128);
+  for(let y=0;y<128;y+=16)for(let x=0;x<128;x+=32){
+   const tone=72+Math.floor(rand()*28);ctx.fillStyle='rgb('+tone+','+(tone+5)+','+(tone+7)+')';
+   ctx.fillRect(x+(y/16%2)*8,y,29,13);
+   ctx.strokeStyle='#343c3f';ctx.strokeRect(x+(y/16%2)*8,y,29,13);
+  }
+ }else if(kind==='house'){
+  ctx.fillStyle='#b8ad98';ctx.fillRect(0,0,128,128);
+  for(let y=0;y<128;y+=12){
+   ctx.fillStyle=y%24===0?'#a99d89':'#c6b9a1';ctx.fillRect(0,y,128,1);
+   for(let x=4+(y/12%2)*15;x<128;x+=30){ctx.fillStyle='#a79b87';ctx.fillRect(x,y+3,2,2);}
+  }
+ }else{
+  ctx.fillStyle='#9da4a2';ctx.fillRect(0,0,128,128);
+  for(let y=0;y<128;y+=32){
+   ctx.strokeStyle='#788481';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(128,y);ctx.stroke();
+   for(let x=0;x<128;x+=32){
+    ctx.strokeStyle='#899290';ctx.strokeRect(x+1,y+1,30,30);
+    ctx.fillStyle='rgba(45,58,61,.12)';ctx.fillRect(x+3,y+3,26,26);
+   }
+  }
+ }
+ for(let i=0;i<900;i++){
+  const shade=rand()>.5?'rgba(255,255,255,.055)':'rgba(18,28,30,.05)';
+  ctx.fillStyle=shade;ctx.fillRect(rand()*128,rand()*128,1+rand()*2,1+rand()*2);
+ }
+ const texture=new THREE.CanvasTexture(canvas);
+ texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=THREE.RepeatWrapping;texture.wrapT=THREE.RepeatWrapping;
+ texture.repeat.set(kind==='roof'?2:3,kind==='roof'?2:2);texture.anisotropy=2;
+ return texture;
+}
 function createStoreSignTextures(){
  const labels=['MARKET','CAFE','HOTEL','GARAGE','BAKERY','CLINIC','BOOKS','OFFICE'];
  return labels.map((label,index)=>{
@@ -232,7 +269,9 @@ function createStoreSignTextures(){
 }
 function buildBuildingBatches(){
  if(!buildings.length)return;
- const box=new THREE.BoxGeometry(1,1,1),bodyMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.9});
+ const box=new THREE.BoxGeometry(1,1,1);
+ const bodyMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.94,map:makeProceduralSurfaceTexture('concrete')});
+ const roofMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.92,map:makeProceduralSurfaceTexture('roof')});
  const storeSigns=createStoreSignTextures(),signSpecs=Array.from({length:storeSigns.length},()=>[]),airSpecs=[];
  const totalWindows=0;
  let windowCount=0;
@@ -267,7 +306,7 @@ function buildBuildingBatches(){
   const mesh=new THREE.InstancedMesh(geometry,material,count);
   mesh.castShadow=false;mesh.receiveShadow=false;mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);scene.add(mesh);return mesh;
  };
- const body=make(buildings.length*6,bodyMaterial),roof=make(buildings.length,mats.roof);
+ const body=make(buildings.length*6,bodyMaterial),roof=make(buildings.length,roofMaterial);
  const door=make(buildings.length,mats.dark),windows=make(windowCount,buildingWindowMat);
  const frames=make(windowCount,mats.dark),sills=make(windowCount,mats.sidewalk);
  const accents=make(buildings.length*4,mat(0xaaa99e,.82)),aircon=make(airSpecs.length,mat(0x69757a,.8));
