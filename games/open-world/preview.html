@@ -696,7 +696,16 @@ const jobMarkers=new THREE.Group();scene.add(jobMarkers);
 let activeJob=null,discovered=new Set(),ownedHomes=new Set(),homeStyles={},customWorldProps=[];
 let houseStyleMaterials=null,houseStyleIndex=0,worldPropSerial=0;
 const discoveryObjects=[];
-const SAVE_KEY='open-world-preview-v2';
+let worldDay=1;
+const calendarEvents=[
+ {title:'Market deliveries',type:'parcel',hour:8},
+ {title:'Town taxi rush',type:'taxi',hour:9},
+ {title:'Street sprint day',type:'streetSprint',hour:15},
+ {title:'Cycle time-trial day',type:'cycleTrial',hour:10},
+ {title:'Evening car meet',type:'carMeet',hour:19}
+];
+function todayEvent(){return calendarEvents[(worldDay-1)%calendarEvents.length];}
+const SAVE_KEY='open-world-preview-v3';
 function clearMissionMarkers(){
  for(const child of [...missionMarkers.children]){
   missionMarkers.remove(child);child.geometry?.dispose();
@@ -718,7 +727,7 @@ function saveProgress(){
  const payload={
   version:2,wallet:Math.round(wallet),x:pos.x,z:pos.z,yaw,
   missionId:missionState.id,currentCheckpoint:missionState.currentCheckpoint,elapsed:missionState.elapsed,active:missionState.active,
-  activeJob,discovered:[...discovered],ownedHomes:[...ownedHomes],homeStyles,
+  activeJob,worldDay,discovered:[...discovered],ownedHomes:[...ownedHomes],homeStyles,
   props:customWorldProps.map(p=>({id:p.id,type:p.type,x:p.x,z:p.z,rotation:p.rotation||0})),
   vehicleUpgrades:vehicles.filter(v=>v.kind==='car'&&!v.traffic).map(v=>({x:v.group.position.x,z:v.group.position.z,engineLevel:v.engineLevel||0,tyreLevel:v.tyreLevel||0,paint:v.color||0x397f94}))
  };
@@ -747,6 +756,7 @@ function loadProgress(){
     });
    }
    activeJob=saved.activeJob&&typeof saved.activeJob.type==='string'?saved.activeJob:null;
+   worldDay=Number.isInteger(saved.worldDay)?clamp(saved.worldDay,1,1000000):1;
    discovered=new Set(Array.isArray(saved.discovered)?saved.discovered:[]);
    ownedHomes=new Set(Array.isArray(saved.ownedHomes)?saved.ownedHomes:[]);
    homeStyles=saved.homeStyles&&typeof saved.homeStyles==='object'?saved.homeStyles:{};
@@ -833,6 +843,12 @@ function startJob(type){
  if(type==='cycleTrial'&&currentVehicle?.kind!=='bike'){
   $('eventStatus').textContent='Mount a bicycle before starting the cycle time trial.';return;
  }
+ if(type==='carMeet'&&(timeOfDay<18||timeOfDay>23)){
+  $('eventStatus').textContent='The car meet opens between 18:00 and 23:00. Change the world clock in Settings.';return;
+ }
+ if(type==='cycleTrial'&&(timeOfDay<6||timeOfDay>19)){
+  $('eventStatus').textContent='The cycle event runs between 06:00 and 19:00.';return;
+ }
  activeJob={type,checkpoint:0,elapsed:0};
  refreshJobMarker();$('jobStatus').textContent=def.title+': checkpoint 1 of '+def.points.length;
  $('eventStatus').textContent=def.title+' is underway.';showSystems(false);saveProgress();
@@ -842,6 +858,11 @@ function updateJob(dt,position){
  const def=jobDefinitions[activeJob.type];
  if(!def){activeJob=null;refreshJobMarker();return;}
  activeJob.elapsed+=dt;
+ const limit=activeJob.type==='streetSprint'?210:activeJob.type==='cycleTrial'?240:activeJob.type==='carMeet'?90:360;
+ if(activeJob.elapsed>limit){
+  $('jobStatus').textContent=def.title+' timed out. Try again.';
+  activeJob=null;refreshJobMarker();saveProgress();return;
+ }
  const cp=def.points[activeJob.checkpoint];if(!cp)return;
  const dx=position.x-cp.x,dz=position.z-cp.z;
  if(dx*dx+dz*dz<=cp.r*cp.r){
@@ -1460,6 +1481,7 @@ function showSystems(show){
   $('homeStatus').textContent=insideHouse?'Inside '+(ownedHomes.has(houseKey(insideHouse))?'your':'an unclaimed')+' home.':'Every residential home can be explored.';
   $('garageStatus').textContent='Garage at the downtown square (0, 0). Bring a car within 120 m to tune it.';
   $('builderStatus').textContent=customWorldProps.length+' custom props placed in this local map.';
+  $('eventStatus').textContent='Day '+worldDay+' · Today: '+todayEvent().title+' at '+String(todayEvent().hour).padStart(2,'0')+':00';
  }
 }
 
@@ -1501,7 +1523,10 @@ function renderViews(){
 function tick(now){
  requestAnimationFrame(tick);if(paused||$('settings').classList.contains('show')||$('missions').classList.contains('show')||$('worldSystems').classList.contains('show')){lastFrame=now;return;}
  const dt=Math.min((now-lastFrame)/1000,.04);lastFrame=now;trafficClock+=dt;
- if(autoClock){timeOfDay=(timeOfDay+dt/60)%24;$('timeOfDay').value=String(timeOfDay);}
+ if(autoClock){
+  const previousTime=timeOfDay;timeOfDay=(timeOfDay+dt/60)%24;$('timeOfDay').value=String(timeOfDay);
+  if(timeOfDay<previousTime){worldDay++;$('eventStatus').textContent='Day '+worldDay+' · Today: '+todayEvent().title;}
+ }
  animateRain(dt);updateSignals();
  weatherRefresh+=dt;if(weatherRefresh>=.5){updateWeather(0);weatherRefresh=0;}
  updateMount(dt,now);updateHouseTransition(dt);updateHouseDoor(dt);animateEjectedDrivers(dt);updateSecondPlayer(dt,now);
