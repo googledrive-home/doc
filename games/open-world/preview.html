@@ -1257,8 +1257,12 @@ function addTraffic(){
  }
  for(let i=0;i<4;i++){
   const axis=i%2?'z':'x',direction=i%2?1:-1,road=-600+i*400,lane=road+(i%2?5:-5);
-  spawn('car','bus',axis,-780+i*430,lane,direction,6.5,palette[(i+2)%palette.length],false);
-  spawn('car','truck',axis,620-i*350,lane,direction,5.8,palette[(i+4)%palette.length],false);
+  spawn('car','bus',axis,-780+i*430,lane,direction,6.5,palette[(i+2)%palette.length],true);
+  spawn('car','truck',axis,620-i*350,lane,direction,5.8,palette[(i+4)%palette.length],true);
+ }
+ for(let i=0;i<4;i++){
+  const axis=i%2?'z':'x',direction=i%2?1:-1,road=-800+i*400,lane=road+(i%2?5:-5);
+  spawn('car','van',axis,-620+i*390,lane,direction,7.2,palette[(i+5)%palette.length],true);
  }
  for(let i=0;i<8;i++){
   const axis=i%2?'z':'x',direction=i%4<2?1:-1,road=-800+(i%4)*400,lane=road+(i%2?7:-7);
@@ -1712,7 +1716,8 @@ function takeTrafficCar(v){
  ejectDriver(v);
  const old=v.group,position=old.position.clone(),rotation=old.rotation.clone();
  scene.remove(old);
- const model=makeCar(v.color||0x397f94);
+ const keepBodyType=['bus','truck','van'].includes(v.vehicleType);
+ const model=keepBodyType?makeTrafficCar(v.color||0x397f94,v.vehicleType):makeCar(v.color||0x397f94);
  model.group.position.copy(position);model.group.rotation.copy(rotation);scene.add(model.group);
  v.group=model.group;v.model=model;v.traffic=false;v.usable=true;v.speed=0;v.cruiseSpeed=0;
  v.engineLevel=0;v.tyreLevel=0;
@@ -2364,20 +2369,24 @@ function updateVehicle(v,dt,now){
   if(v.model.prop)v.model.prop.rotation.z+=v.speed*dt*2.5;
   if(v.model.engineFans)for(const fan of v.model.engineFans)fan.rotation.z+=v.speed*dt*.12;
  }else if(v.kind==='car'){
-  const speedAbs=Math.abs(v.speed);
+  const speedAbs=Math.abs(v.speed),massClass=v.vehicleType==='bus'?2.0:v.vehicleType==='truck'?1.75:v.vehicleType==='van'?1.25:1;
   const braking=keys.has('Space')||(keys.has('KeyS')&&v.speed>.4);
   const reversing=keys.has('KeyS')&&!braking;
-  if(braking)v.speed=approach(v.speed,0,25*dt);
-  else if(keys.has('KeyW'))v.speed=clamp(v.speed+11.5*(1+(v.engineLevel||0)*.1)*dt,-8,assist?48+(v.engineLevel||0)*2.5:56+(v.engineLevel||0)*2.5);
-  else if(reversing)v.speed=clamp(v.speed-5.2*dt,-8,assist?48:56);
-  else v.speed*=Math.exp(-(.52+speedAbs*.012)*dt);
-  const steeringAngle=steer*lerp(.58,.2,clamp(speedAbs/48,0,1));
+  const brakeForce=25/Math.sqrt(massClass);
+  const acceleration=11.5/massClass;
+  const topSpeed=assist?48/massClass**.18:56/massClass**.18;
+  if(braking)v.speed=approach(v.speed,0,brakeForce*dt);
+  else if(keys.has('KeyW'))v.speed=clamp(v.speed+acceleration*(1+(v.engineLevel||0)*.1)*dt,-8,topSpeed+(v.engineLevel||0)*2.5);
+  else if(reversing)v.speed=clamp(v.speed-5.2/massClass*dt,-8,topSpeed);
+  else v.speed*=Math.exp(-(.52+speedAbs*.012)/Math.sqrt(massClass)*dt);
+  const steeringAngle=steer*lerp(.58,.2,clamp(speedAbs/48,0,1))/Math.sqrt(massClass);
   const surfaceGrip=weather==='storm'?.58:weather==='rain'?.72:weather==='fog'?.94:1;
   const grip=(assist?1:clamp(1-v.damage*.004,.52,1))*clamp(surfaceGrip+(v.tyreLevel||0)*.055,.55,1.12);
   const yawRate=(v.speed/2.65)*Math.tan(steeringAngle)*grip;
   v.yaw+=clamp(yawRate,-2.7,2.7)*dt;
   const nx=v.group.position.x+Math.sin(v.yaw)*v.speed*dt,nz=v.group.position.z+Math.cos(v.yaw)*v.speed*dt;
-  if(!collideEntity(v,nx,nz,2.25,speedAbs)){
+  const collisionRadius=v.vehicleType==='bus'?3.8:v.vehicleType==='truck'?3.35:v.vehicleType==='van'?2.65:2.25;
+  if(!collideEntity(v,nx,nz,collisionRadius,speedAbs)){
    v.group.position.x=clamp(nx,-WORLD_HALF+8,WORLD_HALF-8);v.group.position.z=clamp(nz,-WORLD_HALF+8,WORLD_HALF-8);
   }else{v.speed=-v.speed*.12;v.yaw+=steer*.07;}
   v.lean=lerp(v.lean,-steer*clamp(speedAbs/38,0,.08),dt*5);
