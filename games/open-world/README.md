@@ -187,7 +187,7 @@ Validation for this follow-up:
 
 ## Flight, vehicle, airport and performance follow-up
 
-- Aircraft use a stable mouse-aim target: move the pointer right to bank right and up to raise the nose. The on-screen white director ring shows the requested direction; the cyan marker shows the current flight path. **W/S** control throttle, **A/D** rudder and **Up/Down** adjust the aim point.
+- Aircraft use a stable mouse-aim target: move the pointer right to bank right and up to raise the nose. The on-screen white director ring shows the requested direction; the cyan marker shows the current flight path. **W/S** control throttle, **A/D** bank left/right; **Up/Down** adjust pitch.
 - Corrected the shared left/right steering sign for cars, buses, trucks, bikes and boats. **A** turns left and **D** turns right.
 - Added a second regional airport in the southern district, with its own runway, taxiway, apron, terminal, hangar, control tower, runway lights and boardable Cessna/Boeing aircraft. Added an airport-to-airport flight mission.
 - Added specialist missions for taxis, freight trucks, city buses, aircraft, boats and bicycles. These require you to board the matching vehicle before starting.
@@ -202,7 +202,7 @@ Validation for this pass: browser module syntax and UI-ID references are checked
 
 This browser-preview iteration fixes the look/orbit axes and adds a new vehicle and personal economy loop. The native C++ prototype is unchanged.
 
-- **Driving direction:** **A** steers left and **D** steers right across cars, buses, trucks, bikes and boats. Aircraft **A/D** now bank left/right; bank turns the plane, while the mouse flight director remains aligned with the pointer.
+- **Driving direction:** **A** steers left and **D** steers right across cars, buses, trucks, bikes and boats. Aircraft **A/D** now bank left/right; bank turns the plane, while the mouse flight director remains aligned with the pointer. **A/D** bank left/right, and mouse-up/Arrow-Up raises the nose.
 - **Camera:** mouse-right looks/orbits right and mouse-up looks up. Orbit mode is available on foot and in cars, bikes, buses, trucks and boats, with a full 360° sweep around the subject. Vertical orbit covers nearly 180° from looking down to looking up. **C** cycles orbit follow, first-person look and wide orbit. Aircraft keep their separate cockpit/flight camera so the flight director remains readable.
 - **Player movement:** **WASD** moves relative to the camera heading without turning the character just because the camera moved. **Space** jumps; **Ctrl** crouches and reduces movement speed.
 - **Helicopters:** a low-poly rotorcraft can be spawned, purchased at the vehicle showroom or boarded at either airport. **W/S** raises/lowers collective, **Arrow Up/Down** moves forward/back and **A/D** yaws left/right. The main rotor and tail rotor animate; the helicopter has a separate Rotor Rescue checkpoint mission.
