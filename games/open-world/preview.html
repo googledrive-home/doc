@@ -1778,7 +1778,13 @@ function approachAngle(value,target,step){
  return Math.max(target,value-step);
 }
 function registerInteriorInteractable(owner,type,label,x,z,target,extra={}){
- const item={owner,type,label,x,z,target,open:false,used:false,...extra};
+ let variantGroup=null;
+ if(owner===publicInterior&&target){
+  let node=target;
+  while(node&&node.parent&&node.parent!==publicInterior)node=node.parent;
+  if(node&&node.parent===publicInterior&&Object.values(publicInteriorVariants).includes(node))variantGroup=node;
+ }
+ const item={owner,type,label,x,z,target,open:false,used:false,variantGroup,...extra};
  interiorInteractables.push(item);return item;
 }
 function buildHouseInteractables(materials){
@@ -2001,7 +2007,7 @@ function interiorPrompt(){
  const px=player.group.position.x-insideHouse.x,pz=player.group.position.z-insideHouse.z;
  let best=null,bestDistance=2.65;
  for(const item of interiorInteractables){
-  if(item.owner!==owner||item.used)continue;
+  if(item.owner!==owner||item.used||(item.variantGroup&&!item.variantGroup.visible))continue;
   const d=Math.hypot(px-item.x,pz-item.z);
   if(d<bestDistance){best=item;bestDistance=d;}
  }
@@ -2018,7 +2024,7 @@ function interactInterior(){
  const px=player.group.position.x-insideHouse.x,pz=player.group.position.z-insideHouse.z;
  let best=null,bestDistance=2.65;
  for(const item of interiorInteractables){
-  if(item.owner!==owner||item.used)continue;
+  if(item.owner!==owner||item.used||(item.variantGroup&&!item.variantGroup.visible))continue;
   const d=Math.hypot(px-item.x,pz-item.z);
   if(d<bestDistance){best=item;bestDistance=d;}
  }
