@@ -562,10 +562,8 @@ function makeGround(){
   let riverDistance=Infinity;
   for(let j=0;j<riverLine.length-1;j++)riverDistance=Math.min(riverDistance,segmentDistance(x,z,riverLine[j],riverLine[j+1]));
   let h=(city||residential||airport||airportTwo||commercial||industrial)?0:(Math.sin(x*.0014)*Math.cos(z*.0011)+Math.sin((x+z)*.0021)*.32)*4.5;
-  // PlaneGeometry is rotated -90° around X, so positive local Z lowers
-  // the world-space surface and leaves the river/lake water visible above it.
-  // The rotated ground plane maps local +Z to world +Y: lower the river and
-  // lake beds so the animated water surfaces sit visibly above the banks.
+  // PlaneGeometry is rotated -90° around X, mapping local +Z to world +Y.
+  // Lower the river and lake beds so moving water sits above the banks.
   if(riverDistance<43)h=-.72;else if(riverDistance<112)h=-.18;
   if(lakeDistance<224)h=-.72;else if(lakeDistance<292)h=-.18;
   pos.setZ(i,h);
@@ -986,10 +984,10 @@ function makeTrees(){
  const canopyGeo=new THREE.ConeGeometry(2.7,6.4,8);
  const shrubGeo=new THREE.SphereGeometry(2.4,8,6);
  let seed=321;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
- for(let i=0;i<64;i++){
+ for(let i=0;i<24;i++){
   let x,z;
-  if(i<180){x=-2250+rand()*550;z=250+rand()*1900;}
-  else if(i<250){x=900+rand()*1100;z=-2200+rand()*800;}
+  if(i<12){x=-2250+rand()*550;z=250+rand()*1900;}
+  else if(i<18){x=900+rand()*1100;z=-2200+rand()*800;}
   else{x=-2350+rand()*4700;z=-2350+rand()*4700;}
   if(Math.abs(x)<850&&Math.abs(z)<850)continue;
   if(x>780&&x<1700&&z>530&&z<1700)continue;
@@ -1005,7 +1003,7 @@ function makeTrees(){
 }
 function makeDenseForest(){
  const regions=[[-2440,-1010,120,2440],[-2440,-1010,-2440,-1560],[-1000,900,-2440,2440],[900,2440,-2440,2440]];
- const tileSize=320,treeTrunkGeometry=new THREE.CylinderGeometry(.2,.34,8.6,6),treeCrownGeometry=new THREE.ConeGeometry(4.25,10.8,7);
+ const tileSize=800,treeTrunkGeometry=new THREE.CylinderGeometry(.2,.34,8.6,6),treeCrownGeometry=new THREE.ConeGeometry(4.25,10.8,7);
  let seed=77421;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
  const addObstacle=(x,z)=>{
   const key=Math.floor(x/FOREST_CELL)+':'+Math.floor(z/FOREST_CELL);
@@ -1047,7 +1045,7 @@ function updateForestLOD(){
  const pos=currentVehicle?currentVehicle.group.position:player.group.position;
  for(const tile of forestTiles){
   const distance=Math.hypot(pos.x-tile.x,pos.z-tile.z);
-  tile.trunks.visible=distance<1450;tile.crowns.visible=distance<3650;
+  tile.trunks.visible=distance<1750;tile.crowns.visible=distance<4200;
  }
 }
 function makeStreetTrees(){
