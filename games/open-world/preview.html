@@ -935,22 +935,68 @@ function makeCar(color=0x397f94){
  }
  return {group,wheels,frontPivots,doorPivots,steeringWheel,paint,headlights};
 }
-function makeTrafficCar(color=0x397f94){
- const group=new THREE.Group(),paint=mat(color,.38,.16),glass=mat(0x739daa,.25,.1);
- addBox(group,0,.62,0,2.02,.56,4.4,paint);
- addBox(group,0,1.38,-.1,1.72,1.05,2.1,glass);
- addBox(group,0,1.94,-.12,1.78,.13,2.0,paint);
- addBox(group,0,.38,0,1.86,.18,4.1,mats.dark);
- for(const x of [-1.02,1.02])for(const z of [-1.5,1.5]){
-  const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,.28,10),mats.rubber);
-  wheel.rotation.z=Math.PI/2;wheel.position.set(x,.42,z);group.add(wheel);
+function makeTrafficCar(color=0x397f94,type='car'){
+ const group=new THREE.Group(),paint=mat(color,.55,.16),glass=mat(0x739daa,.25,.1),dark=mat(0x151a1d,.9);
+ const wheels=[],isBus=type==='bus',isTruck=type==='truck',isVan=type==='van';
+ const width=isBus?2.75:isTruck?2.5:isVan?2.25:2.02;
+ const length=isBus?12.5:isTruck?12.4:isVan?6.8:4.4;
+ const bodyHeight=isBus?2.7:isTruck?2.0:isVan?1.8:1.6;
+ addBox(group,0,.57,0,width,.25,length,dark);
+ if(isBus){
+  addBox(group,0,1.7,-.1,width,2.15,length,paint);
+  addBox(group,0,2.83,-.1,width*.9,.18,length*.88,mat(0x65777a,.65));
+  for(const side of [-1,1]){
+   for(let i=0;i<7;i++)addBox(group,side*(width/2+.015),2.05,4.8-i*1.42,.045,1.22,1.08,glass);
+   addBox(group,side*(width/2+.02),1.15,-.25,.05,.82,1.0,mat(0x334b51,.55));
+  }
+  addBox(group,0,2.0,6.18,2.2,1.28,.08,glass);
+  addBox(group,0,.95,6.25,2.55,.3,.16,dark);
+ }else if(isTruck){
+  addBox(group,0,1.65,-2.65,width,2.3,7.4,mat(0xa5aaa7,.86));
+  addBox(group,0,1.42,2.8,width,1.95,2.7,paint);
+  addBox(group,0,2.05,3.7,width*.84,.85,.08,glass);
+  addBox(group,0,2.55,-2.65,width*.9,.18,7.2,mat(0x7b898b,.8));
+  addBox(group,0,.92,4.2,width,.28,.3,dark);
+ }else if(isVan){
+  addBox(group,0,1.3,0,width,1.5,length,paint);
+  addBox(group,0,2.05,1.55,width*.9,.75,2.1,glass);
+  for(const side of [-1,1])for(let i=0;i<2;i++)addBox(group,side*(width/2+.012),1.75,-1.1-i*1.65,.04,.75,1.25,glass);
+ }else{
+  addBox(group,0,.62,0,width,.56,length,paint);
+  addBox(group,0,1.38,-.1,1.72,1.05,2.1,glass);
+  addBox(group,0,1.94,-.12,1.78,.13,2.0,paint);
  }
- for(const x of [-.69,.69]){
-  addBox(group,x,.96,2.2,.42,.17,.06,headlightMaterial);
-  addBox(group,x,.91,-2.2,.38,.16,.06,mat(0xb63f34));
+ const wheelZ=isBus?[-4.4,-.8,4.4]:isTruck?[-5,3.5]:isVan?[-2.4,2.4]:[-1.5,1.5];
+ for(const x of [-width*.5,width*.5])for(const z of wheelZ){
+  const radius=isBus?.52:isTruck?.58:.42;
+  const wheel=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,.28,12),mats.rubber);
+  wheel.rotation.z=Math.PI/2;wheel.position.set(x,.45,z);group.add(wheel);wheels.push(wheel);
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(radius*.42,radius*.42,.3,8),mats.chrome);
+  hub.rotation.z=Math.PI/2;hub.position.set(x,.45,z);group.add(hub);
  }
- return {group,wheels:[],frontPivots:[],doorPivots:[],steeringWheel:{rotation:{z:0}},paint};
+ for(const x of [-width*.32,width*.32]){
+  addBox(group,x,1.0,length/2+.08,.38,.18,.07,headlightMaterial);
+  addBox(group,x,.88,-length/2-.08,.35,.16,.07,mat(0xb63f34));
+ }
+ if(isBus)addBox(group,0,3.18,-length*.36,.85,.16,1.0,mat(0x263e46,.82));
+ return {group,wheels,frontPivots:[],doorPivots:[],steeringWheel:{rotation:{z:0}},paint,headlights:[]};
 }
+function makeScooter(){
+ const group=new THREE.Group(),wheels=[],frame=mat(0x4d838d,.5,.2),body=mat(0x47565a,.54,.25);
+ for(const z of [-.72,.72]){
+  const wheel=new THREE.Mesh(new THREE.TorusGeometry(.29,.07,7,18),mats.rubber);
+  wheel.rotation.y=Math.PI/2;wheel.position.set(0,.34,z);group.add(wheel);wheels.push(wheel);
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,.16,8),mats.chrome);hub.rotation.z=Math.PI/2;hub.position.set(0,.34,z);group.add(hub);
+ }
+ addBox(group,0,.52,-.05,.42,.13,1.25,body);
+ addBox(group,0,.86,-.25,.42,.54,.22,frame);
+ const stem=new THREE.Mesh(new THREE.CylinderGeometry(.055,.07,1.12,7),mats.chrome);stem.position.set(0,1.05,.55);stem.rotation.x=-.17;group.add(stem);
+ addBox(group,0,1.61,.63,.94,.09,.12,body);
+ addBox(group,0,.96,-.53,.5,.15,.48,mat(0x293b40,.85));
+ addBox(group,0,1.73,.72,.3,.14,.12,headlightMaterial);
+ return {group,wheels,crank:{rotation:{x:0}},frontPivots:[],doorPivots:[],steeringWheel:{rotation:{z:0}}};
+}
+
 function makeBike(){
  const group=new THREE.Group(),wheels=[],frame=mat(0x3299a5,.55,.18);
  const wheelGeo=new THREE.TorusGeometry(.46,.065,8,20);
@@ -1089,9 +1135,9 @@ function makePlane(type='cessna172'){
  return {group,prop,wheels:[]};
 }
 function addVehicle(kind,x,z,yaw,usable=true,color=0x397f94,simpleTraffic=false,aircraftType='cessna172'){
- const model=kind==='car'?(simpleTraffic?makeTrafficCar(color):makeCar(color)):kind==='bike'?makeBike():makePlane(aircraftType);
+ const model=kind==='car'?(simpleTraffic?makeTrafficCar(color,aircraftType):makeCar(color)):kind==='bike'?(aircraftType==='scooter'?makeScooter():makeBike()):makePlane(aircraftType);
  model.group.position.set(x,kind==='plane'?1:0,z);model.group.rotation.y=yaw;scene.add(model.group);
- const item={kind,group:model.group,model,speed:0,yaw,usable,traffic:false,color,vehicleType:kind==='plane'?aircraftType:'car',planeType:kind==='plane'?aircraftType:null,aimYaw:yaw,aimPitch:0,bank:0,verticalSpeed:0,throttle:0,route:null,routeIndex:0,pitch:0,lean:0,damage:0,health:100,phase:0,axis:'x',direction:1,lane:0};
+ const item={kind,group:model.group,model,speed:0,yaw,usable,traffic:false,color,vehicleType:kind==='plane'?aircraftType:kind==='bike'?(aircraftType==='scooter'?'scooter':'bicycle'):simpleTraffic?aircraftType:'car',planeType:kind==='plane'?aircraftType:null,aimYaw:yaw,aimPitch:0,bank:0,verticalSpeed:0,throttle:0,route:null,routeIndex:0,pitch:0,lean:0,damage:0,health:100,phase:0,axis:'x',direction:1,lane:0};
  vehicles.push(item);return item;
 }
 const player=makeCharacter(0x327e91);scene.add(player.group);player.group.position.set(-12,0,-8);
@@ -1101,21 +1147,35 @@ addVehicle('car',-18,0,0,true,0x397f94);
 const bike=addVehicle('bike',12,-12,0,true);
 const aircraft=addVehicle('plane',1750,1885,Math.PI/2,true,0xe8e8dd,false,'cessna172');
 function addTraffic(){
- for(let i=0;i<24;i++){
-  const axis=i%2?'z':'x',dir=i%4<2?1:-1,lane=(Math.floor(i/4)%2?5:-5);
-  const slot=Math.floor(i/2)%8,along=-900+slot*240;
-  const colour=[0x8b9fa9,0xb4aa90,0x7e9b85,0x3c5966,0x9a7659,0x6c7e9e][i%6];
-  const v=addVehicle('car',axis==='x'?along:lane,axis==='z'?along:lane,0,true,colour,true);
-  v.traffic=true;v.axis=axis;v.direction=dir;v.lane=lane;v.speed=7+(i%4)*1.6;v.cruiseSpeed=v.speed;
-  const driver=makeCharacter([0x80634f,0x4e7182,0x866c9b,0x657b58][i%4]);
-  driver.group.scale.setScalar(.62);driver.group.position.set(-.43,.3,-.18);driver.group.rotation.y=Math.PI;
-  v.group.add(driver.group);v.driver=driver;
+ const palette=[0x8b9fa9,0xb4aa90,0x7e9b85,0x3c5966,0x9a7659,0x6c7e9e,0xb6a49b];
+ const spawn=(kind,type,axis,along,lane,direction,speed,colour,usable)=>{
+  const x=axis==='x'?along:lane,z=axis==='z'?along:lane;
+  const yaw=axis==='x'?(direction>0?Math.PI/2:-Math.PI/2):(direction>0?0:Math.PI);
+  const vehicle=addVehicle(kind,x,z,yaw,usable,colour,kind==='car'||kind==='bike',type);
+  vehicle.traffic=true;vehicle.axis=axis;vehicle.direction=direction;vehicle.lane=lane;vehicle.speed=speed;vehicle.cruiseSpeed=speed;
+  const driver=makeCharacter([0x80634f,0x4e7182,0x866c9b,0x657b58,0x9b795f][vehicles.length%5]);
+  driver.group.scale.setScalar(kind==='bike'?.48:.62);driver.group.position.set(0,.45,-.15);driver.group.rotation.y=Math.PI;vehicle.group.add(driver.group);vehicle.driver=driver;
+  return vehicle;
+ };
+ // More vehicle silhouettes: private cars, delivery vans, city buses and heavy freight.
+ for(let i=0;i<16;i++){
+  const axis=i%2?'z':'x',direction=i%4<2?1:-1;
+  const road=-800+(Math.floor(i/2)%9)*200,lane=road+(i%4<2?-5:5);
+  const along=-900+((i*239)%1800);
+  spawn('car','car',axis,along,lane,direction,7.5+(i%5)*1.8,palette[i%palette.length],true);
+ }
+ for(let i=0;i<4;i++){
+  const axis=i%2?'z':'x',direction=i%2?1:-1,road=-600+i*400,lane=road+(i%2?5:-5);
+  spawn('car','bus',axis,-780+i*430,lane,direction,6.5,palette[(i+2)%palette.length],false);
+  spawn('car','truck',axis,620-i*350,lane,direction,5.8,palette[(i+4)%palette.length],false);
  }
  for(let i=0;i<8;i++){
-  const axis=i%2?'z':'x',slot=Math.floor(i/2),along=-760+slot*430,lane=i%4<2?-20:20;
-  const v=addVehicle('bike',axis==='x'?along:lane,axis==='z'?along:lane,0,true);
-  v.traffic=true;v.axis=axis;v.direction=i%2?1:-1;v.lane=i%4<2?-7:7;v.speed=3.5+i%3;v.cruiseSpeed=v.speed;
-  cyclists.push(v);
+  const axis=i%2?'z':'x',direction=i%4<2?1:-1,road=-800+(i%4)*400,lane=road+(i%2?7:-7);
+  spawn('bike','scooter',axis,-700+i*180,lane,direction,5.2+(i%3),palette[(i+1)%palette.length],true);
+ }
+ for(let i=0;i<12;i++){
+  const axis=i%2?'z':'x',direction=i%4<2?1:-1,road=-800+(Math.floor(i/2)%9)*200,lane=road+(i%2?7:-7);
+  spawn('bike','bicycle',axis,-820+i*145,lane,direction,3.2+(i%4)*.7,palette[(i+3)%palette.length],true);
  }
 }
 function addPedestrians(){
@@ -2019,7 +2079,7 @@ function updateTraffic(v,dt){
  if(v.kind==='bike'){for(const wheel of v.model.wheels)wheel.rotation.x-=v.speed*dt*1.8;v.model.crank.rotation.x+=v.speed*dt*1.8;}
 }
 function updateVehicle(v,dt,now){
- if(v.traffic){updateTraffic(v,dt);return;}
+ if(v.traffic){if(v.group.visible)updateTraffic(v,dt);return;}
  // Animate doors even while the player is on foot beside the car.
  if(v.kind==='car'&&v.model.doorPivots){
   v.model.doorPivots.forEach((door,i)=>{
@@ -2363,10 +2423,10 @@ function applySettings(){
  $('timeText').textContent=formatTime(timeOfDay);$('popText').textContent=Math.round(popDensity*100)+'%';
  $('trafficText').textContent=Math.round(trafficDensity*100)+'%';$('windText').textContent=Math.round(windStrength*100)+'%';
  $('populationLabel').textContent=Math.round(popDensity*100)+'%';
- let carIndex=0,bikeIndex=0;
- for(const v of vehicles){
-  if(v.traffic){if(v.kind==='car'){v.group.visible=carIndex++<Math.ceil(24*trafficDensity);}else{v.group.visible=bikeIndex++<Math.ceil(8*trafficDensity);}}
- }
+ const roadCars=vehicles.filter(v=>v.traffic&&v.kind==='car'),roadBikes=vehicles.filter(v=>v.traffic&&v.kind==='bike');
+ const visibleCars=Math.ceil(roadCars.length*trafficDensity),visibleBikes=Math.ceil(roadBikes.length*trafficDensity);
+ roadCars.forEach((v,i)=>v.group.visible=i<visibleCars);
+ roadBikes.forEach((v,i)=>v.group.visible=i<visibleBikes);
  setQuality($('quality').value);updateWeather(0);
 }
 function resetSettings(){
