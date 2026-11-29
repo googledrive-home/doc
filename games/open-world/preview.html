@@ -612,20 +612,28 @@ function addTraffic(){
  }
 }
 function addPedestrians(){
- for(let i=0;i<40;i++){
-  const actor=makeCharacter([0x3c7187,0x9a694b,0x617e59,0x7a668f,0xb28a51][i%5]);scene.add(actor.group);
-  const axis=i%2?'x':'z';
-  const suburban=i>=28;
-  const lane=suburban?(axis==='x'?600+Math.floor((i-28)/2)*140+12:850+Math.floor((i-28)/2)*140+12):(Math.floor(i/2)%2?14:-14);
-  const min=suburban?(axis==='x'?850:600):-680,max=suburban?(axis==='x'?1650:1640):680;
-  const start=suburban?min+((i*47)%(Math.max(1,max-min))):-680+(i*97)%1320;
-  const p={actor,axis,lane,pos:start,direction:i%4<2?1:-1,speed:.8+(i%5)*.12,phase:i,min,max};
+ const shirts=[0x3c7187,0x9a694b,0x617e59,0x7a668f,0xb28a51,0x5e7880];
+ for(let i=0;i<72;i++){
+  const actor=makeCharacter(shirts[i%shirts.length]);scene.add(actor.group);
+  const suburban=i>=36,axis=i%2?'x':'z',side=i%4<2?1:-1;
+  let lane,min,max;
+  if(suburban){
+   const roadIndex=Math.floor((i-36)/4);
+   lane=axis==='x'?600+(roadIndex%8)*140+side*8:850+(roadIndex%6)*140+side*8;
+   min=axis==='x'?610:860;max=axis==='x'?1600:1640;
+  }else{
+   const roadIndex=Math.floor(i/4)%9,road=-800+roadIndex*200;
+   lane=road+side*11;min=-760;max=760;
+  }
+  const start=min+((i*71)%(max-min));
+  const p={actor,axis,lane,pos:start,direction:i%4<2?1:-1,speed:.8+(i%5)*.12,
+   baseSpeed:.8+(i%5)*.12,phase:i,min,max,scheduleOffset:i%24,
+   role:i%3===0?'shop worker':i%3===1?'commuter':'local resident',flee:0};
   if(axis==='x')actor.group.position.set(start,0,lane);else actor.group.position.set(lane,0,start);
   pedestrians.push(p);
  }
 }
 addPedestrians();
-
 let currentVehicle=null,paused=false,mouseLocked=false,camMode=0,yaw=0,pitch=.24;
 let weather='clear',timeOfDay=12,popDensity=.65,trafficDensity=.6,windStrength=.45,assist=true,season='summer',autoClock=true;
 let trafficClock=0,treeWindTime=0,mountState=null,daySeconds=0;
@@ -1272,13 +1280,27 @@ function updateVehicle(v,dt,now){
 }
 function updatePedestrians(dt,now){
  const visibleCount=Math.floor(pedestrians.length*popDensity);
+ const playerPos=currentVehicle?currentVehicle.group.position:player.group.position;
+ const playerSpeed=currentVehicle?Math.abs(currentVehicle.speed):0;
  for(let i=0;i<pedestrians.length;i++){
-  const p=pedestrians[i],visible=i<visibleCount;p.actor.group.visible=visible;if(!visible)continue;
+  const p=pedestrians[i];
+  const dist=Math.hypot(p.actor.group.position.x-playerPos.x,p.actor.group.position.z-playerPos.z);
+  const hour=(timeOfDay+p.scheduleOffset*.035)%24;
+  const sleeping=hour<5.8||hour>22.7,awake=!sleeping||i%7===0;
+  const commute=(hour>=7&&hour<9)||(hour>=16&&hour<18);
+  p.actor.group.visible=i<visibleCount&&dist<720&&awake;
+  if(!p.actor.group.visible)continue;
+  p.flee=Math.max(0,p.flee-dt);
+  if(dist<25&&playerSpeed>13){p.flee=1.1;p.direction=(p.pos<(p.axis==='x'?playerPos.x:playerPos.z))?-1:1;}
+  p.speed=p.baseSpeed*(sleeping?.35:commute?1.35:hour>=18?1.1:.8);
+  if(p.flee>0)p.speed=1.8;
   p.pos+=p.direction*p.speed*dt;
-  if(p.pos>p.max)p.direction=-1;if(p.pos<p.min)p.direction=1;
+  if(p.pos>p.max){p.direction=-1;p.pos=p.max;}
+  if(p.pos<p.min){p.direction=1;p.pos=p.min;}
   if(p.axis==='x'){p.actor.group.position.x=p.pos;p.actor.group.position.z=p.lane;p.actor.group.rotation.y=p.direction>0?Math.PI/2:-Math.PI/2;}
   else{p.actor.group.position.x=p.lane;p.actor.group.position.z=p.pos;p.actor.group.rotation.y=p.direction>0?0:Math.PI;}
-  const swing=Math.sin(now*.006+p.phase)*.36;p.actor.leftLeg.rotation.x=swing;p.actor.rightLeg.rotation.x=-swing;
+  const swing=Math.sin(now*.006+p.phase)*.36*(p.flee>0?1.35:1);
+  p.actor.leftLeg.rotation.x=swing;p.actor.rightLeg.rotation.x=-swing;
   p.actor.leftArm.rotation.x=-swing*.6;p.actor.rightArm.rotation.x=swing*.6;
  }
 }
