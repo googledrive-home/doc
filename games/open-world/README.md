@@ -229,7 +229,7 @@ This update extends the **Three.js browser preview**. The native C++ prototype r
 - The vehicle test centre includes an acceleration straight, braking zone and slalom gates, with separate acceleration, precision-braking and slalom missions.
 - A commuter railway connects the woodland terminal and town station. Two trains travel the track; board one and use **W** to accelerate, **S** to brake and **Space** to stop.
 - Airport and hospital helipads, taxiway guidance markings and parked ground-service vehicles add more aviation activity. Helicopter precision-landing and hover-practice missions are available.
-- The activity park adds a skate/BMX course, three mini-golf greens and a bowling hall, with exploration missions.
+- The activity park adds a skate/BMX course, three mini-golf greens and a bowling hall, with BMX, mini-golf, bowling and wildlife-photo missions. A nearby resident can be spoken to with **E**; dialogue varies by role and time of day.
 - Wildlife includes deer, foxes, hares, wild boar and woodland birds. Press **P** near an animal to take a unique wildlife photograph for an in-game reward. Multiple tree crown silhouettes and two layers of instanced undergrowth provide denser, more varied woodland.
 - Press **E** beside a nearby resident to hear a short role- and time-of-day-aware conversation. Residents retain their existing commute, sleep and work schedules.
 - Click the minimap to place a GPS waypoint; its distance and bearing are displayed and the waypoint persists in the local save. Press **G** to clear it.
