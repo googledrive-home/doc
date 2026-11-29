@@ -92,7 +92,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
   </div>
   <canvas id="mini" width="300" height="300"></canvas>
   <div class="bottom">
-    <div class="help panel">WASD move / drive · A = right · D = left · Shift sprint · E enter / exit · C camera mode · Mouse look · Plane: ↑/↓ pitch · Esc releases mouse</div>
+    <div class="help panel">WASD move / drive · Shift sprint · E open / interact / enter · R rescue if stuck · C camera · Mouse look · Esc releases mouse</div>
     <div class="speed panel"><strong id="speedBig">00</strong><br><small>KM/H</small></div>
   </div>
 </div>
@@ -338,6 +338,7 @@ function buildBuildingBatches(){
 }
 function setBuildingVisible(building,visible){
  building.visible=visible;
+ if(building.group)building.group.visible=visible;
  if(!buildingBatches||!building.instanceIndices)return;
  const batches=buildingBatches,i=building.instanceIndices,m=building.instanceMatrices;
  const set=(mesh,index,saved)=>{
@@ -1315,7 +1316,7 @@ function buildPublicInterior(){
  registerInteriorInteractable(publicInterior,'drawer','Reception drawer',-3,2.1,shopDrawer,{closedZ:2.05,openZ:2.62,axis:'z'});
  const stockBox=new THREE.Group();stockBox.position.set(-4.6,.9,-4);publicInterior.add(stockBox);
  addBox(stockBox,0,.18,0,.8,.36,.8,mat(0xc69b61));
- registerInteriorInteractable(publicInterior,'pickup','Parcel on the counter',-4.6,-4,{group:stockBox},{reward:25,itemName:'Sealed parcel'});
+ registerInteriorInteractable(publicInterior,'pickup','Parcel on the counter',-4.6,-4,stockBox,{reward:25,itemName:'Sealed parcel'});
  const frontWindowGroup=new THREE.Group();frontWindowGroup.position.set(-5.2,1.8,8.82);publicInterior.add(frontWindowGroup);
  addBox(frontWindowGroup,0,0,0,4.5,2.4,.1,glass);
  registerInteriorInteractable(publicInterior,'window','Shopfront window',-5.2,7.7,frontWindowGroup,{closedRotation:0,openRotation:-.25});
@@ -1323,6 +1324,23 @@ function buildPublicInterior(){
  registerInteriorInteractable(publicInterior,'light','Lobby lighting',-7.1,5.9,publicLamp,{on:true});
  const publicTv=mat(0x263e44,.35,.1);addBox(publicInterior,-3,2.1,-8.35,1.2,.85,.06,publicTv);
  registerInteriorInteractable(publicInterior,'tv','Information display',-3,-7.8,publicTv,{on:false});
+}
+function interiorPrompt(){
+ if(!insideHouse)return '';
+ const owner=insideHouse.isHouse?houseInterior:publicInterior;
+ const px=player.group.position.x-insideHouse.x,pz=player.group.position.z-insideHouse.z;
+ let best=null,bestDistance=2.65;
+ for(const item of interiorInteractables){
+  if(item.owner!==owner||item.used)continue;
+  const d=Math.hypot(px-item.x,pz-item.z);
+  if(d<bestDistance){best=item;bestDistance=d;}
+ }
+ if(best){
+  const verb=best.type==='pickup'?'pick up':best.open?'close':'open';
+  return 'E · '+verb+' '+best.label;
+ }
+ if(Math.hypot(px+1.1,pz-7.2)<2.0)return 'E · leave building';
+ return 'Inside '+(insideHouse.isHouse?'home':'building')+' · E near a drawer, window, item or exit';
 }
 function interactInterior(){
  if(!insideHouse)return false;
@@ -1359,7 +1377,8 @@ function interactInterior(){
   best.target.emissiveIntensity=best.open?1.1:0;
  }else if(best.type==='elevator'){
   const maxFloor=Math.max(1,Math.min(12,Math.floor(insideHouse.h/4.2)));
-  insideHouse.currentFloor=((insideHouse.currentFloor||1)%maxFloor)+1;
+  insideHouse.currentFloor=insideHouse.currentFloor||1;
+  insideHouse.currentFloor=(insideHouse.currentFloor%maxFloor)+1;
   const y=(insideHouse.currentFloor-1)*3.6;
   owner.position.y=y;player.group.position.y=y;
   $('prompt').textContent='Elevator: floor '+insideHouse.currentFloor+' of '+maxFloor;
@@ -1532,7 +1551,7 @@ function collideEntity(v,nx,nz,radius,impactSpeed){
     b.damaged=true;
     if(buildingBatches?.body&&b.instanceIndices){
      const damagedColor=new THREE.Color(b.color).lerp(new THREE.Color(0x4e4541),.35);
-     buildingBatches.body.setColorAt(b.instanceIndices.body,damagedColor);
+     for(const bodyIndex of b.instanceIndices.body)buildingBatches.body.setColorAt(bodyIndex,damagedColor);
      buildingBatches.body.instanceColor.needsUpdate=true;
     }
    }
@@ -1794,7 +1813,7 @@ function showSystems(show){
  if(show){
   $('jobStatus').textContent=activeJob?jobDefinitions[activeJob.type].title+' · checkpoint '+(activeJob.checkpoint+1):'No active job. Earn cash through deliveries and passenger runs.';
   $('discoveryStatus').textContent='Discovery journal: '+discovered.size+'/'+discoveryObjects.length+' found.';
-  $('homeStatus').textContent=insideHouse?'Inside '+(ownedHomes.has(houseKey(insideHouse))?'your':'an unclaimed')+' home.':'Every residential home can be explored.';
+  $('homeStatus').textContent=insideHouse?.isHouse?'Inside '+(ownedHomes.has(houseKey(insideHouse))?'your':'an unclaimed')+' home.':'Every residential home can be explored.';
   $('garageStatus').textContent='Garage at the downtown square (0, 0). Bring a car within 120 m to tune it.';
   $('builderStatus').textContent=customWorldProps.length+' custom props placed in this local map.';
   $('eventStatus').textContent='Day '+worldDay+' · Today: '+todayEvent().title+' at '+String(todayEvent().hour).padStart(2,'0')+':00';
@@ -1889,7 +1908,7 @@ function tick(now){
   const mission=missionDefinitions[missionState.id],remaining=Math.max(0,Math.ceil(mission.timeLimit-missionState.elapsed));
   $('missionProgress').textContent=(missionState.currentCheckpoint+1)+'/'+mission.checkpoints.length+' · '+remaining+'s';
  }else $('missionProgress').textContent=missionState.completed?'Completed':missionState.failed?'Timed out':'Free roam';
- if(insideHouse){$('prompt').textContent='Inside home · press E to leave';}
+ if(insideHouse){$('prompt').textContent=interiorPrompt();}
  else if(!currentVehicle&&!mountState&&!houseTransition){
   const v=closestVehicle(),h=closestBuildingEntrance();
   $('prompt').textContent=v?'Press E to enter '+(v.kind==='bike'?'bicycle':v.kind==='plane'?'aircraft':'car')+(v.traffic?' · take vehicle':''):
@@ -1973,6 +1992,7 @@ addEventListener('keydown',e=>{
  }
  if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
  if(e.code==='KeyE'&&!e.repeat)beginInteract();
+ if(e.code==='KeyR'&&!e.repeat){rescuePlayer();$('prompt').textContent='Moved to the nearest safe spot.';return;}
  if(e.code==='KeyJ'&&!e.repeat){e.preventDefault();showSystems(!$('worldSystems').classList.contains('show'));return;}
  if(e.code==='KeyC'&&!e.repeat)setCameraMode(camMode+1);
  if(e.code==='Escape'&&document.pointerLockElement)document.exitPointerLock();
