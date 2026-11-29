@@ -1365,11 +1365,23 @@ function drawMini(){
  mini.beginPath();mini.arc(map(pos.x),map(pos.z),4.5,0,Math.PI*2);mini.fill();
 }
 function setCameraMode(n){camMode=(n+3)%3;$('cameraMode').value=String(camMode);}
+function showSystems(show){
+ $('worldSystems').classList.toggle('show',show);
+ if(show&&document.pointerLockElement)document.exitPointerLock();
+ if(show){
+  $('jobStatus').textContent=activeJob?jobDefinitions[activeJob.type].title+' · checkpoint '+(activeJob.checkpoint+1):'No active job. Earn cash through deliveries and passenger runs.';
+  $('discoveryStatus').textContent='Discovery journal: '+discovered.size+'/'+discoveryObjects.length+' found.';
+  $('homeStatus').textContent=insideHouse?'Inside '+(ownedHomes.has(houseKey(insideHouse))?'your':'an unclaimed')+' home.':'Every residential home can be explored.';
+  $('garageStatus').textContent='Garage at the downtown square (0, 0). Bring a car within 120 m to tune it.';
+  $('builderStatus').textContent=customWorldProps.length+' custom props placed in this local map.';
+ }
+}
+
 function setPause(value){paused=value;$('pause').classList.toggle('show',paused);$('pauseBtn').textContent=paused?'Resume':'Pause';if(paused&&document.pointerLockElement)document.exitPointerLock();lastFrame=performance.now();}
 function showSettings(show){$('settings').classList.toggle('show',show);if(show&&document.pointerLockElement)document.exitPointerLock();}
 let lastFrame=performance.now(),fpsWindow=0,fpsFrames=0;
 function tick(now){
- requestAnimationFrame(tick);if(paused||$('settings').classList.contains('show')||$('missions').classList.contains('show')){lastFrame=now;return;}
+ requestAnimationFrame(tick);if(paused||$('settings').classList.contains('show')||$('missions').classList.contains('show')||$('worldSystems').classList.contains('show')){lastFrame=now;return;}
  const dt=Math.min((now-lastFrame)/1000,.04);lastFrame=now;trafficClock+=dt;
  if(autoClock){timeOfDay=(timeOfDay+dt/60)%24;$('timeOfDay').value=String(timeOfDay);}
  animateRain(dt);updateSignals();
@@ -1458,10 +1470,16 @@ function resetSettings(){
 $('missionBtn').onclick=()=>showMissions(true);$('missionClose').onclick=()=>showMissions(false);
 $('missionStart').onclick=startSelectedMission;$('missionCancel').onclick=cancelActiveMission;
 document.querySelectorAll('.missionChoice').forEach(button=>button.addEventListener('click',()=>{selectedMission=Number(button.dataset.mission);renderMissionChoices();}));
-$('settingsBtn').onclick=()=>showSettings(true);$('ideasBtn').onclick=()=>{location.href='./ideas.html';};$('settingsClose').onclick=()=>showSettings(false);$('settingsDone').onclick=()=>showSettings(false);
+$('settingsBtn').onclick=()=>showSettings(true);$('systemsBtn').onclick=()=>showSystems(true);$('systemsClose').onclick=()=>showSystems(false);$('systemsDone').onclick=()=>showSystems(false);$('ideasBtn').onclick=()=>{location.href='./ideas.html';};$('settingsClose').onclick=()=>showSettings(false);$('settingsDone').onclick=()=>showSettings(false);
 $('pauseBtn').onclick=()=>setPause(!paused);$('resumeBtn').onclick=()=>setPause(false);
 $('settings').addEventListener('input',applySettings);$('settings').addEventListener('change',applySettings);
 $('resetSettings').onclick=resetSettings;
+$('jobParcel').onclick=()=>startJob('parcel');$('jobTaxi').onclick=()=>startJob('taxi');$('jobBike').onclick=()=>startJob('bike');
+$('upgradeEngine').onclick=()=>upgradeCar('engine');$('upgradeTyres').onclick=()=>upgradeCar('tyres');$('repairVehicle').onclick=()=>upgradeCar('repair');$('paintVehicle').onclick=()=>upgradeCar('paint');$('buyCar').onclick=buySecondCar;
+$('claimHome').onclick=claimNearbyHome;$('decorateHome').onclick=decorateNearbyHome;
+$('eventSprint').onclick=()=>startJob('streetSprint');$('eventBike').onclick=()=>startJob('cycleTrial');$('eventMeet').onclick=()=>startJob('carMeet');
+$('journalButton').onclick=showDiscoveries;
+$('placeBuilding').onclick=()=>placeCustomProp('building');$('placeTree').onclick=()=>placeCustomProp('tree');$('placeLamp').onclick=()=>placeCustomProp('lamp');$('undoProp').onclick=undoCustomProp;$('saveWorld').onclick=saveCustomWorld;
 $('cameraMode').onchange=e=>{camMode=Number(e.target.value);};
 $('exitBtn').onclick=()=>{location.href='../../index.html';};
 $('world').addEventListener('click',()=>{if(!paused&&!$('settings').classList.contains('show'))$('world').requestPointerLock?.();});
@@ -1473,6 +1491,7 @@ document.addEventListener('mousemove',e=>{
 });
 addEventListener('keydown',e=>{
  if(e.code==='F2'&&!e.repeat){e.preventDefault();showMissions(!$('missions').classList.contains('show'));return;}
+ if($('worldSystems').classList.contains('show')){if(e.code==='Escape'){showSystems(false);return;} }
  if($('missions').classList.contains('show')){
   if(e.code==='Digit1')selectedMission=0;
   if(e.code==='Digit2')selectedMission=1;
@@ -1485,6 +1504,7 @@ addEventListener('keydown',e=>{
  }
  if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
  if(e.code==='KeyE'&&!e.repeat)beginInteract();
+ if(e.code==='KeyJ'&&!e.repeat){e.preventDefault();showSystems(!$('worldSystems').classList.contains('show'));return;}
  if(e.code==='KeyC'&&!e.repeat)setCameraMode(camMode+1);
  if(e.code==='Escape'&&document.pointerLockElement)document.exitPointerLock();
  keys.add(e.code);
