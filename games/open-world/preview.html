@@ -474,7 +474,7 @@ function makeGround(){
   const x=pos.getX(i),z=pos.getY(i);
   const city=(Math.abs(x)<900&&Math.abs(z)<900);
   const residential=(x>700&&x<1800&&z>500&&z<1750);
-  const airport=(x>1440&&x<2250&&z>1600&&z<1880);
+  const airport=(x>1320&&x<2370&&z>1580&&z<2140);
   const h=(city||residential||airport)?0:(Math.sin(x*.0014)*Math.cos(z*.0011)+Math.sin((x+z)*.0021)*.32)*4.5;
   pos.setZ(i,h);
  }
@@ -529,14 +529,77 @@ function makeResidential(){
 }
 function makeAirport(){
  const cx=1850,cz=1750;
- addBox(scene,cx,.015,cz,720,.12,68,mats.road);
- for(let x=cx-330;x<cx+340;x+=28)addBox(scene,x,.09,cz,13,.025,.4,mats.white);
- for(const x of [cx-340,cx+340])addBox(scene,x,.09,cz,2,.03,48,mats.white);
- addBox(scene,1510,.02,1810,180,.10,17,mats.road);
- addBuilding(1530,1680,68,43,8,0xa2b2b7,false);
- addBuilding(2150,1780,76,58,12,0x919ca2,false);
- addBox(scene,1860,.03,1670,240,.1,16,mats.road);
- for(let i=0;i<4;i++)addBox(scene,1650+i*110,.08,1718,2,.035,24,mats.white);
+ // Runway, parallel taxiway and a large concrete apron.
+ addBox(scene,cx,-.015,cz,780,.16,74,mats.road);
+ for(let x=cx-365;x<cx+370;x+=30)addBox(scene,x,.075,cz,14,.025,.42,mats.white);
+ for(const x of [cx-370,cx+370])addBox(scene,x,.075,cz,2,.035,56,mats.white);
+ addBox(scene,1850,.0,1808,600,.12,20,mats.road);
+ addBox(scene,1850,-.025,1905,650,.14,174,mat(0x555d60,.94));
+ addBox(scene,1850,.065,1820,5,.025,175,mat(0xe2c66e));
+ addBox(scene,1850,.065,1848,5,.025,88,mat(0xe2c66e));
+ // Parking stand lines and gate numbers.
+ for(let i=0;i<5;i++){
+  const x=1695+i*78;
+  addBox(scene,x,.07,1843,1,.035,78,mats.white);
+  addBox(scene,x-22,.07,1804,45,.035,1,mats.white);
+  addBox(scene,x,.09,1801,22,.04,18,mat(0x3b4448,.9));
+ }
+ // Taxiway lights and runway edge lights use emissive, shadow-free meshes.
+ const runwayBulbMat=new THREE.MeshStandardMaterial({color:0xe7f1ec,emissive:0x8bc9da,emissiveIntensity:.8});
+ for(let i=0;i<38;i++){
+  const x=cx-365+i*19.7;
+  for(const side of [-1,1]){
+   const bulb=new THREE.Mesh(new THREE.SphereGeometry(.32,6,5),runwayBulbMat);
+   bulb.position.set(x,.12,cz+side*37);scene.add(bulb);
+  }
+ }
+ // Terminal building with glass concourse, covered drop-off and readable signage.
+ const terminal=addBuilding(2160,1905,126,66,17,0x8fa7ad,false);terminal.doorWidth=7.5;terminal.doorHeight=3.4;terminal.type='terminal';
+ const terminalDetails=new THREE.Group();scene.add(terminalDetails);terminal.detailGroup=terminalDetails;
+ addBox(terminalDetails,2160,5.5,1871,116,8,.38,mat(0x4d8490,.3,.24));
+ for(let i=0;i<18;i++)addBox(terminalDetails,2105+i*6.5,7.2,1870,.22,11,.42,mat(0x263d43,.62,.25));
+ addBox(terminalDetails,2160,2.2,1864,144,.35,9,mat(0x66777a,.65,.25));
+ addBox(terminalDetails,2160,9.6,1865,138,.25,10,mat(0x9db3b5,.55,.2));
+ const terminalSign=document.createElement('canvas');terminalSign.width=512;terminalSign.height=80;
+ const signCtx=terminalSign.getContext('2d');signCtx.fillStyle='#193a43';signCtx.fillRect(0,0,512,80);
+ signCtx.fillStyle='#e9f0e8';signCtx.font='bold 42px system-ui';signCtx.textAlign='center';signCtx.fillText('CITY INTERNATIONAL',256,56);
+ const signTexture=new THREE.CanvasTexture(terminalSign);signTexture.colorSpace=THREE.SRGBColorSpace;
+ const sign=new THREE.Mesh(new THREE.PlaneGeometry(30,4.7),new THREE.MeshBasicMaterial({map:signTexture,transparent:false}));
+ sign.position.set(2160,14.5,1870);terminalDetails.add(sign);
+ // Hangars with oversized doors and visible ribbed roofs.
+ const hangarA=addBuilding(1495,1955,104,78,19,0xa6adb0,false);hangarA.doorWidth=25;hangarA.doorHeight=11;hangarA.type='hangar';
+ const hangarB=addBuilding(1655,1955,104,78,19,0x89969a,false);hangarB.doorWidth=25;hangarB.doorHeight=11;hangarB.type='hangar';
+ for(const x of [1495,1655]){
+  const g=new THREE.Group();scene.add(g);
+  addBox(g,x,10.2,1915,94,1,1,mat(0x56676a,.6));
+  for(let y=0;y<5;y++)addBox(g,x,2.0+y*1.9,1914,24,.14,.2,mat(0x56676a,.7));
+  addBox(g,x,19.3,1955,110,.42,82,mat(0x778388,.82));
+ }
+ // Air traffic control tower, glazed observation deck and antenna.
+ const tower=addBuilding(2240,1660,38,38,48,0x9aa5a6,false);tower.doorWidth=4;tower.type='control-tower';
+ const towerDetails=new THREE.Group();scene.add(towerDetails);tower.detailGroup=towerDetails;
+ addBox(towerDetails,2240,43,1660,47,7,47,mat(0x6895a0,.2,.22));
+ addBox(towerDetails,2240,47.2,1660,51,.28,51,mat(0x414f53,.65,.3));
+ addBox(towerDetails,2240,49.5,1660,4,4,4,mat(0xa9b2b0,.5));
+ const antenna=new THREE.Mesh(new THREE.CylinderGeometry(.12,.22,11,7),mat(0x424d50,.7,.3));antenna.position.set(2240,57,1660);towerDetails.add(antenna);
+ // Baggage hall, cargo warehouse and aircraft-service building.
+ const baggage=addBuilding(1950,2055,72,38,10,0xa6a79b,false);baggage.type='baggage-hall';
+ const cargo=addBuilding(1775,2055,78,48,12,0x8e9b9b,false);cargo.type='cargo';
+ const services=addBuilding(2070,2050,52,34,9,0x8e9e9c,false);services.type='airport-services';
+ // Baggage belts, carts, containers and service vans near the terminal.
+ for(let i=0;i<3;i++){
+  const x=2100+i*48;
+  addBox(scene,x,.55,1968,26,.65,2.0,mat(0x303b40,.85));
+  for(let c=0;c<4;c++)addBox(scene,x-9+c*6,.96,1968,.8,.08,2.2,mat(0x737d7e,.75));
+ }
+ for(let i=0;i<5;i++){
+  const cart=new THREE.Group();cart.position.set(1720+i*24,0,1968);scene.add(cart);
+  addBox(cart,0,.65,0,3.2,1.1,4.4,mat([0x9d7145,0x6b8c93,0x8b9a7c,0xb4a27d][i%4],.82));
+  for(const x of [-1.2,1.2])for(const z of [-1.45,1.45])makeAircraftWheel(cart,x,.24,z,.24);
+ }
+ // Three aircraft classes occupy separate stands and can all be boarded.
+ addVehicle('plane',1855,1885,Math.PI/2,true,0xe9eceb,false,'boeing737');
+ addVehicle('plane',2040,1885,Math.PI/2,true,0x69766b,false,'f16');
 }
 function makeTrees(){
  const treeGeo=new THREE.CylinderGeometry(.18,.27,3.7,7);
@@ -915,7 +978,7 @@ const playerTwo=makeCharacter(0xc47a4a);playerTwo.group.position.set(-45,0,32);p
 let coopEnabled=false,playerTwoYaw=0;
 addVehicle('car',-18,0,0,true,0x397f94);
 const bike=addVehicle('bike',12,-12,0,true);
-const aircraft=addVehicle('plane',1850,1750,Math.PI/2,true);
+const aircraft=addVehicle('plane',1750,1885,Math.PI/2,true,0xe8e8dd,false,'cessna172');
 function addTraffic(){
  for(let i=0;i<24;i++){
   const axis=i%2?'z':'x',dir=i%4<2?1:-1,lane=(Math.floor(i/4)%2?5:-5);
