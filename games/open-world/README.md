@@ -48,7 +48,7 @@ The browser preview is the playable entry linked from the home screen. The curre
 
 ### World systems
 
-Open **Town & garage** in the top bar or press **J**:
+Open **Town & garage** from the pause menu or press **J**:
 
 - Residents have simple day/night routines, commute-speed changes and a flee response to fast nearby vehicles.
 - Parcel delivery, taxi, cycle-courier, street-sprint, cycle-trial and car-meet activities award cash.
@@ -68,7 +68,7 @@ Open **Town & garage** in the top bar or press **J**:
 The home-screen **Open World Roadmap** tile opens `ideas.html`, which keeps the ten-feature plan and its next-step concepts visible.
   
 - Press **E** near a residential front door to enter; press **E** inside to leave.
-- Press **Escape** to release mouse capture or **F2** to open activities.
+- **Escape** releases mouse capture first; press it again to open the pause menu. **F2** opens activities directly.
   
 The native C++ project remains separate from this browser preview; the changes above target the browser version opened from the Home game hub.
 
