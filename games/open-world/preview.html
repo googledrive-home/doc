@@ -947,10 +947,12 @@ function upgradeCar(which){
 function buySecondCar(){
  if(wallet<900){$('garageStatus').textContent='A second car costs $900.';return;}
  if(vehicles.filter(v=>v.kind==='car'&&!v.traffic).length>=4){$('garageStatus').textContent='Your driveway is full (maximum four cars).';return;}
+ const ownedCount=vehicles.filter(v=>v.kind==='car'&&!v.traffic).length;
  wallet-=900;
  const paints=[0x397f94,0xc44b43,0x7a9a62,0xd0b66c];
- const colour=paints[vehicles.filter(v=>v.kind==='car'&&!v.traffic).length%paints.length];
- const car=addVehicle('car',-26,16+vehicles.filter(v=>v.kind==='car'&&!v.traffic).length*7,0,true,colour);
+ const colour=paints[ownedCount%paints.length];
+ // Keep purchased cars parked on the open town-square road, not inside a house plot.
+ const car=addVehicle('car',-60-(ownedCount-1)*11,0,0,true,colour);
  car.engineLevel=0;car.tyreLevel=0;car.color=colour;
  $('garageStatus').textContent='New car added to your collection.';saveProgress();
 }
