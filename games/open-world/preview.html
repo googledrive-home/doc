@@ -2674,7 +2674,7 @@ function updateMount(dt,now){
  }else if(m.kind==='vehicle-mount'){
   player.group.visible=true;player.group.position.lerpVectors(m.start,m.target,t);player.group.rotation.y=v.yaw;
   player.leftArm.rotation.x=lerp(player.leftArm.rotation.x,-.35,t);player.rightArm.rotation.x=lerp(player.rightArm.rotation.x,-.35,t);
-  if(t>=1){currentVehicle=v;player.group.visible=false;mountState=null;cabinyawReset();camMode=v.kind==='plane'?1:0;$('cameraMode').value=String(camMode);v.doorTarget=0;
+  if(t>=1){currentVehicle=v;player.group.visible=false;mountState=null;cabinyawReset();cameraOrbitYaw=0;cameraOrbitPitch=-.12;camMode=v.kind==='plane'?1:0;$('cameraMode').value=String(camMode);v.doorTarget=0;
   if(v.kind==='plane'){v.aimYaw=v.yaw;v.aimPitch=v.pitch||0;v.rollInput=0;v.pitchInput=0;v.rollRate=0;v.pitchRate=0;v.stalled=false;v.stallWarning=false;}}
  }else if(m.kind==='vehicle-exit'){
   player.group.visible=true;player.group.position.lerpVectors(m.start,m.finish,t);player.group.rotation.y=v.yaw-Math.PI/2;
@@ -2960,7 +2960,7 @@ function updateVehicle(v,dt,now){
   v.speed=clamp(v.speed+(thrust-drag-inducedDrag)*dt,0,spec.maxSpeed);
   // Mouse aim uses a stable screen-space target: cursor right banks right,
   // cursor up raises the nose. A damped flight director follows the target.
-  const targetBank=clamp(v.aimX*1.05+steer*.82,-.82,.82),targetPitch=clamp(v.aimY*.82,-.46,.52);
+  const targetBank=clamp(-v.aimX*1.05+steer*.82,-.82,.82),targetPitch=clamp(v.aimY*.82,-.46,.52);
   v.rollInput=clamp((targetBank-v.bank)*1.8-v.rollRate*.52,-1,1);
   v.pitchInput=clamp((targetPitch-v.pitch)*2.25-v.pitchRate*.5,-1,1);
   v.rollRate+=(v.rollInput*spec.rollAuthority-v.rollRate*spec.rollDamping)*dt;
