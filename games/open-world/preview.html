@@ -861,18 +861,29 @@ const signalMeshes=[];
 function makeWorld(){
  makeGround();makeDowntown();makeResidential();makeCommercialDistrict();makeIndustrialDistrict();makeLandmarks();makeAirport();makeRiverAndLake();buildBuildingBatches();makeTrees();makeStreetTrees();makeStreetLights();makeTrafficLights();
 }
-function makeCharacter(shirt=0x3a7894){
- const group=new THREE.Group(),body=mat(shirt,.9),skin=mat(0xd2a783),trousers=mat(0x263541,.95);
- const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.25,.55,4,7),body);torso.position.y=1.1;group.add(torso);
- const head=new THREE.Mesh(new THREE.SphereGeometry(.2,12,10),skin);head.position.y=1.75;group.add(head);
+const characterGeometry={
+ torso:new THREE.CapsuleGeometry(.25,.55,4,7),head:new THREE.SphereGeometry(.2,10,8),
+ leg:new THREE.CapsuleGeometry(.09,.42,3,6),shoe:new THREE.BoxGeometry(.18,.1,.32),
+ arm:new THREE.CapsuleGeometry(.07,.43,3,6)
+};
+const characterMaterialCache=new Map();
+function characterMaterial(colour,roughness=.9){
+ const key=colour+':'+roughness;
+ if(!characterMaterialCache.has(key))characterMaterialCache.set(key,mat(colour,roughness));
+ return characterMaterialCache.get(key);
+}
+function makeCharacter(shirt=0x3a7894,trousersColour=0x263541,skinColour=0xd2a783){
+ const group=new THREE.Group(),body=characterMaterial(shirt),skin=characterMaterial(skinColour),trousers=characterMaterial(trousersColour,.95);
+ const torso=new THREE.Mesh(characterGeometry.torso,body);torso.position.y=1.1;group.add(torso);
+ const head=new THREE.Mesh(characterGeometry.head,skin);head.position.y=1.75;group.add(head);
  const leftLeg=new THREE.Group(),rightLeg=new THREE.Group();leftLeg.position.set(-.13,.75,0);rightLeg.position.set(.13,.75,0);
  for(const leg of [leftLeg,rightLeg]){
-  const thigh=new THREE.Mesh(new THREE.CapsuleGeometry(.09,.42,3,6),trousers);thigh.position.y=-.24;leg.add(thigh);
-  const shoe=new THREE.Mesh(new THREE.BoxGeometry(.18,.1,.32),mats.dark);shoe.position.set(0,-.52,.08);leg.add(shoe);group.add(leg);
+  const thigh=new THREE.Mesh(characterGeometry.leg,trousers);thigh.position.y=-.24;leg.add(thigh);
+  const shoe=new THREE.Mesh(characterGeometry.shoe,mats.dark);shoe.position.set(0,-.52,.08);leg.add(shoe);group.add(leg);
  }
  const leftArm=new THREE.Group(),rightArm=new THREE.Group();leftArm.position.set(-.32,1.35,0);rightArm.position.set(.32,1.35,0);
  for(const arm of [leftArm,rightArm]){
-  const mesh=new THREE.Mesh(new THREE.CapsuleGeometry(.07,.43,3,6),skin);mesh.position.y=-.24;arm.add(mesh);group.add(arm);
+  const mesh=new THREE.Mesh(characterGeometry.arm,skin);mesh.position.y=-.24;arm.add(mesh);group.add(arm);
  }
  return {group,leftLeg,rightLeg,leftArm,rightArm};
 }
@@ -1171,23 +1182,39 @@ function addTraffic(){
  }
 }
 function addPedestrians(){
- const shirts=[0x3c7187,0x9a694b,0x617e59,0x7a668f,0xb28a51,0x5e7880];
- for(let i=0;i<72;i++){
-  const actor=makeCharacter(shirts[i%shirts.length]);scene.add(actor.group);
-  const suburban=i>=36,axis=i%2?'x':'z',side=i%4<2?1:-1;
-  let lane,min,max;
-  if(suburban){
-   const roadIndex=Math.floor((i-36)/4);
+ const shirts=[0x3c7187,0x9a694b,0x617e59,0x7a668f,0xb28a51,0x5e7880,0x9a6b62,0x647a9a,0x8f9a72,0x9a8baf,0x4d7973,0x9b7654];
+ for(let i=0;i<170;i++){
+  const airport=i>=144,industrial=i>=128&&i<144,commercial=i>=104&&i<128,suburban=i>=64&&i<104;
+  const axis=i%2?'x':'z',side=i%4<2?1:-1;
+  let lane,min,max,role;
+  if(airport){
+   lane=axis==='x'?1850+(i%3)*18+side*3:2080+(i%2)*150+side*3;min=axis==='x'?2050:1815;max=axis==='x'?2270:1990;
+   role=i%3===0?'airport crew':i%3===1?'traveller':'security';
+  }else if(industrial){
+   const idx=i-128,road=idx%2?-780:-980;
+   lane=axis==='x'?road+side*9:-1770+Math.floor(idx/2)*220+side*9;
+   min=axis==='x'?-1770:-980;max=axis==='x'?-1120:-380;
+   role=i%2?'factory worker':'delivery driver';
+  }else if(commercial){
+   const idx=i-104,road=[-800,-600,-400,-200][idx%4];
+   lane=axis==='x'?road+side*8:[900,1100,1300,1500][Math.floor(idx/4)%4]+side*8;
+   min=axis==='x'?900:-800;max=axis==='x'?1500:-200;
+   role=i%3===0?'shop worker':i%3===1?'customer':'office worker';
+  }else if(suburban){
+   const idx=i-64,roadIndex=Math.floor(idx/4);
    lane=axis==='x'?600+(roadIndex%8)*140+side*8:850+(roadIndex%6)*140+side*8;
    min=axis==='x'?610:860;max=axis==='x'?1600:1640;
+   role=i%3===0?'resident':i%3===1?'parent':'gardener';
   }else{
    const roadIndex=Math.floor(i/4)%9,road=-800+roadIndex*200;
-   lane=road+side*11;min=-760;max=760;
+   lane=road+side*11;min=-760;max=760;role=i%3===0?'shop worker':i%3===1?'commuter':'local resident';
   }
+  const actor=makeCharacter(shirts[i%shirts.length],[0x263541,0x34434c,0x5c5546,0x394a43][i%4],[0xd2a783,0x9b6e50,0xe0b99a,0x78533e][i%4]);
+  scene.add(actor.group);
+  if(i%5===0)addBox(actor.group,0,1.16,-.24,.38,.42,.16,mat([0x5b4032,0x3d5961,0x77704c][i%3],.9));
+  if(i%9===0)addBox(actor.group,0,1.91,0,.38,.09,.38,mat([0x3c4f58,0x8e6e4d,0x455947][i%3],.85));
   const start=min+((i*71)%(max-min));
-  const p={actor,axis,lane,pos:start,direction:i%4<2?1:-1,speed:.8+(i%5)*.12,
-   baseSpeed:.8+(i%5)*.12,phase:i,min,max,scheduleOffset:i%24,
-   role:i%3===0?'shop worker':i%3===1?'commuter':'local resident',flee:0};
+  const p={actor,axis,lane,pos:start,direction:i%4<2?1:-1,speed:.8+(i%6)*.13,baseSpeed:.8+(i%6)*.13,phase:i,min,max,scheduleOffset:i%24,role,flee:0,district:airport?'airport':industrial?'industrial':commercial?'commercial':suburban?'residential':'downtown'};
   if(axis==='x')actor.group.position.set(start,0,lane);else actor.group.position.set(lane,0,start);
   pedestrians.push(p);
  }
@@ -2167,12 +2194,11 @@ function updatePedestrians(dt,now){
  const playerPos=currentVehicle?currentVehicle.group.position:player.group.position;
  const playerSpeed=currentVehicle?Math.abs(currentVehicle.speed):0;
  for(let i=0;i<pedestrians.length;i++){
-  const p=pedestrians[i];
-  const dist=Math.hypot(p.actor.group.position.x-playerPos.x,p.actor.group.position.z-playerPos.z);
+  const p=pedestrians[i],dist=Math.hypot(p.actor.group.position.x-playerPos.x,p.actor.group.position.z-playerPos.z);
   const hour=(timeOfDay+p.scheduleOffset*.035)%24;
-  const sleeping=hour<5.8||hour>22.7,awake=!sleeping||i%7===0;
+  const sleeping=hour<5.8||hour>22.7,awake=!sleeping||p.district==='airport'||i%7===0;
   const commute=(hour>=7&&hour<9)||(hour>=16&&hour<18);
-  p.actor.group.visible=i<visibleCount&&dist<720&&awake;
+  p.actor.group.visible=i<visibleCount&&dist<560&&awake;
   if(!p.actor.group.visible)continue;
   p.flee=Math.max(0,p.flee-dt);
   if(dist<25&&playerSpeed>13){p.flee=1.1;p.direction=(p.pos<(p.axis==='x'?playerPos.x:playerPos.z))?-1:1;}
