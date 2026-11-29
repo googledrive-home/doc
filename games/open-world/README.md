@@ -183,3 +183,17 @@ Validation for this follow-up:
 - Added recognisable hospital, police-station, fire-and-rescue and vehicle-showroom exteriors, with dedicated signboards, entrance canopies, garage/display details and district placement.
 - Hospital, police and fire-station entrances use the shared civic interior layout; the dealership uses the shared shop layout. These are reusable prototype interiors rather than bespoke fully furnished service buildings.
 - The browser pedestrian pool now generates **220** lightweight character actors across downtown, residential, commercial, industrial and airport areas. District roles and simple daily activity/sleep/commute timing remain procedural; pedestrians still use fixed pavement lanes rather than complex pathfinding or individual dialogue.
+
+
+## Flight, vehicle, airport and performance follow-up
+
+- Aircraft use a stable mouse-aim target: move the pointer right to bank right and up to raise the nose. The on-screen white director ring shows the requested direction; the cyan marker shows the current flight path. **W/S** control throttle, **A/D** rudder and **Up/Down** adjust the aim point.
+- Corrected the shared left/right steering sign for cars, buses, trucks, bikes and boats. **A** turns left and **D** turns right.
+- Added a second regional airport in the southern district, with its own runway, taxiway, apron, terminal, hangar, control tower, runway lights and boardable Cessna/Boeing aircraft. Added an airport-to-airport flight mission.
+- Added specialist missions for taxis, freight trucks, city buses, aircraft, boats and bicycles. These require you to board the matching vehicle before starting.
+- The browser river and lake now have visible lowered beds beneath animated wave surfaces. Boats react to water height and surface slope with gentle buoyancy, pitch and roll; this is a lightweight game-physics approximation, not a full fluid solver.
+- Added dense, instanced woodland across most non-urban countryside, with spatially indexed tree collision. Tree trunks are culled at distance while canopy silhouettes remain visible farther away.
+- Added three-level building rendering: full façade detail nearby, simplified solid-colour building proxies from about 1.85 km out (including around 3 km), then culling beyond 4.3 km.
+- Low/medium graphics presets use reduced render resolution; multisample antialiasing is disabled to reduce GPU load. The simulation time-step safety cap is raised from 0.04s to 0.1s so slower frame rates do not make the world run unusually slowly.
+
+Validation for this pass: browser module syntax and UI-ID references are checked in the feature branch CI. No live browser/WebGL play-test or measured frame-rate benchmark has been run in this environment. These changes target the browser preview; native C++ gameplay systems are unchanged.
