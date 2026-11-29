@@ -2873,7 +2873,7 @@ function updateWaterTagEffects(dt){
 
 function updateWalk(dt,now){
  if(houseTransition)return;
- const cameraRelativeYaw=camMode===1?cameraOrbitYaw:-cameraOrbitYaw,moveYaw=yaw+cameraRelativeYaw,forward=new THREE.Vector3(Math.sin(moveYaw),0,Math.cos(moveYaw)),right=new THREE.Vector3(forward.z,0,-forward.x),wish=new THREE.Vector3();
+ const moveYaw=yaw+cameraOrbitYaw,forward=new THREE.Vector3(Math.sin(moveYaw),0,Math.cos(moveYaw)),right=new THREE.Vector3(forward.z,0,-forward.x),wish=new THREE.Vector3();
  if(keys.has('KeyW'))wish.add(forward);if(keys.has('KeyS'))wish.sub(forward);
  if(keys.has('KeyA'))wish.sub(right);if(keys.has('KeyD'))wish.add(right);
  if(wish.lengthSq()>0){
@@ -3202,7 +3202,7 @@ function updateCamera(){
  const dist=camMode===2?14:(currentVehicle?9.5:8.2);
  const focus=new THREE.Vector3(target.x,target.y+(currentVehicle?1.2:playerCrouched?1:1.25),target.z);
  const orbitYaw=clamp(cameraOrbitYaw,-Math.PI,Math.PI),orbitPitch=clamp(cameraOrbitPitch,-1.55,1.55);
- const relativeHeading=heading-orbitYaw,horizontal=dist*Math.cos(orbitPitch);
+ const relativeHeading=heading+orbitYaw,horizontal=dist*Math.cos(orbitPitch);
  camera.position.set(focus.x-Math.sin(relativeHeading)*horizontal,Math.max(.35,focus.y-Math.sin(orbitPitch)*dist),focus.z-Math.cos(relativeHeading)*horizontal);
  camera.lookAt(focus);
 }
