@@ -92,7 +92,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
   </div>
   <canvas id="mini" width="300" height="300"></canvas>
   <div class="bottom">
-    <div class="help panel">WASD move / drive · A = right · D = left · Shift sprint · E enter / exit · C camera mode · Mouse look · Plane: ↑/↓ pitch · Esc releases mouse</div>
+    <div class="help panel">WASD move / drive · Shift sprint · E open / interact / enter · R rescue if stuck · C camera · Mouse look · Esc releases mouse</div>
     <div class="speed panel"><strong id="speedBig">00</strong><br><small>KM/H</small></div>
   </div>
 </div>
@@ -207,69 +207,194 @@ function nearbyBuildings(x,z,range=1){
  return found;
 }
 const houseInterior=new THREE.Group();houseInterior.visible=false;scene.add(houseInterior);
+const publicInterior=new THREE.Group();publicInterior.visible=false;scene.add(publicInterior);
 let insideHouse=null,houseTransition=null,houseDoorPivot=null,houseDoorAngle=0,houseDoorTarget=0;
+let exteriorDoor=null,exteriorDoorPivot=null,exteriorDoorAngle=0,exteriorDoorTarget=0;
+let interiorInteractables=[],inventory=[],interiorToast='',stuckTimer=0;
 let cabinYaw=0,cabinPitch=0;
 function addBuilding(x,z,w,d,h,color,isHouse=false){
- const building={x,z,w,d,h,color,health:100,damaged:false,isHouse,visible:true,instanceMatrices:null,instanceIndices:null};
+ const building={x,z,w,d,h,color,health:100,damaged:false,isHouse,visible:true,
+  doorWidth:isHouse?2.9:4.6,doorHeight:2.72,doorOpen:false,instanceIndices:null,instanceMatrices:null};
  buildings.push(building);registerBuilding(building);
  return building;
 }
+function makeProceduralSurfaceTexture(kind){
+ const canvas=document.createElement('canvas');canvas.width=128;canvas.height=128;
+ const ctx=canvas.getContext('2d');
+ const seedBase=kind==='roof'?81:kind==='house'?37:19;let seed=seedBase;
+ const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
+ if(kind==='roof'){
+  ctx.fillStyle='#555d60';ctx.fillRect(0,0,128,128);
+  for(let y=0;y<128;y+=16)for(let x=0;x<128;x+=32){
+   const tone=72+Math.floor(rand()*28);ctx.fillStyle='rgb('+tone+','+(tone+5)+','+(tone+7)+')';
+   ctx.fillRect(x+(y/16%2)*8,y,29,13);
+   ctx.strokeStyle='#343c3f';ctx.strokeRect(x+(y/16%2)*8,y,29,13);
+  }
+ }else if(kind==='house'){
+  ctx.fillStyle='#b8ad98';ctx.fillRect(0,0,128,128);
+  for(let y=0;y<128;y+=12){
+   ctx.fillStyle=y%24===0?'#a99d89':'#c6b9a1';ctx.fillRect(0,y,128,1);
+   for(let x=4+(y/12%2)*15;x<128;x+=30){ctx.fillStyle='#a79b87';ctx.fillRect(x,y+3,2,2);}
+  }
+ }else{
+  ctx.fillStyle='#9da4a2';ctx.fillRect(0,0,128,128);
+  for(let y=0;y<128;y+=32){
+   ctx.strokeStyle='#788481';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(128,y);ctx.stroke();
+   for(let x=0;x<128;x+=32){
+    ctx.strokeStyle='#899290';ctx.strokeRect(x+1,y+1,30,30);
+    ctx.fillStyle='rgba(45,58,61,.12)';ctx.fillRect(x+3,y+3,26,26);
+   }
+  }
+ }
+ for(let i=0;i<900;i++){
+  const shade=rand()>.5?'rgba(255,255,255,.055)':'rgba(18,28,30,.05)';
+  ctx.fillStyle=shade;ctx.fillRect(rand()*128,rand()*128,1+rand()*2,1+rand()*2);
+ }
+ const texture=new THREE.CanvasTexture(canvas);
+ texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=THREE.RepeatWrapping;texture.wrapT=THREE.RepeatWrapping;
+ texture.repeat.set(kind==='roof'?2:3,kind==='roof'?2:2);texture.anisotropy=2;
+ return texture;
+}
+function createStoreSignTextures(){
+ const labels=['MARKET','CAFE','HOTEL','GARAGE','BAKERY','CLINIC','BOOKS','OFFICE'];
+ return labels.map((label,index)=>{
+  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;
+  const ctx=canvas.getContext('2d'),colours=['#203d43','#4a3027','#23334b','#303a3a','#5a3e25','#24453e','#39314d','#2b3a4a'];
+  ctx.fillStyle=colours[index];ctx.fillRect(0,0,256,64);
+  ctx.fillStyle='#e9dfc6';ctx.fillRect(4,4,248,56);
+  ctx.fillStyle=colours[index];ctx.font='bold 29px system-ui, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,128,33);
+  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide});
+ });
+}
 function buildBuildingBatches(){
  if(!buildings.length)return;
- const geometry=new THREE.BoxGeometry(1,1,1);
- const bodyMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.9});
- const houses=buildings.filter(b=>b.isHouse),city=buildings.filter(b=>!b.isHouse);
- const make=(count,material)=>{
+ const box=new THREE.BoxGeometry(1,1,1);
+ const bodyMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.94,map:makeProceduralSurfaceTexture('concrete')});
+ const roofMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.92,map:makeProceduralSurfaceTexture('roof')});
+ const storeSigns=createStoreSignTextures(),signSpecs=Array.from({length:storeSigns.length},()=>[]),airSpecs=[];
+ const totalWindows=0;
+ let windowCount=0;
+ for(let bi=0;bi<buildings.length;bi++){
+  const b=buildings[bi],rows=Math.max(1,Math.min(8,Math.floor((b.h-1.5)/4.1)));
+  b.windowSpecs=[];
+  const faces=[
+   {span:b.w,x:b.x,z:b.z+b.d/2+.22,rotation:0,side:'front'},
+   {span:b.w,x:b.x,z:b.z-b.d/2-.22,rotation:Math.PI,side:'back'},
+   {span:b.d,x:b.x+b.w/2+.22,z:b.z,rotation:Math.PI/2,side:'right'},
+   {span:b.d,x:b.x-b.w/2-.22,z:b.z,rotation:-Math.PI/2,side:'left'}
+  ];
+  for(const face of faces){
+   const columns=Math.max(2,Math.min(5,Math.floor(face.span/5))),paneW=Math.min(2.15,face.span/(columns+1)*.58);
+   for(let row=0;row<rows;row++){
+    const y=3.45+row*4.05;if(y+1.05>b.h-.35)continue;
+    for(let col=0;col<columns;col++){
+     const along=-face.span/2+(col+1)*face.span/(columns+1);
+     b.windowSpecs.push({x:face.x+(face.rotation===0||face.rotation===Math.PI?along:0),y,z:face.z+(face.rotation===0||face.rotation===Math.PI?0:along),w:paneW,h:1.65,rotation:face.rotation});
+    }
+   }
+  }
+  windowCount+=b.windowSpecs.length;
+  if(!b.isHouse){
+   b.signType=Math.floor(Math.abs(b.x*13+b.z*7))%storeSigns.length;
+   signSpecs[b.signType].push({building:bi,x:b.x,y:3.43,z:b.z+b.d/2+.48,w:Math.min(8,b.w*.72),h:1.0});
+   airSpecs.push({building:bi,x:b.x+(bi%2?b.w*.2:-b.w*.2),y:b.h+.7,z:b.z-b.d*.18,w:2.4,h:1.15,d:1.8});
+  }else b.signType=-1;
+ }
+ const make=(count,material,geometry=box)=>{
+  if(!count)return null;
   const mesh=new THREE.InstancedMesh(geometry,material,count);
-  mesh.castShadow=false;mesh.receiveShadow=false;
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  scene.add(mesh);return mesh;
+  mesh.castShadow=false;mesh.receiveShadow=false;mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);scene.add(mesh);return mesh;
  };
- const body=make(buildings.length,bodyMaterial);
- const roof=make(buildings.length,mats.roof);
- const frontWindow=make(buildings.length,buildingWindowMat);
- const sideWindow=make(city.length,buildingWindowMat);
- const door=make(houses.length,mats.dark);
+ const body=make(buildings.length*6,bodyMaterial),roof=make(buildings.length,roofMaterial);
+ const door=make(buildings.length,mats.dark),windows=make(windowCount,buildingWindowMat);
+ const frames=make(windowCount,mats.dark),sills=make(windowCount,mats.sidewalk);
+ const accents=make(buildings.length*4,mat(0xaaa99e,.82)),aircon=make(airSpecs.length,mat(0x69757a,.8));
+ const signBoards=make(buildings.filter(b=>!b.isHouse).length,mat(0x2e393d,.72));
+ const signMeshes=signSpecs.map((specs,index)=>({mesh:make(specs.length,storeSigns[index],new THREE.PlaneGeometry(1,1)),specs}));
  const dummy=new THREE.Object3D(),hidden=new THREE.Matrix4().makeScale(0,0,0);
- let sideIndex=0,doorIndex=0;
- const matrix=(mesh,index,x,y,z,w,h,d)=>{
-  dummy.position.set(x,y,z);dummy.rotation.set(0,0,0);dummy.scale.set(w,h,d);dummy.updateMatrix();
+ const put=(mesh,index,x,y,z,w,h,d,rotation=0)=>{
+  dummy.position.set(x,y,z);dummy.rotation.set(0,rotation,0);dummy.scale.set(w,h,d);dummy.updateMatrix();
   const saved=dummy.matrix.clone();mesh.setMatrixAt(index,saved);return saved;
  };
- buildings.forEach((b,index)=>{
-  const y=b.isHouse?b.h*.48:Math.max(2.2,b.h*.56);
-  const bodyMatrix=matrix(body,index,b.x,b.h/2,b.z,b.w,b.h,b.d);
-  const roofMatrix=matrix(roof,index,b.x,b.h+.14,b.z,b.w*1.06,.28,b.d*1.06);
-  const frontMatrix=matrix(frontWindow,index,b.isHouse?b.x-b.w*.25:b.x,y,b.z+b.d/2+.045,b.isHouse?b.w*.27:b.w*.78,b.isHouse?b.h*.25:.72,b.isHouse?.09:.08);
-  body.setColorAt(index,new THREE.Color(b.color));
-  b.instanceIndices={body:index,roof:index,frontWindow:index,sideWindow:-1,door:-1};
-  b.instanceMatrices={body:bodyMatrix,roof:roofMatrix,frontWindow:frontMatrix};
-  if(b.isHouse){
-   const doorMatrix=matrix(door,doorIndex,b.x,1.18,b.z+b.d/2+.09,b.w*.17,2.35,.13);
-   b.instanceIndices.door=doorIndex;b.instanceMatrices.door=doorMatrix;doorIndex++;
-  }else{
-   const sideMatrix=matrix(sideWindow,sideIndex,b.x+b.w/2+.045,y,b.z,.08,.72,b.d*.68);
-   b.instanceIndices.sideWindow=sideIndex;b.instanceMatrices.sideWindow=sideMatrix;sideIndex++;
+ const signTextRefs=Array.from({length:buildings.length},()=>null),airRefs=Array.from({length:buildings.length},()=>null);
+ let windowIndex=0,airIndex=0,signIndex=0;
+ buildings.forEach((b,bi)=>{
+  const front=b.z+b.d/2,back=b.z-b.d/2,left=b.x-b.w/2,right=b.x+b.w/2;
+  const dw=b.doorWidth,dh=b.doorHeight,sideW=(b.w-dw)/2;
+  const walls=[
+   {x:b.x-b.w/2+sideW/2,y:dh/2,z:front,w:sideW,h:dh,d:.34},
+   {x:b.x+b.w/2-sideW/2,y:dh/2,z:front,w:sideW,h:dh,d:.34},
+   {x:b.x,y:(b.h+dh)/2,z:front,w:b.w,h:Math.max(.2,b.h-dh),d:.34},
+   {x:b.x,y:b.h/2,z:back,w:b.w,h:b.h,d:.34},
+   {x:left,y:b.h/2,z:b.z,w:.34,h:b.h,d:b.d},
+   {x:right,y:b.h/2,z:b.z,w:.34,h:b.h,d:b.d}
+  ];
+  const bodyRefs=walls.map((wall,part)=>{
+   const index=bi*6+part,matrix=put(body,index,wall.x,wall.y,wall.z,wall.w,wall.h,wall.d);
+   body.setColorAt(index,new THREE.Color(b.color));return {index,matrix};
+  });
+  const roofMatrix=put(roof,bi,b.x,b.h+.18,b.z,b.w+1.2,.36,b.d+1.2);
+  const doorMatrix=put(door,bi,b.x,dh/2,front+.21,dw,dh,.16);
+  const ownWindows=[];
+  for(const spec of b.windowSpecs){
+   const pane=put(windows,windowIndex,spec.x,spec.y,spec.z,spec.w,spec.h,.12,spec.rotation);
+   const frame=put(frames,windowIndex,spec.x,spec.y,spec.z-.015,spec.w+.24,spec.h+.24,.16,spec.rotation);
+   const sill=put(sills,windowIndex,spec.x,spec.y-spec.h/2-.12,spec.z-.035,spec.w+.32,.14,.22,spec.rotation);
+   windows.setColorAt(windowIndex,new THREE.Color([0x8bb6c1,0x91adb0,0x718e9e,0xa6b8ad][(bi+windowIndex)%4]));
+   ownWindows.push({index:windowIndex,pane,frame,sill});windowIndex++;
   }
+  const ownAccents=[];
+  for(let i=0;i<4;i++){
+   const x=b.x+(i%2?1:-1)*(b.w/2-.16),z=b.z+(i<2?1:-1)*(b.d/2-.16);
+   const matrix=put(accents,bi*4+i,x,b.h/2,z,.22,b.h,.22);ownAccents.push({index:bi*4+i,matrix});
+  }
+  let ownAircon=-1,ownSignBoard=-1;
+  if(!b.isHouse){
+   const spec=airSpecs[airIndex];const matrix=put(aircon,airIndex,spec.x,spec.y,spec.z,spec.w,spec.h,spec.d);
+   ownAircon=airIndex;airRefs[bi]=matrix;airIndex++;
+   const signMatrix=put(signBoards,signIndex,b.x,3.35,front+.35,Math.min(8,b.w*.72),1.25,.18);
+   ownSignBoard=signIndex++;b._signBoardMatrix=signMatrix;
+  }
+  b.instanceIndices={body:bodyRefs.map(x=>x.index),roof:bi,door:bi,windows:ownWindows.map(x=>x.index),accents:ownAccents.map(x=>x.index),aircon:ownAircon,signBoard:ownSignBoard,signText:-1};
+  b.instanceMatrices={body:bodyRefs,roof:roofMatrix,door:doorMatrix,windows:ownWindows,accents:ownAccents,aircon:airRefs[bi],signBoard:b._signBoardMatrix,signText:null};
  });
- for(const mesh of [body,roof,frontWindow,sideWindow,door]){
-  mesh.instanceMatrix.needsUpdate=true;
-  mesh.computeBoundingBox();mesh.computeBoundingSphere();
+ signMeshes.forEach(({mesh,specs},type)=>{
+  if(!mesh)return;
+  specs.forEach((spec,index)=>{
+   dummy.position.set(spec.x,spec.y,spec.z);dummy.rotation.set(0,0,0);dummy.scale.set(spec.w,spec.h,1);dummy.updateMatrix();
+   mesh.setMatrixAt(index,dummy.matrix);
+   const b=buildings[spec.building];b.instanceIndices.signText=index;b.instanceIndices.signType=type;b.instanceMatrices.signText=dummy.matrix.clone();
+   signTextRefs[spec.building]={mesh,index,matrix:dummy.matrix.clone()};
+  });
+ });
+ for(const mesh of [body,roof,door,windows,frames,sills,accents,aircon,signBoards,...signMeshes.map(x=>x.mesh)]){
+  if(!mesh)continue;
+  mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingBox();mesh.computeBoundingSphere();
   if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
  }
- buildingBatches={body,roof,frontWindow,sideWindow,door,hidden};
+ buildingBatches={body,roof,door,windows,frames,sills,accents,aircon,signBoards,signMeshes,hidden,signTextRefs};
 }
 function setBuildingVisible(building,visible){
  building.visible=visible;
+ if(building.group)building.group.visible=visible;
  if(!buildingBatches||!building.instanceIndices)return;
- const {body,roof,frontWindow,sideWindow,door,hidden}=buildingBatches;
+ const batches=buildingBatches,i=building.instanceIndices,m=building.instanceMatrices;
  const set=(mesh,index,saved)=>{
-  if(!mesh||index==null||index<0)return;
-  mesh.setMatrixAt(index,visible?saved:hidden);mesh.instanceMatrix.needsUpdate=true;
+  if(!mesh||index==null||index<0||!saved)return;
+  mesh.setMatrixAt(index,visible?saved:batches.hidden);mesh.instanceMatrix.needsUpdate=true;
  };
- const i=building.instanceIndices,m=building.instanceMatrices;
- set(body,i.body,m.body);set(roof,i.roof,m.roof);set(frontWindow,i.frontWindow,m.frontWindow);
- set(sideWindow,i.sideWindow,m.sideWindow);set(door,i.door,m.door);
+ for(let n=0;n<i.body.length;n++)set(batches.body,i.body[n],m.body[n].matrix);
+ set(batches.roof,i.roof,m.roof);set(batches.door,i.door,m.door);
+ for(let n=0;n<i.windows.length;n++){
+  const ref=m.windows[n];set(batches.windows,i.windows[n],ref.pane);set(batches.frames,i.windows[n],ref.frame);set(batches.sills,i.windows[n],ref.sill);
+ }
+ for(let n=0;n<i.accents.length;n++)set(batches.accents,i.accents[n],m.accents[n].matrix);
+ set(batches.aircon,i.aircon,m.aircon);set(batches.signBoards,i.signBoard,m.signBoard);
+ if(i.signType>=0&&i.signText>=0){
+  const ref=batches.signTextRefs[buildings.indexOf(building)];
+  if(ref)set(ref.mesh,ref.index,ref.matrix);
+ }
 }
 function makeRoad(x,z,w,d,markings=true,crossings=[]){
  addBox(scene,x,-.005,z,w,.10,d,mats.road);
@@ -881,11 +1006,11 @@ function cancelJob(){
  if(!activeJob)return;
  activeJob=null;refreshJobMarker();$('jobStatus').textContent='Route cancelled.';saveProgress();
 }
-function currentHouse(){return insideHouse||closestHouse();}
+function currentHouse(){return insideHouse?.isHouse?insideHouse:closestHouse();}
 function houseKey(house){return Math.round(house.x)+':'+Math.round(house.z);}
 function claimNearbyHome(){
  const house=currentHouse();
- if(!house){$('homeStatus').textContent='Go to a residential front door or enter a home first.';return;}
+ if(!house){$('homeStatus').textContent='Go to a residential front door or enter a home first; shops and offices cannot be claimed as homes.';return;}
  const key=houseKey(house);
  if(ownedHomes.has(key)){$('homeStatus').textContent='You already own this home.';return;}
  if(wallet<450){$('homeStatus').textContent='You need $450 to claim this home.';return;}
@@ -1043,6 +1168,34 @@ function closestHouse(){
  }
  return best;
 }
+function closestBuildingEntrance(){
+ if(insideHouse)return null;
+ let best=null,bestDistance=12;const p=player.group.position;
+ for(const b of nearbyBuildings(p.x,p.z,1)){
+  if(b.visible===false)continue;
+  const doorZ=b.z+b.d*.5+2.6,d=Math.hypot(p.x-b.x,p.z-doorZ);
+  if(d<bestDistance){bestDistance=d;best=b;}
+ }
+ return best;
+}
+function createExteriorDoor(building){
+ if(exteriorDoor){scene.remove(exteriorDoor);exteriorDoor=null;exteriorDoorPivot=null;}
+ const group=new THREE.Group(),dw=building.doorWidth||3,dh=building.doorHeight||2.7;
+ group.position.set(building.x,0,building.z+building.d*.5+.25);
+ const hinge=new THREE.Group();hinge.position.set(-dw/2,.08,0);group.add(hinge);
+ addBox(hinge,dw/2,dh/2,0,dw,dh,.18,mat(building.isHouse?0x694832:0x52636a,.85));
+ addBox(hinge,dw/2,dh/2,.11,.12,dh-.2,.03,mat(0x9a8463,.65));
+ addBox(hinge,dw-.28,dh/2,.15,.055,.17,.09,mats.chrome);
+ addBox(group,0,dh+.08,0,dw+.28,.16,.28,mat(0x8c928e,.8));
+ addBox(group,-dw/2-.08,dh/2,0,.16,dh,.28,mat(0x8c928e,.8));
+ addBox(group,dw/2+.08,dh/2,0,.16,dh,.28,mat(0x8c928e,.8));
+ exteriorDoor=group;exteriorDoorPivot=hinge;scene.add(group);exteriorDoorAngle=0;
+}
+function clearExteriorDoor(){
+ if(exteriorDoor)scene.remove(exteriorDoor);
+ exteriorDoor=null;exteriorDoorPivot=null;exteriorDoorAngle=0;exteriorDoorTarget=0;
+}
+
 function ejectDriver(v){
  if(!v.driver)return;
  const actor=v.driver;v.group.remove(actor.group);scene.add(actor.group);
@@ -1069,47 +1222,231 @@ function animateEjectedDrivers(dt){
  }
 }
 function enterHouse(house){
- applyHouseStyle(homeStyles[houseKey(house)]||0);
- const outside=new THREE.Vector3(house.x,0,house.z+house.d*.5+3);
+ if(houseTransition||insideHouse)return;
+ house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;
+ const outside=new THREE.Vector3(house.x,0,house.z+house.d*.5+2.7);
  const inside=new THREE.Vector3(house.x,0,house.z+1.2);
- insideHouse=house;houseInterior.position.set(house.x,0,house.z);houseInterior.visible=true;setBuildingVisible(house,false);
+ insideHouse=house;
+ const interior=house.isHouse?houseInterior:publicInterior;
+ interior.position.set(house.x,0,house.z);houseInterior.visible=house.isHouse;publicInterior.visible=!house.isHouse;
+ if(house.isHouse)applyHouseStyle(homeStyles[houseKey(house)]||0);
+ setBuildingVisible(house,false);
  houseDoorTarget=1;yaw=Math.PI;pitch=.12;
- houseTransition={kind:'enter',house,from:outside,to:inside,t:0};
+ houseTransition={kind:'enter',house,interior,from:outside,to:inside,t:0};
  player.group.visible=true;player.group.position.copy(outside);
 }
 function exitHouse(){
  if(!insideHouse||houseTransition)return;
  const house=insideHouse,from=player.group.position.clone();
- const to=new THREE.Vector3(house.x,0,house.z+house.d*.5+3);
- houseDoorTarget=1;houseTransition={kind:'exit',house,from,to,t:0};
+ const to=new THREE.Vector3(house.x,0,house.z+house.d*.5+2.7);
+ house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;
+ houseDoorTarget=1;houseTransition={kind:'exit',house,interior:house.isHouse?houseInterior:publicInterior,from,to,t:0};
 }
 function updateHouseTransition(dt){
  if(!houseTransition)return;
- const transition=houseTransition;transition.t=clamp(transition.t+dt/.62,0,1);
- player.group.position.lerpVectors(transition.from,transition.to,transition.t);
+ const transition=houseTransition;transition.t=clamp(transition.t+dt/.88,0,1);
+ const eased=transition.t*transition.t*(3-2*transition.t);
+ player.group.position.lerpVectors(transition.from,transition.to,eased);
  player.group.rotation.y=transition.kind==='enter'?Math.PI:0;
  if(transition.t>=1){
-  if(transition.kind==='exit'){
-   setBuildingVisible(transition.house,true);houseInterior.visible=false;insideHouse=null;houseDoorTarget=0;
+  if(transition.kind==='enter'){
+   transition.house.doorOpen=false;
+   clearExteriorDoor();exteriorDoorTarget=0;
+  }else{
+   setBuildingVisible(transition.house,true);
+   transition.interior.visible=false;
+   insideHouse=null;houseDoorTarget=0;transition.house.doorOpen=false;
+   clearExteriorDoor();
+   recoverPlayerFromBuilding();
   }
   houseTransition=null;
  }
 }
 function updateHouseDoor(dt){
- houseDoorAngle=approachAngle(houseDoorAngle,houseDoorTarget,dt*3.6);
+ houseDoorAngle=approachAngle(houseDoorAngle,houseDoorTarget,dt*4.2);
  if(houseDoorPivot)houseDoorPivot.rotation.y=-houseDoorAngle*1.25;
+ exteriorDoorAngle=approachAngle(exteriorDoorAngle,exteriorDoorTarget,dt*4.2);
+ if(exteriorDoorPivot)exteriorDoorPivot.rotation.y=-exteriorDoorAngle*1.35;
 }
 function approachAngle(value,target,step){
  if(value<target)return Math.min(target,value+step);
  return Math.max(target,value-step);
 }
+function registerInteriorInteractable(owner,type,label,x,z,target,extra={}){
+ const item={owner,type,label,x,z,target,open:false,used:false,...extra};
+ interiorInteractables.push(item);return item;
+}
+function buildHouseInteractables(materials){
+ const wood=mat(0x76533c,.88),metal=mat(0x9ba6a5,.55,.35),glass=mat(0x8bb6c1,.28,.08);
+ // Opening casement windows with a separate moving sash.
+ const windowGroup=new THREE.Group();windowGroup.position.set(-7.82,1.95,-3.6);houseInterior.add(windowGroup);
+ addBox(houseInterior,-7.94,1.95,-3.6,.18,1.65,2.4,wood);
+ const windowSash=new THREE.Group();windowSash.position.set(-7.82,1.95,-4.8);houseInterior.add(windowSash);
+ addBox(windowSash,0,0,1.2,.1,1.42,2.2,glass);
+ addBox(windowSash,0,.72,1.2,.12,.08,2.3,wood);
+ addBox(windowSash,0,-.72,1.2,.12,.08,2.3,wood);
+ registerInteriorInteractable(houseInterior,'window','Kitchen window',-7,-3.6,windowSash,{closedRotation:0,openRotation:-.72});
+ const bedroomWindow=new THREE.Group();bedroomWindow.position.set(0,1.95,-8.82);houseInterior.add(bedroomWindow);
+ addBox(bedroomWindow,0,0,0,3.2,1.6,.12,glass);
+ addBox(bedroomWindow,0,0,.08,3.5,.11,.12,wood);
+ addBox(bedroomWindow,0,0,.08,.11,1.7,.12,wood);
+ registerInteriorInteractable(houseInterior,'window','Bedroom window',0,-7.8,bedroomWindow,{closedRotation:0,openRotation:-.58});
+ // Real sliding drawers on the kitchen cabinet.
+ const drawer=new THREE.Group();drawer.position.set(4.25,.72,3.82);houseInterior.add(drawer);
+ addBox(drawer,0,0,0,1.35,.42,.72,wood);addBox(drawer,0,0,.38,.18,.06,.08,metal);
+ registerInteriorInteractable(houseInterior,'drawer','Kitchen drawer',4.2,3.7,drawer,{closedZ:3.82,openZ:4.48,axis:'z'});
+ const cupboardHinge=new THREE.Group();cupboardHinge.position.set(6.42,.7,2.3);houseInterior.add(cupboardHinge);
+ addBox(cupboardHinge,-.42,.45,0,.84,.9,.12,wood);addBox(cupboardHinge,-.12,.45,.09,.07,.1,.08,metal);
+ registerInteriorInteractable(houseInterior,'cupboard','Kitchen cupboard',6.5,2.6,cupboardHinge,{closedRotation:0,openRotation:-1.15});
+ const wardrobe=new THREE.Group();wardrobe.position.set(6.6,.12,-5.4);houseInterior.add(wardrobe);
+ addBox(wardrobe,0,1.3,0,1.7,2.5,1.0,wood);
+ const wardrobeDoor=new THREE.Group();wardrobeDoor.position.set(-.82,0,.56);wardrobe.add(wardrobeDoor);
+ addBox(wardrobeDoor,.41,1.3,0,.82,2.5,.12,wood);addBox(wardrobeDoor,.72,1.3,.09,.07,.11,.08,metal);
+ registerInteriorInteractable(houseInterior,'wardrobe','Bedroom wardrobe',6.4,-5.2,wardrobeDoor,{closedRotation:0,openRotation:1.25});
+ // Small collectible keys and a coin on the coffee table.
+ const keysGroup=new THREE.Group();keysGroup.position.set(-.2,.72,-1.9);houseInterior.add(keysGroup);
+ const keyRing=new THREE.Mesh(new THREE.TorusGeometry(.22,.045,6,16),metal);keyRing.rotation.x=Math.PI/2;keysGroup.add(keyRing);
+ const keyBar=addBox(keysGroup,.25,0,0,.48,.07,.08,metal);
+ registerInteriorInteractable(houseInterior,'pickup','Spare house keys',-.2,-1.9,keysGroup,{reward:15,itemName:'Spare house keys'});
+ const coinGroup=new THREE.Group();coinGroup.position.set(-.2,.72,-1.5);houseInterior.add(coinGroup);
+ const coin=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.06,12),mat(0xe2bd59,.35,.7));coin.rotation.x=Math.PI/2;coinGroup.add(coin);
+ registerInteriorInteractable(houseInterior,'pickup','Collectible coin',-.2,-1.5,coinGroup,{reward:10,itemName:'Old town coin'});
+ // Light switch and television screen are live controls.
+ const switchBox=addBox(houseInterior,-7.72,1.3,5.9,.12,.28,.2,metal);
+ const lampBulb=new THREE.PointLight(0xffd6a0,1.4,19,1.5);lampBulb.position.set(-3,3.15,0);houseInterior.add(lampBulb);
+ registerInteriorInteractable(houseInterior,'light','Living-room light',-7.1,5.9,lampBulb,{on:true});
+ const tvScreen=mat(0x17252b,.4,.1);addBox(houseInterior,-.2,1.45,-2.68,2.1,1.05,.08,tvScreen);
+ registerInteriorInteractable(houseInterior,'tv','Television',-.2,-2.2,tvScreen,{on:false});
+}
+function buildPublicInterior(){
+ const wall=mat(0xb4b9b4),floor=mat(0x777a73),trim=mat(0x37474b,.7,.25),wood=mat(0x77583d,.9),glass=mat(0x8bb6c1,.28,.08);
+ addBox(publicInterior,0,.04,0,16,.12,18,floor);
+ addBox(publicInterior,-8.05,1.8,0,.18,3.6,18,wall);
+ addBox(publicInterior,8.05,1.8,0,.18,3.6,18,wall);
+ addBox(publicInterior,-4.8,1.8,-9,6.4,3.6,.16,wall);
+ addBox(publicInterior,4.8,1.8,-9,6.4,3.6,.16,wall);
+ // Open a broad shopfront window beside the main entrance.
+ addBox(publicInterior,-7.73,1.8,9,.54,3.6,.18,wall);
+ addBox(publicInterior,-2.62,1.8,9,.64,3.6,.18,wall);
+ addBox(publicInterior,-5.2,.28,9,4.5,.56,.18,wall);
+ addBox(publicInterior,-5.2,3.3,9,4.5,.6,.18,wall);
+ addBox(publicInterior,5.1,1.8,9,5.8,3.6,.18,wall);
+ addBox(publicInterior,0,3.58,0,16,.12,18,trim);
+ // Reception and staffed counter.
+ addBox(publicInterior,-3,.72,1.2,5,.22,1.5,wood);
+ addBox(publicInterior,-3,1.12,1.2,5,.65,.16,trim);
+ addBox(publicInterior,-3,1.55,1.2,2.2,.1,.9,mat(0x343b3d,.45));
+ // Retail shelving, products and checkout displays.
+ for(const z of [-4,0,4]){
+  addBox(publicInterior,5,.75,z,1.4,1.5,3.0,wood);
+  for(let shelf=0;shelf<3;shelf++)for(let col=0;col<3;col++){
+   const colour=[0xd0a45b,0x6c9b89,0x9b7290,0x86a9b4][(shelf+col+Math.round(z))%4];
+   addBox(publicInterior,5.0+col*.22, .5+shelf*.45,z-1+col*.7,.28,.32,.28,mat(colour,.8));
+  }
+ }
+ addBox(publicInterior,-5,.58,-4,2.8,.16,1.2,wood);
+ addBox(publicInterior,-5,.76,-4,2.2,.22,.85,glass);
+ // High-rise lobby elevator, indicator and directory board.
+ addBox(publicInterior,0,1.45,-8.55,4.2,2.9,.16,trim);
+ addBox(publicInterior,-1.05,1.45,-8.42,1.85,2.72,.08,mat(0x8d9b9d,.35,.35));
+ addBox(publicInterior,1.05,1.45,-8.42,1.85,2.72,.08,mat(0x8d9b9d,.35,.35));
+ addBox(publicInterior,-6.3,2.0,-8.72,2.2,2.4,.14,wood);
+ addBox(publicInterior,-6.3,2.0,-8.62,1.85,1.95,.05,mat(0x344f57,.6));
+ // A second elevator pad cycles real interior floors in tall buildings.
+ const elevatorPanel=addBox(publicInterior,2.8,1.35,-8.35,.28,.55,.12,mat(0x263b42,.55));
+ registerInteriorInteractable(publicInterior,'elevator','Elevator panel',2.8,-7.65,elevatorPanel,{});
+ const shopDrawer=new THREE.Group();shopDrawer.position.set(-3,.55,2.05);publicInterior.add(shopDrawer);
+ addBox(shopDrawer,0,0,0,1.1,.35,.65,wood);
+ addBox(shopDrawer,0,0,.35,.15,.06,.08,mats.chrome);
+ registerInteriorInteractable(publicInterior,'drawer','Reception drawer',-3,2.1,shopDrawer,{closedZ:2.05,openZ:2.62,axis:'z'});
+ const stockBox=new THREE.Group();stockBox.position.set(-4.6,.9,-4);publicInterior.add(stockBox);
+ addBox(stockBox,0,.18,0,.8,.36,.8,mat(0xc69b61));
+ registerInteriorInteractable(publicInterior,'pickup','Parcel on the counter',-4.6,-4,stockBox,{reward:25,itemName:'Sealed parcel'});
+ const frontWindowGroup=new THREE.Group();frontWindowGroup.position.set(-5.2,1.8,8.82);publicInterior.add(frontWindowGroup);
+ addBox(frontWindowGroup,0,0,0,4.5,2.4,.1,glass);
+ registerInteriorInteractable(publicInterior,'window','Shopfront window',-5.2,7.7,frontWindowGroup,{closedRotation:0,openRotation:-.25});
+ const publicLamp=new THREE.PointLight(0xffe2b8,1.25,24,1.6);publicLamp.position.set(0,3.1,2);publicInterior.add(publicLamp);
+ registerInteriorInteractable(publicInterior,'light','Lobby lighting',-7.1,5.9,publicLamp,{on:true});
+ const publicTv=mat(0x263e44,.35,.1);addBox(publicInterior,-3,2.1,-8.35,1.2,.85,.06,publicTv);
+ registerInteriorInteractable(publicInterior,'tv','Information display',-3,-7.8,publicTv,{on:false});
+}
+function interiorPrompt(){
+ if(!insideHouse)return '';
+ const owner=insideHouse.isHouse?houseInterior:publicInterior;
+ const px=player.group.position.x-insideHouse.x,pz=player.group.position.z-insideHouse.z;
+ let best=null,bestDistance=2.65;
+ for(const item of interiorInteractables){
+  if(item.owner!==owner||item.used)continue;
+  const d=Math.hypot(px-item.x,pz-item.z);
+  if(d<bestDistance){best=item;bestDistance=d;}
+ }
+ if(best){
+  const verb=best.type==='pickup'?'pick up':best.open?'close':'open';
+  return 'E · '+verb+' '+best.label;
+ }
+ if(Math.hypot(px+1.1,pz-7.2)<2.0)return 'E · leave building';
+ return 'Inside '+(insideHouse.isHouse?'home':'building')+' · E near a drawer, window, item or exit';
+}
+function interactInterior(){
+ if(!insideHouse)return false;
+ const owner=insideHouse.isHouse?houseInterior:publicInterior;
+ const px=player.group.position.x-insideHouse.x,pz=player.group.position.z-insideHouse.z;
+ let best=null,bestDistance=2.65;
+ for(const item of interiorInteractables){
+  if(item.owner!==owner||item.used)continue;
+  const d=Math.hypot(px-item.x,pz-item.z);
+  if(d<bestDistance){best=item;bestDistance=d;}
+ }
+ if(!best){
+  if(Math.hypot(px+1.1,pz-7.2)<2.0){exitHouse();return true;}
+  $('prompt').textContent='Move closer to a drawer, window, cupboard or exit door';
+  return true;
+ }
+ if(best.type==='pickup'){
+  best.used=true;best.target.visible=false;inventory.push(best.itemName);
+  const reward=best.reward||0;wallet=clamp(wallet+reward,0,10000000);
+  $('prompt').textContent='Picked up '+best.itemName+' · +$'+reward;
+  saveProgress();return true;
+ }
+ best.open=!best.open;
+ if(best.type==='drawer'){
+  if(best.axis==='z')best.target.position.z=best.open?best.openZ:best.closedZ;
+  else best.target.position.x=best.open?best.openX:best.closedX;
+ }else if(best.type==='cupboard'||best.type==='wardrobe'||best.type==='window'){
+  if(best.type==='window')best.target.rotation.y=best.open?best.openRotation:best.closedRotation;
+  else best.target.rotation.y=best.open?best.openRotation:best.closedRotation;
+ }else if(best.type==='light'){
+  best.target.intensity=best.open?0:1.4;
+ }else if(best.type==='tv'){
+  best.target.emissive?.setHex(best.open?0x68a9b5:0x000000);
+  best.target.emissiveIntensity=best.open?1.1:0;
+ }else if(best.type==='elevator'){
+  const maxFloor=Math.max(1,Math.min(12,Math.floor(insideHouse.h/4.2)));
+  insideHouse.currentFloor=insideHouse.currentFloor||1;
+  insideHouse.currentFloor=(insideHouse.currentFloor%maxFloor)+1;
+  const y=(insideHouse.currentFloor-1)*3.6;
+  owner.position.y=y;player.group.position.y=y;
+  $('prompt').textContent='Elevator: floor '+insideHouse.currentFloor+' of '+maxFloor;
+  return true;
+ }
+ $('prompt').textContent=(best.open?'Opened ':'Closed ')+best.label;
+ return true;
+}
+
 function buildHouseInterior(){
  const floor=mat(0x887965),wall=mat(0xc9c0ad),trim=mat(0x7a6853),sofa=mat(0x47717a),fabric=mat(0x9b876c),cabinet=mat(0xb6a080),dark=mat(0x33383a,.9);
  houseStyleMaterials={floor,wall,sofa,fabric,cabinet};
  addBox(houseInterior,0,.04,0,16,.12,18,floor);
- addBox(houseInterior,-8.05,1.8,0,.18,3.6,18,wall);
+ // Side and rear walls are split around real window apertures.
+ addBox(houseInterior,-8.05,1.8,-6.9,.18,3.6,4.2,wall);
+ addBox(houseInterior,-8.05,1.8,3.3,.18,3.6,11.4,wall);
+ addBox(houseInterior,-8.05,.56,-3.6,.18,1.12,2.4,wall);
+ addBox(houseInterior,-8.05,3.18,-3.6,.18,.84,2.4,wall);
  addBox(houseInterior,8.05,1.8,0,.18,3.6,18,wall);
- addBox(houseInterior,0,1.8,-9,.16,3.6,18,wall);
+ addBox(houseInterior,-4.8,1.8,-9,6.4,3.6,.16,wall);
+ addBox(houseInterior,4.8,1.8,-9,6.4,3.6,.16,wall);
+ addBox(houseInterior,0,.56,-9,3.2,1.12,.16,wall);
+ addBox(houseInterior,0,3.18,-9,3.2,.84,.16,wall);
  addBox(houseInterior,-5.1,1.8,9,5.8,3.6,.18,wall);
  addBox(houseInterior,5.1,1.8,9,5.8,3.6,.18,wall);
  addBox(houseInterior,0,3.58,0,16,.12,18,trim);
@@ -1133,10 +1470,11 @@ function buildHouseInterior(){
  addBox(houseInterior,4,.91,-7.15,4.8,.16,1.25,fabric);
  addBox(houseInterior,2.8,.95,-7.1,1.0,.2,.72,mat(0xe8dfcf));
  addBox(houseInterior,5.1,.95,-7.1,1.0,.2,.72,mat(0xe8dfcf));
+ buildHouseInteractables({floor,wall,sofa,fabric,cabinet});
 }
 function beginInteract(){
  if(mountState||houseTransition)return;
- if(insideHouse){exitHouse();return;}
+ if(insideHouse){interactInterior();return;}
  if(currentVehicle){
   const v=currentVehicle;
   if(v.kind==='plane'&&v.group.position.y>5){$('prompt').textContent='Land safely before leaving the aircraft';return;}
@@ -1165,8 +1503,8 @@ function beginInteract(){
   }
   return;
  }
- const house=closestHouse();
- if(house){enterHouse(house);return;}
+ const building=closestBuildingEntrance();
+ if(building){enterHouse(building);return;}
  $('prompt').textContent='No car, bicycle or front door nearby';
 }
 function updateMount(dt,now){
@@ -1198,10 +1536,58 @@ function cabinyawReset(){cabinYaw=0;cabinPitch=0;}
 
 function inBuilding(x,z,r){
  for(const b of nearbyBuildings(x,z,1)){
-  if(b===insideHouse)continue;
-  if(Math.abs(x-b.x)<b.w/2+r&&Math.abs(z-b.z)<b.d/2+r)return b;
+  if(b===insideHouse||b.visible===false)continue;
+  const withinX=Math.abs(x-b.x)<b.w/2+r,withinZ=Math.abs(z-b.z)<b.d/2+r;
+  if(!withinX||!withinZ)continue;
+  const doorWidth=b.doorWidth||(b.isHouse?2.8:4.4);
+  const atOpenDoor=b.doorOpen&&Math.abs(x-b.x)<doorWidth*.5+r*.35&&z>=b.z+b.d*.5-r;
+  if(atOpenDoor)continue;
+  return b;
  }
  return null;
+}
+function recoverPlayerFromBuilding(){
+ const p=player.group.position,r=.62;
+ for(let attempt=0;attempt<8;attempt++){
+  const b=inBuilding(p.x,p.z,r);if(!b)return true;
+  const exits=[
+   {d:p.x-(b.x-b.w/2-r),x:b.x-b.w/2-r-.08,z:p.z},
+   {d:(b.x+b.w/2+r)-p.x,x:b.x+b.w/2+r+.08,z:p.z},
+   {d:p.z-(b.z-b.d/2-r),x:p.x,z:b.z-b.d/2-r-.08},
+   {d:(b.z+b.d/2+r)-p.z,x:p.x,z:b.z+b.d/2+r+.08}
+  ].sort((a,b)=>a.d-b.d);
+  p.x=exits[0].x;p.z=exits[0].z;
+ }
+ return !inBuilding(p.x,p.z,r);
+}
+function movePlayerWithSlide(dx,dz,radius=.62){
+ const p=player.group.position;
+ recoverPlayerFromBuilding();
+ const oldX=p.x,oldZ=p.z;
+ const targetX=clamp(oldX+dx,-WORLD_HALF+10,WORLD_HALF-10);
+ if(!collideEntity(null,targetX,oldZ,radius,0))p.x=targetX;
+ const targetZ=clamp(oldZ+dz,-WORLD_HALF+10,WORLD_HALF-10);
+ if(!collideEntity(null,p.x,targetZ,radius,0))p.z=targetZ;
+ if(inBuilding(p.x,p.z,radius)){
+  p.x=oldX;p.z=oldZ;recoverPlayerFromBuilding();
+ }
+ return Math.hypot(p.x-oldX,p.z-oldZ)>0.0001;
+}
+function rescuePlayer(){
+ if(insideHouse){
+  player.group.position.set(insideHouse.x,0,insideHouse.z+1.2);
+  return;
+ }
+ recoverPlayerFromBuilding();
+ if(!inBuilding(player.group.position.x,player.group.position.z,.62))return;
+ const origin=player.group.position.clone();
+ for(let radius=2;radius<=42;radius+=2){
+  for(let i=0;i<16;i++){
+   const angle=i*Math.PI/8,x=origin.x+Math.cos(angle)*radius,z=origin.z+Math.sin(angle)*radius;
+   if(!inBuilding(x,z,.62)){player.group.position.set(x,0,z);return;}
+  }
+ }
+ player.group.position.set(-12,0,-8);
 }
 function nearTree(x,z,r){
  for(const t of trees){if(t.fallen||t.falling)continue;if(Math.hypot(x-t.x,z-t.z)<r+1.1)return t;}
@@ -1217,7 +1603,7 @@ function collideEntity(v,nx,nz,radius,impactSpeed){
     b.damaged=true;
     if(buildingBatches?.body&&b.instanceIndices){
      const damagedColor=new THREE.Color(b.color).lerp(new THREE.Color(0x4e4541),.35);
-     buildingBatches.body.setColorAt(b.instanceIndices.body,damagedColor);
+     for(const bodyIndex of b.instanceIndices.body)buildingBatches.body.setColorAt(bodyIndex,damagedColor);
      buildingBatches.body.instanceColor.needsUpdate=true;
     }
    }
@@ -1248,13 +1634,11 @@ function updateWalk(dt,now){
  if(keys.has('KeyA'))wish.add(r);if(keys.has('KeyD'))wish.sub(r);
  if(wish.lengthSq()>0){
   wish.normalize();const speed=keys.has('ShiftLeft')?8:4.7;
-  const nx=player.group.position.x+wish.x*speed*dt,nz=player.group.position.z+wish.z*speed*dt;
+  const dx=wish.x*speed*dt,dz=wish.z*speed*dt;
   if(insideHouse){
-   player.group.position.x=clamp(nx,insideHouse.x-6.8,insideHouse.x+6.8);
-   player.group.position.z=clamp(nz,insideHouse.z-7.6,insideHouse.z+7.6);
-  }else if(!collideEntity(null,nx,nz,.6,0)){
-   player.group.position.x=clamp(nx,-WORLD_HALF+10,WORLD_HALF-10);player.group.position.z=clamp(nz,-WORLD_HALF+10,WORLD_HALF-10);
-  }
+   player.group.position.x=clamp(player.group.position.x+dx,insideHouse.x-6.8,insideHouse.x+6.8);
+   player.group.position.z=clamp(player.group.position.z+dz,insideHouse.z-7.6,insideHouse.z+7.6);
+  }else movePlayerWithSlide(dx,dz,.62);
   player.group.rotation.y=lerp(player.group.rotation.y,Math.atan2(wish.x,wish.z),Math.min(1,dt*9));
  }
  const swing=Math.sin(now*.012)*.55*(wish.lengthSq()>0?1:0);
@@ -1481,7 +1865,7 @@ function showSystems(show){
  if(show){
   $('jobStatus').textContent=activeJob?jobDefinitions[activeJob.type].title+' · checkpoint '+(activeJob.checkpoint+1):'No active job. Earn cash through deliveries and passenger runs.';
   $('discoveryStatus').textContent='Discovery journal: '+discovered.size+'/'+discoveryObjects.length+' found.';
-  $('homeStatus').textContent=insideHouse?'Inside '+(ownedHomes.has(houseKey(insideHouse))?'your':'an unclaimed')+' home.':'Every residential home can be explored.';
+  $('homeStatus').textContent=insideHouse?.isHouse?'Inside '+(ownedHomes.has(houseKey(insideHouse))?'your':'an unclaimed')+' home.':'Every residential home can be explored.';
   $('garageStatus').textContent='Garage at the downtown square (0, 0). Bring a car within 120 m to tune it.';
   $('builderStatus').textContent=customWorldProps.length+' custom props placed in this local map.';
   $('eventStatus').textContent='Day '+worldDay+' · Today: '+todayEvent().title+' at '+String(todayEvent().hour).padStart(2,'0')+':00';
@@ -1501,7 +1885,8 @@ function updateSecondPlayer(dt,now){
  if(wish.lengthSq()>0){
   wish.normalize();
   const nx=playerTwo.group.position.x+wish.x*4.2*dt,nz=playerTwo.group.position.z+wish.z*4.2*dt;
-  if(!collideEntity(null,nx,nz,.6,0)){playerTwo.group.position.x=nx;playerTwo.group.position.z=nz;}
+  if(!inBuilding(nx,playerTwo.group.position.z,.62))playerTwo.group.position.x=nx;
+  if(!inBuilding(playerTwo.group.position.x,nz,.62))playerTwo.group.position.z=nz;
   playerTwo.group.rotation.y=Math.atan2(wish.x,wish.z);
  }
  const swing=Math.sin(now*.012)*.5*(wish.lengthSq()>0?1:0);
@@ -1575,11 +1960,11 @@ function tick(now){
   const mission=missionDefinitions[missionState.id],remaining=Math.max(0,Math.ceil(mission.timeLimit-missionState.elapsed));
   $('missionProgress').textContent=(missionState.currentCheckpoint+1)+'/'+mission.checkpoints.length+' · '+remaining+'s';
  }else $('missionProgress').textContent=missionState.completed?'Completed':missionState.failed?'Timed out':'Free roam';
- if(insideHouse){$('prompt').textContent='Inside home · press E to leave';}
+ if(insideHouse){$('prompt').textContent=interiorPrompt();}
  else if(!currentVehicle&&!mountState&&!houseTransition){
-  const v=closestVehicle(),h=closestHouse();
+  const v=closestVehicle(),h=closestBuildingEntrance();
   $('prompt').textContent=v?'Press E to enter '+(v.kind==='bike'?'bicycle':v.kind==='plane'?'aircraft':'car')+(v.traffic?' · take vehicle':''):
-   h?'Press E to enter this house':'Find a vehicle or a residential front door';
+   h?'Press E to open '+(h.isHouse?'house':'building')+' door':'Find a vehicle or a building entrance';
  }
  drawMini();fpsWindow+=dt;fpsFrames++;
  if(fpsWindow>1){document.title='Open world · '+Math.round(fpsFrames/fpsWindow)+' FPS';fpsWindow=0;fpsFrames=0;}
@@ -1659,6 +2044,7 @@ addEventListener('keydown',e=>{
  }
  if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
  if(e.code==='KeyE'&&!e.repeat)beginInteract();
+ if(e.code==='KeyR'&&!e.repeat){rescuePlayer();$('prompt').textContent='Moved to the nearest safe spot.';return;}
  if(e.code==='KeyJ'&&!e.repeat){e.preventDefault();showSystems(!$('worldSystems').classList.contains('show'));return;}
  if(e.code==='KeyC'&&!e.repeat)setCameraMode(camMode+1);
  if(e.code==='Escape'&&document.pointerLockElement)document.exitPointerLock();
@@ -1686,7 +2072,7 @@ function addRainPoints(){
  return animateRain;
 }
 const animateRain=addRainPoints();
-buildHouseInterior();makeWorld();addTraffic();initRiders();createDiscoveryObjects();loadProgress();resetSettings();
+buildHouseInterior();buildPublicInterior();makeWorld();addTraffic();initRiders();createDiscoveryObjects();loadProgress();resetSettings();
 $('wallet').textContent='$'+wallet.toLocaleString('en-GB');
 if(missionState.active){const mission=missionDefinitions[missionState.id];$('missionHint').textContent=mission.title+' restored. Continue to checkpoint '+(missionState.currentCheckpoint+1)+'.';}
 addEventListener('beforeunload',saveProgress);

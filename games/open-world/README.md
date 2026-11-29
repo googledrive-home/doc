@@ -72,6 +72,18 @@ The home-screen **Open World Roadmap** tile opens `ideas.html`, which keeps the 
   
 The native C++ project remains separate from this browser preview; the changes above target the browser version opened from the Home game hub.
 
+
+## Enterable building and interior improvements
+
+The follow-up building pass replaces each full solid building cube with an instanced wall shell that has a real ground-floor doorway opening. Façades now include repeated window panes, frames, sills, corner trims, roof equipment, procedural low-poly concrete/roof textures and textured shop signs. The doorway and each building shell are still represented by spatially indexed collision, with an opening activated during the door animation.
+
+- Approach the front entrance of any house, shop or office and press **E**. The exterior door opens, the matching reusable interior loads, and the building shell is hidden while inside.
+- Homes have a living room, kitchen and bedroom, with interactive drawers, cupboards, wardrobes, casement windows, a television, light switch and collectible keys/coins.
+- Shops and offices have a public lobby/shop interior with shelves, counter, a parcel pickup, an opening shopfront window, lighting and an elevator panel. Tall buildings allow the elevator to cycle through floors.
+- Press **E** near an interior object to use it. Move to the front door and press **E** to leave.
+- Player motion now resolves movement separately on each axis, allowing the character to slide along walls instead of freezing on diagonal collisions. If a legacy save has the player inside a wall, movement automatically pushes them to a clear side; press **R** for emergency recovery.
+- Exterior building shells, windows, doors, signage and roof details remain instanced to keep draw calls controlled.
+
 ## Build the native C++ project
 
 Requires CMake 3.20+, a C++17 compiler and an internet connection on the first configure (CMake downloads raylib 5.5).
