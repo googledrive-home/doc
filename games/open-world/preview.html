@@ -822,7 +822,7 @@ function makeCommercialDistrict(){
    const x=bx+24+ix*42,z=bz+27+iz*58;
    const h=8+(Math.abs(Math.floor(x/17+z/29))%5)*2.3;
    const b=addBuilding(x,z,32,40,h,colours[(ix+iz+Math.floor(bx/200)+Math.floor(-bz/200))%colours.length],false);
-   b.type=['cafe','market','office','boutique'][Math.abs(Math.floor(x+z))%4];
+   b.type=['cafe','market','office','boutique','electronics-store','supermarket','outdoor-store','market'][Math.abs(Math.floor(x+z))%8];
   }
  }
 }
@@ -1372,7 +1372,7 @@ function makeCharacter(shirt=0x3a7894,trousersColour=0x263541,skinColour=0xd2a78
  const leftLeg=new THREE.Group(),rightLeg=new THREE.Group();leftLeg.position.set(-.13,.75,0);rightLeg.position.set(.13,.75,0);
  for(const leg of [leftLeg,rightLeg]){
   const thigh=new THREE.Mesh(characterGeometry.leg,trousers);thigh.position.y=-.24;leg.add(thigh);
-  const shoe=new THREE.Mesh(characterGeometry.shoe,mats.dark);shoe.position.set(0,-.52,.08);leg.add(shoe);group.add(leg);
+  const shoeMaterial=characterMaterial(0x1c2428,.88),shoe=new THREE.Mesh(characterGeometry.shoe,shoeMaterial);shoe.position.set(0,-.52,.08);leg.add(shoe);group.add(leg);
  }
  const hairMesh=new THREE.Mesh(new THREE.SphereGeometry(.205,8,6),characterMaterial(0x38291f));
  hairMesh.position.set(0,1.87,-.015);hairMesh.scale.set(1.05,.55,1.05);group.add(hairMesh);
@@ -1903,8 +1903,27 @@ const shopCatalog=[
  {id:'sportscar',name:'Sport coupé',kind:'vehicle',vehicleKind:'car',vehicleType:'sports',price:1850,color:0x9a3e39,description:'A quick personal car for your garage.'},
  {id:'suv',name:'All-road SUV',kind:'vehicle',vehicleKind:'car',vehicleType:'suv',price:1450,color:0x697e88,description:'A roomy vehicle for longer journeys.'},
  {id:'taxi',name:'Personal taxi',kind:'vehicle',vehicleKind:'car',vehicleType:'taxi',price:1120,color:0xd8b54e,description:'A city taxi you can keep and drive.'},
- {id:'helicopter',name:'Light helicopter',kind:'vehicle',vehicleKind:'helicopter',vehicleType:'lightHelicopter',price:4200,color:0x617d83,description:'A personal helicopter with simple lift and directional flight controls.'}
+ {id:'helicopter',name:'Light helicopter',kind:'vehicle',vehicleKind:'helicopter',vehicleType:'lightHelicopter',price:4200,color:0x617d83,stores:['dealership'],description:'A personal helicopter with simple lift and directional flight controls.'},
+
+ {id:'trail-jacket',name:'Trail jacket',kind:'outfit',price:185,stores:['boutique','outdoor-store'],shirt:0x586a48,description:'A durable jacket for outdoor adventures.'},
+ {id:'harbour-cap',name:'Harbour cap',kind:'custom',customType:'hat',value:true,price:75,stores:['boutique','outdoor-store'],description:'A cap that adds a visible hat to your character.'},
+ {id:'dark-hair',name:'Dark hairstyle',kind:'custom',customType:'hair',value:0x38291f,price:65,stores:['boutique'],description:'Dark brown hair colour.'},
+ {id:'copper-hair',name:'Copper hairstyle',kind:'custom',customType:'hair',value:0x995936,price:75,stores:['boutique'],description:'Copper hair colour.'},
+ {id:'walking-boots',name:'Walking boots',kind:'custom',customType:'shoes',value:0x594532,price:110,stores:['boutique','outdoor-store'],description:'A durable boot colour for your character.'},
+ {id:'outdoor-trousers',name:'Outdoor trousers',kind:'custom',customType:'trousers',value:0x55614a,price:125,stores:['boutique','outdoor-store'],description:'Outdoor clothing colour.'},
+ {id:'pocket-radio',name:'Pocket radio',kind:'consumable',price:85,maxStock:10,stores:['electronics-store'],description:'A small portable radio for your inventory.'},
+ {id:'torch',name:'Rechargeable torch',kind:'consumable',price:65,maxStock:14,stores:['electronics-store','outdoor-store'],description:'A handy torch for night-time exploring.'},
+ {id:'camera-battery',name:'Camera battery pack',kind:'consumable',price:35,maxStock:16,stores:['electronics-store'],description:'A spare battery pack for photography.'},
+ {id:'binoculars',name:'Field binoculars',kind:'item',price:145,stores:['electronics-store','outdoor-store'],description:'A collectible pair of binoculars for wildlife watching.'},
+ {id:'fresh-apple',name:'Fresh apple',kind:'consumable',price:8,maxStock:30,stores:['market','supermarket'],description:'A snack for your inventory.'},
+ {id:'sandwich',name:'Packed sandwich',kind:'consumable',price:18,maxStock:22,stores:['market','supermarket'],description:'A quick picnic snack.'},
+ {id:'water-bottle',name:'Water bottle',kind:'consumable',price:6,maxStock:35,stores:['market','supermarket','outdoor-store'],description:'A bottle of water for a day out.'},
+ {id:'picnic-pack',name:'Picnic pack',kind:'consumable',price:42,maxStock:10,stores:['supermarket'],description:'A ready-packed picnic.'},
+ {id:'rescue-helicopter',name:'Rescue helicopter',kind:'vehicle',vehicleKind:'helicopter',vehicleType:'rescueHelicopter',price:4850,color:0xd7e2df,stores:['dealership'],description:'A high-visibility rescue helicopter.'},
+ {id:'news-helicopter',name:'News helicopter',kind:'vehicle',vehicleKind:'helicopter',vehicleType:'newsHelicopter',price:4550,color:0x405d79,stores:['dealership'],description:'A compact observation helicopter.'}
+
 ];
+shopCatalog.forEach(item=>{if(item.maxStock&&!Number.isFinite(shopStock[item.id]))shopStock[item.id]=item.maxStock;});
 function showShop(show){
  $('shopPanel').classList.toggle('show',show);
  if(show){if(document.pointerLockElement)document.exitPointerLock();renderShopCatalog();}
@@ -1912,9 +1931,10 @@ function showShop(show){
 function renderShopCatalog(){
  const grid=$('shopGrid');grid.replaceChildren();
  const dealer=insideHouse?.type==='dealership';
- $('shopTitle').textContent=dealer?'Motor House showroom':'Town market & personal shop';
- $('shopSubtitle').textContent=dealer?'Choose a personal vehicle; it will be parked outside the dealership.':'Browse clothing, personal items, novelty toys and bikes.';
- const items=shopCatalog.filter(item=>dealer?item.kind==='vehicle':item.kind!=='vehicle'||item.vehicleKind==='bike');
+ $('shopTitle').textContent=dealer?'Motor House showroom':({'electronics-store':'Tech & Camera Store','supermarket':'Everyday supermarket','outdoor-store':'Wild Trails Outfitters','boutique':'Harbour Clothing Boutique'}[insideHouse?.type]||'Town Market');
+ $('shopSubtitle').textContent=dealer?'Choose a personal vehicle; it will be parked outside the dealership.':insideHouse?.type==='electronics-store'?'Cameras, portable electronics and exploration equipment.':insideHouse?.type==='supermarket'?'Fresh snacks and picnic supplies.':insideHouse?.type==='outdoor-store'?'Outdoor clothing, torches and wildlife equipment.':'Browse products stocked by this local shop.';
+ const storeType=insideHouse?.type||'market';
+ const items=shopCatalog.filter(item=>(item.stores||[item.kind==='vehicle'?'dealership':item.kind==='outfit'?'boutique':'market']).includes(storeType));
  for(const item of items){
   const card=document.createElement('article');card.className='shopProduct';
   const heading=document.createElement('h3');heading.textContent=item.name;
@@ -1929,7 +1949,9 @@ function renderShopCatalog(){
 }
 function buyShopItem(id){
  const item=shopCatalog.find(entry=>entry.id===id);if(!item)return;
- if(ownedShopItems.includes(id)){$('shopStatus').textContent='You already own '+item.name+'.';return;}
+ const permanent=item.kind!=='consumable',stock=item.maxStock?(Number.isFinite(shopStock[id])?shopStock[id]:item.maxStock):null;
+ if(permanent&&ownedShopItems.includes(id)){$('shopStatus').textContent='You already own '+item.name+'.';return;}
+ if(stock!==null&&stock<=0){$('shopStatus').textContent=item.name+' is sold out until tomorrow.';return;}
  if(wallet<item.price){$('shopStatus').textContent='You need $'+(item.price-wallet).toLocaleString('en-GB')+' more for '+item.name+'.';return;}
  if(item.kind==='vehicle'){
   const count=vehicles.filter(v=>v.shopPurchased&&!v.traffic).length;
@@ -1946,13 +1968,20 @@ function buyShopItem(id){
   vehicle.shopPurchased=true;vehicle.vehicleType=item.vehicleType;vehicle.usable=true;vehicle.traffic=false;ownedShopItems.push(item.id);
  }else if(item.kind==='outfit'){
   playerOutfit.shirt=item.shirt;applyPlayerOutfit();inventory.push(item.name);ownedShopItems.push(item.id);
+ }else if(item.kind==='custom'){
+  if(item.customType==='hat')playerOutfit.hat=!!item.value;
+  if(item.customType==='hair')playerOutfit.hair=item.value;
+  if(item.customType==='shoes')playerOutfit.shoes=item.value;
+  if(item.customType==='trousers')playerOutfit.trousers=item.value;
+  applyPlayerOutfit();inventory.push(item.name);ownedShopItems.push(item.id);
  }else if(item.kind==='backpack'){
   playerOutfit.backpack=true;applyPlayerOutfit();inventory.push(item.name);ownedShopItems.push(item.id);
- }else{inventory.push(item.name);ownedShopItems.push(item.id);}
+ }else{
+  inventory.push(item.name);if(permanent)ownedShopItems.push(item.id);
+ }
+ if(stock!==null)shopStock[id]=Math.max(0,stock-1);
  wallet=clamp(wallet-item.price,0,10000000);$('wallet').textContent='$'+wallet.toLocaleString('en-GB');
- renderShopCatalog();
- $('shopStatus').textContent='Purchased '+item.name+' for $'+item.price.toLocaleString('en-GB')+'.';
- saveProgress();
+ renderShopCatalog();$('shopStatus').textContent='Purchased '+item.name+' for $'+item.price.toLocaleString('en-GB')+'.';saveProgress();
 }
 
 let worldDay=1;
@@ -2034,7 +2063,7 @@ function loadProgress(){
    wildlifePhotoSaved=new Set(Array.isArray(saved.wildlifePhotos)?saved.wildlifePhotos.filter(item=>typeof item==='string').slice(0,100):[]);
    if(saved.gpsWaypoint&&Number.isFinite(saved.gpsWaypoint.x)&&Number.isFinite(saved.gpsWaypoint.z))setGPSWaypoint(saved.gpsWaypoint.x,saved.gpsWaypoint.z);
    if(saved.playerOutfit&&typeof saved.playerOutfit==='object'){
-    playerOutfit={shirt:Number.isFinite(saved.playerOutfit.shirt)?saved.playerOutfit.shirt:0x327e91,backpack:!!saved.playerOutfit.backpack};
+    playerOutfit={shirt:Number.isFinite(saved.playerOutfit.shirt)?saved.playerOutfit.shirt:0x327e91,trousers:Number.isFinite(saved.playerOutfit.trousers)?saved.playerOutfit.trousers:0x263541,shoes:Number.isFinite(saved.playerOutfit.shoes)?saved.playerOutfit.shoes:0x1c2428,hair:Number.isFinite(saved.playerOutfit.hair)?saved.playerOutfit.hair:0x38291f,hat:!!saved.playerOutfit.hat,backpack:!!saved.playerOutfit.backpack};
     applyPlayerOutfit();
    }
    if(Array.isArray(saved.ownedVehicles))saved.ownedVehicles.slice(0,8).forEach(state=>{
@@ -2635,7 +2664,7 @@ function buildPublicInteriorVariants(){
 }
 function choosePublicInteriorStyle(building){
  const type=building.type||'';
- if(type==='market'||type==='boutique'||type==='dealership')return 'shop';
+ if(['market','boutique','dealership','electronics-store','supermarket','outdoor-store'].includes(type))return 'shop';
  if(type==='apartments')return 'apartment';
  if(type==='terminal'||type==='baggage-hall'||type==='airport-services'||type==='marina')return 'terminal';
  if(type==='warehouse'||type==='cargo')return 'warehouse';
@@ -3071,7 +3100,7 @@ function updateWaterTagEffects(dt){
 
 function updateWalk(dt,now){
  if(houseTransition)return;
- const moveYaw=yaw+(camMode===1?cameraOrbitYaw:-cameraOrbitYaw),forward=new THREE.Vector3(Math.sin(moveYaw),0,Math.cos(moveYaw)),right=new THREE.Vector3(forward.z,0,-forward.x),wish=new THREE.Vector3();
+ const moveYaw=yaw+cameraOrbitYaw,forward=new THREE.Vector3(Math.sin(moveYaw),0,Math.cos(moveYaw)),right=new THREE.Vector3(forward.z,0,-forward.x),wish=new THREE.Vector3();
  if(keys.has('KeyW'))wish.add(forward);if(keys.has('KeyS'))wish.sub(forward);
  if(keys.has('KeyA'))wish.sub(right);if(keys.has('KeyD'))wish.add(right);
  if(wish.lengthSq()>0){
@@ -3717,7 +3746,7 @@ document.addEventListener('mousemove',e=>{
  }else if(currentVehicle&&camMode===1){
   cabinYaw=clamp(cabinYaw+e.movementX*.0026*cameraSensitivity,-Math.PI,Math.PI);cabinPitch=clamp(cabinPitch-e.movementY*.0022*cameraSensitivity,-1.55,1.55);
  }else if(!currentVehicle||currentVehicle.kind!=='plane'){
-  cameraOrbitYaw=clamp(cameraOrbitYaw+e.movementX*.0024*cameraSensitivity*(camMode===1?1:-1),-Math.PI,Math.PI);
+  cameraOrbitYaw=clamp(cameraOrbitYaw+e.movementX*.0024*cameraSensitivity,-Math.PI,Math.PI);
   cameraOrbitPitch=clamp(cameraOrbitPitch-e.movementY*.0022*cameraSensitivity,-1.55,1.55);
  }
 });
