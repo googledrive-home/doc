@@ -31,7 +31,10 @@ async function main() {
     assert.ok(Math.abs(Math.hypot(forward.x, forward.z) - 1) < 1e-10);
     assert.ok(Math.abs(Math.hypot(right.x, right.z) - 1) < 1e-10);
     assert.ok(Math.abs(dot2(forward, right)) < 1e-10, 'camera right must be perpendicular to forward');
-    assert.ok(dot2(right, right) > 0.999999, 'D movement must project onto screen-right');
+    assert.ok(Math.abs(right.x + Math.cos(angle)) < 1e-10, 'screen-right X component must use the -cos convention');
+    assert.ok(Math.abs(right.z - Math.sin(angle)) < 1e-10, 'screen-right Z component must use the +sin convention');
+    assert.ok(dot2(right, { x: -Math.cos(angle), z: Math.sin(angle) }) > 0.999999,
+      'D movement must project onto the camera screen-right axis');
     assert.ok(dot2({ x: -right.x, z: -right.z }, right) < -0.999999, 'A movement must project onto screen-left');
   }
 
