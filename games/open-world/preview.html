@@ -184,12 +184,31 @@ const addBox=(parent,x,y,z,w,h,d,material)=>{
 };
 const buildings=[],trees=[],vehicles=[],pedestrians=[],cyclists=[],rainDrops=[],ejectedDrivers=[];
 let buildingBatches=null;
+const BUILDING_CELL=48,buildingGrid=new Map();
+const cellKey=(x,z)=>Math.floor(x/BUILDING_CELL)+':'+Math.floor(z/BUILDING_CELL);
+function registerBuilding(building){
+ const minX=Math.floor((building.x-building.w/2)/BUILDING_CELL),maxX=Math.floor((building.x+building.w/2)/BUILDING_CELL);
+ const minZ=Math.floor((building.z-building.d/2)/BUILDING_CELL),maxZ=Math.floor((building.z+building.d/2)/BUILDING_CELL);
+ for(let gx=minX;gx<=maxX;gx++)for(let gz=minZ;gz<=maxZ;gz++){
+  const key=gx+':'+gz;let bucket=buildingGrid.get(key);if(!bucket){bucket=[];buildingGrid.set(key,bucket);}bucket.push(building);
+ }
+}
+function unregisterBuilding(building){
+ for(const [key,bucket] of buildingGrid){const index=bucket.indexOf(building);if(index>=0){bucket.splice(index,1);if(!bucket.length)buildingGrid.delete(key);}}
+}
+function nearbyBuildings(x,z,range=1){
+ const found=new Set(),gx=Math.floor(x/BUILDING_CELL),gz=Math.floor(z/BUILDING_CELL);
+ for(let dx=-range;dx<=range;dx++)for(let dz=-range;dz<=range;dz++){
+  const bucket=buildingGrid.get((gx+dx)+':'+(gz+dz));if(bucket)for(const building of bucket)found.add(building);
+ }
+ return found;
+}
 const houseInterior=new THREE.Group();houseInterior.visible=false;scene.add(houseInterior);
 let insideHouse=null,houseTransition=null,houseDoorPivot=null,houseDoorAngle=0,houseDoorTarget=0;
 let cabinYaw=0,cabinPitch=0;
 function addBuilding(x,z,w,d,h,color,isHouse=false){
  const building={x,z,w,d,h,color,health:100,damaged:false,isHouse,visible:true,instanceMatrices:null,instanceIndices:null};
- buildings.push(building);
+ buildings.push(building);registerBuilding(building);
  return building;
 }
 function buildBuildingBatches(){
@@ -896,7 +915,7 @@ function createWorldProp(type,x,z,rotation=0,id=null,save=true){
   const wall=mat(0xb5b1a5),roof=mat(0x525a5d),glass=mat(0x8bb6c1);
   addBox(group,0,4,0,18,8,20,wall);addBox(group,0,8.15,0,19,.3,21,roof);
   addBox(group,0,3.3,10.1,3.2,5.8,.16,mats.dark);addBox(group,-5,4.5,10.12,4,2.2,.12,glass);addBox(group,5,4.5,10.12,4,2.2,.12,glass);
-  buildings.push({x,z,w:18,d:20,h:8,group,health:100,damaged:false,isHouse:false,custom:true});
+  const building={x,z,w:18,d:20,h:8,group,health:100,damaged:false,isHouse:false,custom:true};buildings.push(building);registerBuilding(building);
  }else if(type==='tree'){
   const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.2,.3,3.5,6),mats.trunk);trunk.position.y=1.75;group.add(trunk);
   const crown=new THREE.Mesh(new THREE.ConeGeometry(2.5,5.5,7),mats.tree);crown.position.y=5;group.add(crown);
@@ -922,7 +941,7 @@ function placeCustomProp(type){
 function undoCustomProp(){
  const prop=customWorldProps.pop();if(!prop){$('builderStatus').textContent='There is nothing to undo.';return;}
  scene.remove(prop.group);
- const bIndex=buildings.findIndex(b=>b.custom&&b.group===prop.group);if(bIndex>=0)buildings.splice(bIndex,1);
+ const bIndex=buildings.findIndex(b=>b.custom&&b.group===prop.group);if(bIndex>=0){unregisterBuilding(buildings[bIndex]);buildings.splice(bIndex,1);}
  const tIndex=trees.findIndex(t=>t.custom&&t.group===prop.group);if(tIndex>=0)trees.splice(tIndex,1);
  saveProgress();$('builderStatus').textContent='Last placed object removed.';
 }
@@ -967,7 +986,7 @@ function closestVehicle(){
 function closestHouse(){
  if(insideHouse)return null;
  let best=null,dist=9;const p=player.group.position;
- for(const b of buildings){
+ for(const b of nearbyBuildings(p.x,p.z,1)){
   if(!b.isHouse)continue;
   const doorZ=b.z+b.d*.5+3,d=Math.hypot(p.x-b.x,p.z-doorZ);
   if(d<dist){dist=d;best=b;}
@@ -1115,7 +1134,7 @@ function updateMount(dt,now){
 function cabinyawReset(){cabinYaw=0;cabinPitch=0;}
 
 function inBuilding(x,z,r){
- for(const b of buildings){
+ for(const b of nearbyBuildings(x,z,1)){
   if(b===insideHouse)continue;
   if(Math.abs(x-b.x)<b.w/2+r&&Math.abs(z-b.z)<b.d/2+r)return b;
  }
@@ -1401,12 +1420,13 @@ function showSystems(show){
 
 function setPause(value){paused=value;$('pause').classList.toggle('show',paused);$('pauseBtn').textContent=paused?'Resume':'Pause';if(paused&&document.pointerLockElement)document.exitPointerLock();lastFrame=performance.now();}
 function showSettings(show){$('settings').classList.toggle('show',show);if(show&&document.pointerLockElement)document.exitPointerLock();}
-let lastFrame=performance.now(),fpsWindow=0,fpsFrames=0;
+let lastFrame=performance.now(),fpsWindow=0,fpsFrames=0,weatherRefresh=0;
 function tick(now){
  requestAnimationFrame(tick);if(paused||$('settings').classList.contains('show')||$('missions').classList.contains('show')||$('worldSystems').classList.contains('show')){lastFrame=now;return;}
  const dt=Math.min((now-lastFrame)/1000,.04);lastFrame=now;trafficClock+=dt;
  if(autoClock){timeOfDay=(timeOfDay+dt/60)%24;$('timeOfDay').value=String(timeOfDay);}
  animateRain(dt);updateSignals();
+ weatherRefresh+=dt;if(weatherRefresh>=.5){updateWeather(0);weatherRefresh=0;}
  updateMount(dt,now);updateHouseTransition(dt);updateHouseDoor(dt);animateEjectedDrivers(dt);
  for(const v of vehicles)updateVehicle(v,dt,now);
  if(!currentVehicle&&!mountState&&!houseTransition)updateWalk(dt,now);
