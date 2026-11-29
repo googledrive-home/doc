@@ -2485,6 +2485,38 @@ function closestVehicle(){
  for(const v of vehicles){if(!v.usable||!v.group.visible)continue;const d=Math.hypot(v.group.position.x-origin.x,v.group.position.z-origin.z);if(d<dist){best=v;dist=d;}}
  return best;
 }
+let npcTalkText='',npcTalkUntil=0;
+function closestPedestrian(){
+ if(currentVehicle||insideHouse)return null;
+ const p=player.group.position;let best=null,bestDistance=5.6;
+ for(const npc of pedestrians){
+  if(!npc.actor.group.visible)continue;
+  const distance=Math.hypot(npc.actor.group.position.x-p.x,npc.actor.group.position.z-p.z);
+  if(distance<bestDistance){best=npc;bestDistance=distance;}
+ }
+ return best;
+}
+function talkToPedestrian(npc){
+ const hour=(timeOfDay+npc.scheduleOffset*.035)%24;
+ const greeting=hour<6?'It is very quiet out here.':hour>20?'Have a good evening.':hour>=7&&hour<9?'I am on my way to work.':hour>=16&&hour<18?'The town gets busy around this time.':'Lovely day to be out.';
+ const lines={
+  'shop worker':'The market and clothing shops have different stock. '+greeting,
+  customer:'I am browsing the local shops today. '+greeting,
+  commuter:'The train runs between the woodland terminal and town. '+greeting,
+  'office worker':'The city centre is just along the main road. '+greeting,
+  resident:'The woodland paths are a nice place to explore. '+greeting,
+  parent:'The gardens and park paths are just nearby. '+greeting,
+  gardener:'The shrubs and trees look best in spring. '+greeting,
+  'factory worker':'The industrial district is busy during work hours. '+greeting,
+  'delivery driver':'I am taking supplies towards the airport. '+greeting,
+  'airport crew':'Keep to the marked paths around the runway. '+greeting,
+  traveller:'The departures board is inside the terminal. '+greeting,
+  security:'Please use the marked airport entrances. '+greeting,
+  'local resident':'There are wildlife trails beyond the town edge. '+greeting
+ };
+ npcTalkText=lines[npc.role]||'Hello there. '+greeting;npcTalkUntil=performance.now()+6200;
+ $('prompt').textContent=npcTalkText;$('actionPrompt').textContent='Talking to '+npc.role+' · E to talk to another resident';
+}
 function closestHouse(){
  if(insideHouse)return null;
  let best=null,dist=9;const p=player.group.position;
@@ -3014,9 +3046,11 @@ function beginInteract(){
   }
   return;
  }
+ const npc=closestPedestrian();
+ if(npc){talkToPedestrian(npc);return;}
  const building=closestBuildingEntrance();
  if(building){enterHouse(building);return;}
- $('prompt').textContent='No car, bicycle or front door nearby';
+ $('prompt').textContent='No car, bicycle, resident or front door nearby';
 }
 function updateMount(dt,now){
  if(!mountState)return;
@@ -3654,6 +3688,11 @@ function drawMini(){
  mini.fillStyle='#d6d9d2';mini.fillRect(map(1460),map(1713),map(2240)-map(1460),map(1787)-map(1713));
  mini.fillStyle='#bfc8c6';mini.fillRect(map(1550),map(-1960),map(2340)-map(1550),map(-2155)-map(-1960));
  mini.fillStyle='#d6d9d2';mini.fillRect(map(1550),map(-1880),map(2340)-map(1550),map(-1960)-map(-1880));
+ // Railway, commuter stations, test circuit and helicopter pads.
+ mini.strokeStyle='#d4c9a5';mini.lineWidth=2.2;mini.beginPath();mini.moveTo(map(-2020),map(1018));mini.lineTo(map(720),map(1018));mini.stroke();
+ mini.fillStyle='#e5d7b5';for(const [x,z] of [[-1780,1018],[520,1018]])mini.fillRect(map(x)-4,map(z)-4,8,8);
+ mini.strokeStyle='#9aa7a0';mini.lineWidth=1.6;mini.strokeRect(map(-325),map(1355),map(650)-map(-325),map(1665)-map(1355));
+ mini.fillStyle='#f0dfb1';for(const [x,z] of [[1755,1875],[-650,-1040],[1980,-1990]]){mini.beginPath();mini.arc(map(x),map(z),3,0,Math.PI*2);mini.fill();}
  // River and lake water silhouettes.
  mini.strokeStyle='#4d9bad';mini.lineWidth=76/WORLD_SIZE*300;
  const river=[[-2380,-1050],[-2050,-980],[-1700,-1040],[-1320,-1190],[-930,-1320],[-510,-1340],[-100,-1300],[360,-1400],[820,-1530],[1260,-1600],[1700,-1550],[2200,-1390]];
@@ -3790,9 +3829,11 @@ function tick(now){
  }else $('missionProgress').textContent=missionState.completed?'Completed':missionState.failed?'Timed out':'Free roam';
  if(insideHouse){$('prompt').textContent=interiorPrompt();}
  else if(!currentVehicle&&!mountState&&!houseTransition){
-  const v=closestVehicle(),h=closestBuildingEntrance();
-  $('prompt').textContent=v?'Press E to enter '+(v.kind==='bike'?'bicycle':v.kind==='plane'?'aircraft':(v.vehicleType||'car').toUpperCase())+(v.traffic?' · take vehicle':''):
-   h?'Press E to open '+(h.isHouse?'house':'building')+' door':'Find a vehicle or a building entrance';
+  const v=closestVehicle(),h=closestBuildingEntrance(),npc=closestPedestrian();
+  $('prompt').textContent=performance.now()<npcTalkUntil?npcTalkText:
+   v?'Press E to enter '+(v.kind==='bike'?'bicycle':v.kind==='plane'?'aircraft':v.kind==='helicopter'?'helicopter':v.kind==='train'?'train':(v.vehicleType||'car').toUpperCase())+(v.traffic?' · take vehicle':''):
+   npc?'Press E to talk to '+npc.role:
+   h?'Press E to open '+(h.isHouse?'house':'building')+' door':'Find a vehicle, resident or building entrance';
  }
  drawMini();fpsWindow+=dt;fpsFrames++;
  if(fpsWindow>1){const fps=Math.round(fpsFrames/fpsWindow);
