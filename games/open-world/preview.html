@@ -638,7 +638,11 @@ const missionDefinitions=[
 let selectedMission=0,wallet=250,missionSaveClock=0;
 let missionState={id:-1,currentCheckpoint:0,elapsed:0,active:false,completed:false,failed:false};
 const missionMarkers=new THREE.Group();scene.add(missionMarkers);
-const SAVE_KEY='open-world-preview-v1';
+const jobMarkers=new THREE.Group();scene.add(jobMarkers);
+let activeJob=null,discovered=new Set(),ownedHomes=new Set(),homeStyles={},customWorldProps=[];
+let houseStyleMaterials=null,houseStyleIndex=0,worldPropSerial=0;
+const discoveryObjects=[];
+const SAVE_KEY='open-world-preview-v2';
 function clearMissionMarkers(){
  for(const child of [...missionMarkers.children]){
   missionMarkers.remove(child);child.geometry?.dispose();
@@ -657,17 +661,44 @@ function refreshMissionMarker(){
 }
 function saveProgress(){
  const pos=currentVehicle?currentVehicle.group.position:player.group.position;
- const payload={version:1,wallet:Math.round(wallet),x:pos.x,z:pos.z,yaw,
-  missionId:missionState.id,currentCheckpoint:missionState.currentCheckpoint,elapsed:missionState.elapsed,active:missionState.active};
+ const payload={
+  version:2,wallet:Math.round(wallet),x:pos.x,z:pos.z,yaw,
+  missionId:missionState.id,currentCheckpoint:missionState.currentCheckpoint,elapsed:missionState.elapsed,active:missionState.active,
+  activeJob,discovered:[...discovered],ownedHomes:[...ownedHomes],homeStyles,
+  props:customWorldProps.map(p=>({id:p.id,type:p.type,x:p.x,z:p.z,rotation:p.rotation||0})),
+  vehicleUpgrades:vehicles.filter(v=>v.kind==='car'&&!v.traffic).map(v=>({x:v.group.position.x,z:v.group.position.z,engineLevel:v.engineLevel||0,tyreLevel:v.tyreLevel||0,paint:v.color||0x397f94}))
+ };
  try{localStorage.setItem(SAVE_KEY,JSON.stringify(payload));}catch(error){/* storage may be unavailable; keep this session playable */}
 }
 function loadProgress(){
  try{
   const saved=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');
-  if(!saved||saved.version!==1)return;
+  if(!saved||![1,2].includes(saved.version))return;
   if(Number.isFinite(saved.wallet))wallet=clamp(Math.round(saved.wallet),0,10000000);
   if(Number.isFinite(saved.x)&&Number.isFinite(saved.z)&&Math.abs(saved.x)<=WORLD_HALF&&Math.abs(saved.z)<=WORLD_HALF)player.group.position.set(saved.x,0,saved.z);
   if(Number.isFinite(saved.yaw))yaw=saved.yaw;
+  if(saved.version>=2){
+   if(Array.isArray(saved.vehicleUpgrades)){
+    let owned=vehicles.filter(v=>v.kind==='car'&&!v.traffic);
+    saved.vehicleUpgrades.slice(owned.length,4).forEach((state,i)=>{
+     const car=addVehicle('car',-30+i*7,18,0,true,Number.isFinite(state.paint)?state.paint:0x397f94);
+     car.engineLevel=clamp(Number(state.engineLevel)||0,0,5);car.tyreLevel=clamp(Number(state.tyreLevel)||0,0,5);
+     car.color=Number.isFinite(state.paint)?state.paint:0x397f94;
+    });
+    owned=vehicles.filter(v=>v.kind==='car'&&!v.traffic);
+    saved.vehicleUpgrades.slice(0,owned.length).forEach((state,i)=>{
+     const car=owned[i];car.engineLevel=clamp(Number(state.engineLevel)||0,0,5);car.tyreLevel=clamp(Number(state.tyreLevel)||0,0,5);
+     if(Number.isFinite(state.paint)){car.color=state.paint;car.model.paint.color.setHex(state.paint);}
+     if(Number.isFinite(state.x)&&Number.isFinite(state.z))car.group.position.set(state.x,0,state.z);
+    });
+   }
+   activeJob=saved.activeJob&&typeof saved.activeJob.type==='string'?saved.activeJob:null;
+   discovered=new Set(Array.isArray(saved.discovered)?saved.discovered:[]);
+   ownedHomes=new Set(Array.isArray(saved.ownedHomes)?saved.ownedHomes:[]);
+   homeStyles=saved.homeStyles&&typeof saved.homeStyles==='object'?saved.homeStyles:{};
+   if(Array.isArray(saved.props))saved.props.slice(0,120).forEach(p=>createWorldProp(p.type,p.x,p.z,p.rotation||0,p.id,false));
+  }
+  if(activeJob)refreshJobMarker();
   const mission=missionDefinitions[saved.missionId];
   if(mission&&Number.isInteger(saved.currentCheckpoint)&&saved.currentCheckpoint>=0&&saved.currentCheckpoint<mission.checkpoints.length&&Number.isFinite(saved.elapsed)&&saved.elapsed>=0&&saved.elapsed<=mission.timeLimit&&saved.active===true){
    missionState={id:saved.missionId,currentCheckpoint:saved.currentCheckpoint,elapsed:saved.elapsed,active:true,completed:false,failed:false};
