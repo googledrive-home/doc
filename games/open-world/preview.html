@@ -123,10 +123,11 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 const $=id=>document.getElementById(id),WORLD_HALF=2500,WORLD_SIZE=5000;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const lerp=(a,b,t)=>a+(b-a)*t;
+const approach=(value,target,delta)=>value<target?Math.min(target,value+delta):Math.max(target,value-delta);
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0xa9c4cf);
 scene.fog=new THREE.Fog(0xa9c4cf,260,1850);
-const camera=new THREE.PerspectiveCamera(68,innerWidth/innerHeight,.1,6200);
+const camera=new THREE.PerspectiveCamera(68,innerWidth/innerHeight,.1,3000);
 const renderer=new THREE.WebGLRenderer({canvas:$('world'),antialias:false,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.15));renderer.setSize(innerWidth,innerHeight);
 renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=false;
@@ -807,9 +808,15 @@ function updateTraffic(v,dt){
 }
 function updateVehicle(v,dt,now){
  if(v.traffic){updateTraffic(v,dt);return;}
+ // Animate doors even while the player is on foot beside the car.
+ if(v.kind==='car'&&v.model.doorPivots){
+  v.model.doorPivots.forEach((door,i)=>{
+   const target=(v.doorTarget||0)*(i===0?-.82:.82);
+   door.rotation.y=lerp(door.rotation.y,target,Math.min(1,dt*6));
+  });
+ }
  if(v!==currentVehicle)return;
  const throttle=(keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0);
- // A is right, D is left, per the requested control layout.
  const steer=(keys.has('KeyA')?1:0)-(keys.has('KeyD')?1:0);
  if(v.kind==='plane'){
   v.speed=clamp(v.speed+throttle*10*dt,0,75);
@@ -824,34 +831,41 @@ function updateVehicle(v,dt,now){
   v.group.rotation.set(-v.pitch,v.yaw,-steer*.13,'YXZ');
   v.model.prop.rotation.z+=v.speed*dt*2.1;
  }else if(v.kind==='car'){
-  const speedAbs=Math.abs(v.speed),forwardDir=Math.sign(v.speed||1);
-  const braking=keys.has('KeyS')&&v.speed>0||keys.has('KeyW')&&v.speed<0;
-  const accel=braking?29:13;
-  v.speed=clamp(v.speed+throttle*accel*dt,-13,assist?52:62);
-  const drag=keys.has('KeyW')||keys.has('KeyS')?0.12:1.05;
-  v.speed*=Math.max(0,1-drag*dt);
-  const traction=assist?1.0:clamp(1-v.damage*.004,.55,1);
-  v.yaw+=steer*dt*(.12+speedAbs*.025)*forwardDir*traction;
+  const speedAbs=Math.abs(v.speed);
+  const braking=keys.has('Space')||(keys.has('KeyS')&&v.speed>.4);
+  const reversing=keys.has('KeyS')&&!braking;
+  if(braking)v.speed=approach(v.speed,0,25*dt);
+  else if(keys.has('KeyW'))v.speed=clamp(v.speed+11.5*dt,-8,assist?48:56);
+  else if(reversing)v.speed=clamp(v.speed-5.2*dt,-8,assist?48:56);
+  else v.speed*=Math.exp(-(.52+speedAbs*.012)*dt);
+  const steeringAngle=steer*lerp(.58,.2,clamp(speedAbs/48,0,1));
+  const grip=assist?1:clamp(1-v.damage*.004,.52,1);
+  const yawRate=(v.speed/2.65)*Math.tan(steeringAngle)*grip;
+  v.yaw+=clamp(yawRate,-2.7,2.7)*dt;
   const nx=v.group.position.x+Math.sin(v.yaw)*v.speed*dt,nz=v.group.position.z+Math.cos(v.yaw)*v.speed*dt;
   if(!collideEntity(v,nx,nz,2.25,speedAbs)){
    v.group.position.x=clamp(nx,-WORLD_HALF+8,WORLD_HALF-8);v.group.position.z=clamp(nz,-WORLD_HALF+8,WORLD_HALF-8);
-  }else{v.speed=-v.speed*.16;v.yaw+=steer*.12;}
-  v.lean=lerp(v.lean,-steer*clamp(speedAbs/35,0,.12),dt*5);
+  }else{v.speed=-v.speed*.12;v.yaw+=steer*.07;}
+  v.lean=lerp(v.lean,-steer*clamp(speedAbs/38,0,.08),dt*5);
   v.group.rotation.set(0,v.yaw,v.lean,'YXZ');
-  for(const wheel of v.model.wheels)wheel.rotation.x-=v.speed*dt*2.2;
-  for(const pivot of v.model.frontPivots)pivot.rotation.y=steer*.24;
-  v.model.damagePanel.material.color.copy(v.model.paint.color);
-  v.model.damagePanel.scale.y=1-v.damage*.003;
+  for(const wheel of v.model.wheels)wheel.rotation.x-=v.speed*dt*2.25;
+  for(const pivot of v.model.frontPivots)pivot.rotation.y=steeringAngle;
+  v.model.steeringWheel.rotation.z=steeringAngle;
  }else{
-  const braking=keys.has('KeyS')&&v.speed>0;
-  const accel=braking?22:7.5;
-  v.speed=clamp(v.speed+throttle*accel*dt,-5,assist?23:28);
-  v.speed*=Math.max(0,1-(Math.abs(throttle)<.1?1.6:.12)*dt);
-  const steerAngle=steer*clamp(Math.abs(v.speed)/8,0,1);
-  v.yaw+=steerAngle*dt*(.14+Math.abs(v.speed)*.018)*(v.speed<0?-1:1);
+  // A bicycle has a large steering angle while slow; the bars straighten as
+  // speed rises, reducing the amount it can carve into a turn at pace.
+  const speedAbs=Math.abs(v.speed);
+  const steerAngle=steer*lerp(.72,.055,clamp(speedAbs/24,0,1));
+  const wheelbase=1.45;
+  const yawRate=(v.speed/wheelbase)*Math.tan(steerAngle);
+  v.yaw+=clamp(yawRate,-2.8,2.8)*dt;
+  if(keys.has('Space')||(keys.has('KeyS')&&v.speed>0))v.speed=approach(v.speed,0,13*dt);
+  else if(keys.has('KeyW'))v.speed=clamp(v.speed+7.5*dt,-4,assist?19:23);
+  else if(keys.has('KeyS'))v.speed=clamp(v.speed-3.2*dt,-4,assist?19:23);
+  else v.speed*=Math.exp(-1.15*dt);
   const nx=v.group.position.x+Math.sin(v.yaw)*v.speed*dt,nz=v.group.position.z+Math.cos(v.yaw)*v.speed*dt;
   if(!collideEntity(v,nx,nz,.85,Math.abs(v.speed))){v.group.position.x=nx;v.group.position.z=nz;}else v.speed=0;
-  v.lean=lerp(v.lean,-steerAngle*clamp(Math.abs(v.speed)/7,0,1)*.35,dt*7);
+  v.lean=lerp(v.lean,-steerAngle*clamp(speedAbs/10,0,1)*.42,dt*7);
   v.group.rotation.set(0,v.yaw,v.lean,'YXZ');
   for(const wheel of v.model.wheels)wheel.rotation.x-=v.speed*dt*2;
   v.model.crank.rotation.x+=Math.abs(v.speed)*dt*1.8;
@@ -913,19 +927,27 @@ function createRain(){
 function updateCamera(){
  const target=currentVehicle?currentVehicle.group.position:player.group.position;
  const heading=currentVehicle?currentVehicle.yaw:yaw;
- if(camMode===1){
-  const eye=currentVehicle?new THREE.Vector3(target.x,target.y+(currentVehicle.kind==='car'?1.5:currentVehicle.kind==='bike'?1.3:1.1),target.z):new THREE.Vector3(target.x,target.y+1.65,target.z);
+ if(camMode===1&&currentVehicle&&currentVehicle.kind==='car'){
+  // The cockpit camera is inside the cabin behind the windscreen.
+  const eye=new THREE.Vector3(0,1.48,.12);currentVehicle.group.localToWorld(eye);
   camera.position.copy(eye);
-  const f=new THREE.Vector3(Math.sin(heading),0,Math.cos(heading));
-  camera.lookAt(eye.clone().add(f).add(new THREE.Vector3(0,currentVehicle&&currentVehicle.kind==='plane'?currentVehicle.pitch:0,0)));
- }else{
-  const dist=camMode===2?14:(currentVehicle?9.5:8.2);
-  const height=camMode===2?7.2:(currentVehicle&&currentVehicle.kind==='plane'?7:3.7+pitch*3);
-  const offset=new THREE.Vector3(-Math.sin(heading)*dist,height,-Math.cos(heading)*dist);
-  camera.position.copy(target).add(offset);
-  camera.lookAt(target.x,target.y+(currentVehicle&&currentVehicle.kind==='plane'?1.3:1.2),target.z);
+  const viewYaw=heading+cabinYaw,viewPitch=cabinPitch;
+  const direction=new THREE.Vector3(Math.sin(viewYaw)*Math.cos(viewPitch),Math.sin(viewPitch),Math.cos(viewYaw)*Math.cos(viewPitch));
+  camera.lookAt(eye.clone().add(direction));return;
  }
+ if(camMode===1){
+  const eye=currentVehicle?new THREE.Vector3(target.x,target.y+(currentVehicle.kind==='bike'?1.3:1.1),target.z):new THREE.Vector3(target.x,target.y+1.65,target.z);
+  camera.position.copy(eye);
+  const viewYaw=heading+(currentVehicle?cabinYaw:0),viewPitch=currentVehicle?cabinPitch:0;
+  camera.lookAt(eye.clone().add(new THREE.Vector3(Math.sin(viewYaw)*Math.cos(viewPitch),Math.sin(viewPitch),Math.cos(viewYaw)*Math.cos(viewPitch))));return;
+ }
+ const dist=camMode===2?14:(currentVehicle?9.5:8.2);
+ const height=camMode===2?7.2:(currentVehicle&&currentVehicle.kind==='plane'?7:3.7+pitch*3);
+ const offset=new THREE.Vector3(-Math.sin(heading)*dist,height,-Math.cos(heading)*dist);
+ camera.position.copy(target).add(offset);
+ camera.lookAt(target.x,target.y+(currentVehicle&&currentVehicle.kind==='plane'?1.3:1.2),target.z);
 }
+
 const mini=$('mini').getContext('2d');
 function drawMini(){
  mini.clearRect(0,0,300,300);mini.fillStyle='#526c58';mini.fillRect(0,0,300,300);
@@ -943,9 +965,9 @@ let lastFrame=performance.now(),fpsWindow=0,fpsFrames=0;
 function tick(now){
  requestAnimationFrame(tick);if(paused||$('settings').classList.contains('show')||$('missions').classList.contains('show')){lastFrame=now;return;}
  const dt=Math.min((now-lastFrame)/1000,.04);lastFrame=now;trafficClock+=dt;animateRain(dt);updateSignals();
- updateMount(dt,now);
+ updateMount(dt,now);updateHouseTransition(dt);updateHouseDoor(dt);animateEjectedDrivers(dt);
  for(const v of vehicles)updateVehicle(v,dt,now);
- if(!currentVehicle&&!mountState)updateWalk(dt,now);
+ if(!currentVehicle&&!mountState&&!houseTransition)updateWalk(dt,now);
  const missionPosition=currentVehicle?currentVehicle.group.position:player.group.position;
  updateMission(dt,missionPosition);
  missionSaveClock+=dt;if(missionSaveClock>=10){saveProgress();missionSaveClock=0;}
@@ -985,7 +1007,12 @@ function tick(now){
   const mission=missionDefinitions[missionState.id],remaining=Math.max(0,Math.ceil(mission.timeLimit-missionState.elapsed));
   $('missionProgress').textContent=(missionState.currentCheckpoint+1)+'/'+mission.checkpoints.length+' · '+remaining+'s';
  }else $('missionProgress').textContent=missionState.completed?'Completed':missionState.failed?'Timed out':'Free roam';
- if(!currentVehicle&&!mountState){const v=closestVehicle();$('prompt').textContent=v?'Press E to enter nearby '+(v.kind==='bike'?'bicycle':v.kind==='plane'?'aircraft':'car'):'Find the aircraft at the airport or explore the countryside';}
+ if(insideHouse){$('prompt').textContent='Inside home · press E to leave';}
+ else if(!currentVehicle&&!mountState&&!houseTransition){
+  const v=closestVehicle(),h=closestHouse();
+  $('prompt').textContent=v?'Press E to enter '+(v.kind==='bike'?'bicycle':v.kind==='plane'?'aircraft':'car')+(v.traffic?' · take vehicle':''):
+   h?'Press E to enter this house':'Find a vehicle or a residential front door';
+ }
  drawMini();fpsWindow+=dt;fpsFrames++;
  if(fpsWindow>1){document.title='Open world · '+Math.round(fpsFrames/fpsWindow)+' FPS';fpsWindow=0;fpsFrames=0;}
 }
@@ -1023,7 +1050,7 @@ function resetSettings(){
 $('missionBtn').onclick=()=>showMissions(true);$('missionClose').onclick=()=>showMissions(false);
 $('missionStart').onclick=startSelectedMission;$('missionCancel').onclick=cancelActiveMission;
 document.querySelectorAll('.missionChoice').forEach(button=>button.addEventListener('click',()=>{selectedMission=Number(button.dataset.mission);renderMissionChoices();}));
-$('settingsBtn').onclick=()=>showSettings(true);$('settingsClose').onclick=()=>showSettings(false);$('settingsDone').onclick=()=>showSettings(false);
+$('settingsBtn').onclick=()=>showSettings(true);$('ideasBtn').onclick=()=>{location.href='./ideas.html';};$('settingsClose').onclick=()=>showSettings(false);$('settingsDone').onclick=()=>showSettings(false);
 $('pauseBtn').onclick=()=>setPause(!paused);$('resumeBtn').onclick=()=>setPause(false);
 $('settings').addEventListener('input',applySettings);$('settings').addEventListener('change',applySettings);
 $('resetSettings').onclick=resetSettings;
@@ -1031,7 +1058,11 @@ $('cameraMode').onchange=e=>{camMode=Number(e.target.value);};
 $('exitBtn').onclick=()=>{location.href='../../index.html';};
 $('world').addEventListener('click',()=>{if(!paused&&!$('settings').classList.contains('show'))$('world').requestPointerLock?.();});
 document.addEventListener('pointerlockchange',()=>{mouseLocked=document.pointerLockElement===$('world');});
-document.addEventListener('mousemove',e=>{if(mouseLocked&&!currentVehicle){yaw-=e.movementX*.0024;pitch=clamp(pitch+e.movementY*.0016,.06,.8);}});
+document.addEventListener('mousemove',e=>{
+ if(!mouseLocked)return;
+ if(currentVehicle&&camMode===1){cabinYaw=clamp(cabinYaw-e.movementX*.0026,-1.35,1.35);cabinPitch=clamp(cabinPitch+e.movementY*.0022,-.48,.42);}
+ else if(!currentVehicle){yaw-=e.movementX*.0024;pitch=clamp(pitch+e.movementY*.0016,.06,.8);}
+});
 addEventListener('keydown',e=>{
  if(e.code==='F2'&&!e.repeat){e.preventDefault();showMissions(!$('missions').classList.contains('show'));return;}
  if($('missions').classList.contains('show')){
@@ -1072,7 +1103,7 @@ function addRainPoints(){
  return animateRain;
 }
 const animateRain=addRainPoints();
-makeWorld();initRiders();loadProgress();resetSettings();
+buildHouseInterior();makeWorld();initRiders();loadProgress();resetSettings();
 $('wallet').textContent='$'+wallet.toLocaleString('en-GB');
 if(missionState.active){const mission=missionDefinitions[missionState.id];$('missionHint').textContent=mission.title+' restored. Continue to checkpoint '+(missionState.currentCheckpoint+1)+'.';}
 addEventListener('beforeunload',saveProgress);
