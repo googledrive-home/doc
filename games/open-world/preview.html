@@ -448,6 +448,10 @@ function setBuildingVisible(building,visible){
   const ref=batches.signTextRefs[buildings.indexOf(building)];
   if(ref)set(ref.mesh,ref.index,ref.matrix);
  }
+ for(const feature of building.archFeatures||[]){
+  feature.mesh.setMatrixAt(feature.index,showDetail?feature.matrix:feature.hidden);
+  feature.mesh.instanceMatrix.needsUpdate=true;
+ }
 }
 function makeRoad(x,z,w,d,markings=true,crossings=[]){
  addBox(scene,x,-.005,z,w,.10,d,mats.road);
@@ -732,6 +736,78 @@ function makeLandmarks(){
  for(let i=0;i<6;i++)addBox(museumDetail,-295+i*14,8,-1795,1.0,15,.35,mat(0x5c7980,.35,.28));
 }
 
+function makeBuildingArchitecture(){
+ const types={gable:[],porchRoof:[],porchColumn:[],chimney:[],awning:[],awningStripe:[],balcony:[],balconyRail:[],roofUnit:[]};
+ const add=(key,b,x,y,z,w,h,d,rotation=0)=>types[key].push({building:b,x,y,z,w,h,d,rotation});
+ for(const b of buildings){
+  const front=b.z+b.d/2;
+  if(b.isHouse){
+   if(b.style%3===0)add('gable',b,b.x,b.h+1.65,b.z,b.w*.66,3.3,b.d*.67,Math.PI/4);
+   if(b.style%3===1){
+    add('porchRoof',b,b.x,3.35,front+1.1,b.w*.86,.24,2.25);
+    for(const side of [-1,1])add('porchColumn',b,b.x+side*b.w*.35,1.55,front+1.65,.2,3.1,.2);
+   }
+   if(b.style%3===2)add('chimney',b,b.x+b.w*.28,b.h+1.55,b.z-b.d*.2,.85,3.1,.85);
+  }else{
+   if(['cafe','market','boutique','bakery'].includes(b.type)||b.style%5===1){
+    add('awning',b,b.x,3.45,front+.92,b.w*.9,.34,1.8);
+    for(let stripe=-2;stripe<=2;stripe++)add('awningStripe',b,b.x+stripe*b.w*.14,3.46,front+1.02,.14,.38,1.82);
+   }
+   if(b.h>45&&b.style%2===0){
+    for(let floor=13;floor<b.h-8;floor+=13){
+     add('balcony',b,b.x,floor,b.z+b.d/2+1.05,b.w*.72,.28,2.1);
+     add('balconyRail',b,b.x,floor+1.0,b.z+b.d/2+2.02,b.w*.72,.16,.16);
+     for(const side of [-1,1])add('balconyRail',b,b.x+side*b.w*.36,floor+1.0,b.z+b.d/2+1.05,.16,.16,1.9);
+    }
+   }
+   if(b.type==='warehouse'||b.type==='cargo'||b.h>70)add('roofUnit',b,b.x+b.w*.23,b.h+.9,b.z-b.d*.18,3.3,1.8,2.6);
+  }
+ }
+ const materials={
+  gable:mat(0x586267,.92),porchRoof:mat(0x657b7d,.82),porchColumn:mat(0xe0d5c0,.9),
+  chimney:mat(0x906d57,.92),awning:mat(0x9b6d50,.78),awningStripe:mat(0xe8dcc6,.8),
+  balcony:mat(0x65797c,.78),balconyRail:mat(0x354a50,.68,.2),roofUnit:mat(0x647074,.78,.28)
+ };
+ const geometries={
+  gable:new THREE.ConeGeometry(1,1,4),porchRoof:new THREE.BoxGeometry(1,1,1),
+  porchColumn:new THREE.BoxGeometry(1,1,1),chimney:new THREE.BoxGeometry(1,1,1),
+  awning:new THREE.BoxGeometry(1,1,1),awningStripe:new THREE.BoxGeometry(1,1,1),
+  balcony:new THREE.BoxGeometry(1,1,1),balconyRail:new THREE.BoxGeometry(1,1,1),
+  roofUnit:new THREE.BoxGeometry(1,1,1)
+ };
+ const dummy=new THREE.Object3D(),hidden=new THREE.Matrix4().makeScale(0,0,0);
+ for(const [key,list] of Object.entries(types)){
+  if(!list.length)continue;
+  const mesh=new THREE.InstancedMesh(geometries[key],materials[key],list.length);
+  mesh.castShadow=false;mesh.receiveShadow=false;mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);scene.add(mesh);
+  list.forEach((item,index)=>{
+   dummy.position.set(item.x,item.y,item.z);dummy.rotation.set(0,item.rotation||0,0);
+   dummy.scale.set(item.w,item.h,item.d);dummy.updateMatrix();
+   const matrix=dummy.matrix.clone();mesh.setMatrixAt(index,matrix);
+   if(!item.building.archFeatures)item.building.archFeatures=[];
+   item.building.archFeatures.push({mesh,index,matrix,hidden});
+  });
+  mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();
+ }
+}
+function makeCurvedRoadNetwork(){
+ const roadSets=[
+  [[900,-900],[990,-1010],[1160,-1080],[1360,-1080],[1510,-1000]],
+  [[-2200,-760],[-2120,-930],[-1990,-1080],[-1880,-1280],[-1830,-1490]],
+  [[1710,610],[1830,650],[1930,760],[1960,900],[1890,1030]]
+ ];
+ for(const coords of roadSets){
+  const curve=new THREE.CatmullRomCurve3(coords.map(([x,z])=>new THREE.Vector3(x,.04,z)),false,'centripetal',.45);
+  makeRibbon(curve,13,mats.road,.025,90);makeRibbon(curve,.24,mats.line,.085,90);
+  makeRibbon(curve,2.5,mats.sidewalk,.07,90,9);makeRibbon(curve,2.5,mats.sidewalk,.07,90,-9);
+ }
+ const cx=990,cz=-1010;
+ const ring=new THREE.Mesh(new THREE.RingGeometry(18,31,40),mats.road);ring.rotation.x=-Math.PI/2;ring.position.set(cx,.045,cz);scene.add(ring);
+ const island=new THREE.Mesh(new THREE.CircleGeometry(17.5,36),mats.grass2);island.rotation.x=-Math.PI/2;island.position.set(cx,.055,cz);scene.add(island);
+ const tree=new THREE.Mesh(new THREE.ConeGeometry(5.8,12,7),mats.tree);tree.position.set(cx,6,cz);scene.add(tree);
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.65,.85,3.8,7),mats.trunk);trunk.position.set(cx,1.9,cz);scene.add(trunk);
+}
+
 function makeTrees(){
  const treeGeo=new THREE.CylinderGeometry(.18,.27,3.7,7);
  const canopyGeo=new THREE.ConeGeometry(2.7,6.4,8);
@@ -869,7 +945,7 @@ function makeTrafficLights(){
 }
 const signalMeshes=[];
 function makeWorld(){
- makeGround();makeDowntown();makeResidential();makeCommercialDistrict();makeIndustrialDistrict();makeLandmarks();makeAirport();makeRiverAndLake();buildBuildingBatches();makeTrees();makeStreetTrees();makeStreetLights();makeTrafficLights();
+ makeGround();makeDowntown();makeResidential();makeCommercialDistrict();makeIndustrialDistrict();makeLandmarks();makeAirport();makeRiverAndLake();buildBuildingBatches();makeBuildingArchitecture();makeCurvedRoadNetwork();makeTrees();makeStreetTrees();makeStreetLights();makeTrafficLights();
 }
 const characterGeometry={
  torso:new THREE.CapsuleGeometry(.25,.55,4,7),head:new THREE.SphereGeometry(.2,10,8),
