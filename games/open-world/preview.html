@@ -1940,12 +1940,15 @@ function renderShopCatalog(){
   const heading=document.createElement('h3');heading.textContent=item.name;
   const description=document.createElement('p');description.textContent=item.description;
   const footer=document.createElement('footer'),price=document.createElement('b');price.textContent='$'+item.price.toLocaleString('en-GB');
-  const buy=document.createElement('button');buy.textContent=ownedShopItems.includes(item.id)?'Owned':'Buy';
-  buy.disabled=ownedShopItems.includes(item.id);
+  const stock=item.maxStock?(Number.isFinite(shopStock[item.id])?shopStock[item.id]:item.maxStock):null;
+  const owned=item.kind!=='consumable'&&ownedShopItems.includes(item.id);
+  const buy=document.createElement('button');buy.textContent=owned?'Owned':stock===0?'Sold out':'Buy';
+  buy.disabled=owned||stock===0;
+  if(stock!==null)price.textContent+=' · '+stock+' left';
   buy.addEventListener('click',()=>buyShopItem(item.id));
   footer.append(price,buy);card.append(heading,description,footer);grid.append(card);
  }
- $('shopStatus').textContent='Wallet: $'+wallet.toLocaleString('en-GB')+' · Personal items: '+inventory.length+' · Purchases are saved locally.';
+ $('shopStatus').textContent='Wallet: $'+wallet.toLocaleString('en-GB')+' · Inventory: '+inventory.length+' · Stock restocks each game day.';
 }
 function buyShopItem(id){
  const item=shopCatalog.find(entry=>entry.id===id);if(!item)return;
@@ -1992,6 +1995,7 @@ const calendarEvents=[
  {title:'Cycle time-trial day',type:'cycleTrial',hour:10},
  {title:'Evening car meet',type:'carMeet',hour:19}
 ];
+function restockShopStock(){for(const item of shopCatalog)if(item.maxStock)shopStock[item.id]=item.maxStock;}
 function todayEvent(){return calendarEvents[(worldDay-1)%calendarEvents.length];}
 const SAVE_KEY='open-world-preview-v2';
 function clearMissionMarkers(){
@@ -3594,7 +3598,7 @@ function tick(now){
  forestLodClock+=dt;if(forestLodClock>1.0){updateForestLOD();forestLodClock=0;}
  if(autoClock){
   const previousTime=timeOfDay;timeOfDay=(timeOfDay+dt/60)%24;$('timeOfDay').value=String(timeOfDay);
-  if(timeOfDay<previousTime){worldDay++;$('eventStatus').textContent='Day '+worldDay+' · Today: '+todayEvent().title;}
+  if(timeOfDay<previousTime){worldDay++;restockShopStock();$('eventStatus').textContent='Day '+worldDay+' · Today: '+todayEvent().title;}
  }
  animateRain(dt);updateWater(now);updateSignals();
  weatherRefresh+=dt;if(weatherRefresh>=.5){updateWeather(0);weatherRefresh=0;}
