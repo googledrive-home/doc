@@ -564,16 +564,108 @@ function closestVehicle(){
  for(const v of vehicles){if(!v.usable)continue;const d=Math.hypot(v.group.position.x-origin.x,v.group.position.z-origin.z);if(d<dist){best=v;dist=d;}}
  return best;
 }
+function closestHouse(){
+ if(insideHouse)return null;
+ let best=null,dist=9;const p=player.group.position;
+ for(const b of buildings){
+  if(!b.isHouse)continue;
+  const doorZ=b.z+b.d*.5+3,d=Math.hypot(p.x-b.x,p.z-doorZ);
+  if(d<dist){dist=d;best=b;}
+ }
+ return best;
+}
+function ejectDriver(v){
+ if(!v.driver)return;
+ const actor=v.driver;v.group.remove(actor.group);scene.add(actor.group);
+ const direction=new THREE.Vector3(-Math.cos(v.yaw),0,Math.sin(v.yaw));
+ const start=new THREE.Vector3(v.group.position.x+direction.x*1.15,0,v.group.position.z+direction.z*1.15);
+ actor.group.scale.setScalar(.72);actor.group.position.copy(start);actor.group.rotation.y=v.yaw+Math.PI*.5;
+ ejectedDrivers.push({actor,start,direction,t:0});v.driver=null;
+}
+function animateEjectedDrivers(dt){
+ for(const item of ejectedDrivers){
+  if(item.t>=.82)continue;
+  item.t+=dt;const t=clamp(item.t/.82,0,1);
+  item.actor.group.position.set(item.start.x+item.direction.x*1.1*t,Math.sin(t*Math.PI)*.48,item.start.z+item.direction.z*1.1*t);
+  item.actor.group.rotation.y+=dt*1.8;
+ }
+}
+function enterHouse(house){
+ const outside=new THREE.Vector3(house.x,0,house.z+house.d*.5+3);
+ const inside=new THREE.Vector3(house.x,0,house.z+1.2);
+ insideHouse=house;houseInterior.position.set(house.x,0,house.z);houseInterior.visible=true;house.group.visible=false;
+ houseDoorTarget=1;yaw=Math.PI;pitch=.12;
+ houseTransition={kind:'enter',house,from:outside,to:inside,t:0};
+ player.group.visible=true;player.group.position.copy(outside);
+}
+function exitHouse(){
+ if(!insideHouse||houseTransition)return;
+ const house=insideHouse,from=player.group.position.clone();
+ const to=new THREE.Vector3(house.x,0,house.z+house.d*.5+3);
+ houseDoorTarget=1;houseTransition={kind:'exit',house,from,to,t:0};
+}
+function updateHouseTransition(dt){
+ if(!houseTransition)return;
+ const transition=houseTransition;transition.t=clamp(transition.t+dt/.62,0,1);
+ player.group.position.lerpVectors(transition.from,transition.to,transition.t);
+ player.group.rotation.y=transition.kind==='enter'?Math.PI:0;
+ if(transition.t>=1){
+  if(transition.kind==='exit'){
+   transition.house.group.visible=true;houseInterior.visible=false;insideHouse=null;houseDoorTarget=0;
+  }
+  houseTransition=null;
+ }
+}
+function updateHouseDoor(dt){
+ houseDoorAngle=approachAngle(houseDoorAngle,houseDoorTarget,dt*3.6);
+ if(houseDoorPivot)houseDoorPivot.rotation.y=-houseDoorAngle*1.25;
+}
+function approachAngle(value,target,step){
+ if(value<target)return Math.min(target,value+step);
+ return Math.max(target,value-step);
+}
+function buildHouseInterior(){
+ const floor=mat(0x887965),wall=mat(0xc9c0ad),trim=mat(0x7a6853),sofa=mat(0x47717a),fabric=mat(0x9b876c),cabinet=mat(0xb6a080),dark=mat(0x33383a,.9);
+ addBox(houseInterior,0,.04,0,16,.12,18,floor);
+ addBox(houseInterior,-8.05,1.8,0,.18,3.6,18,wall);
+ addBox(houseInterior,8.05,1.8,0,.18,3.6,18,wall);
+ addBox(houseInterior,0,1.8,-9,.16,3.6,18,wall);
+ addBox(houseInterior,-5.1,1.8,9,5.8,3.6,.18,wall);
+ addBox(houseInterior,5.1,1.8,9,5.8,3.6,.18,wall);
+ addBox(houseInterior,0,3.58,0,16,.12,18,trim);
+ houseDoorPivot=new THREE.Group();houseDoorPivot.position.set(-1.1,.08,8.92);houseInterior.add(houseDoorPivot);
+ addBox(houseDoorPivot,1.1,1.3,0,2.2,2.6,.14,mat(0x654c37));
+ addBox(houseDoorPivot,1.75,1.3,.09,.08,.08,.08,mats.chrome);
+ // Living area.
+ addBox(houseInterior,-4,.62,-2,5,.9,1.65,sofa);
+ addBox(houseInterior,-4,1.1,-2,5,.16,1.7,fabric);
+ addBox(houseInterior,-4,.36,.15,2.3,.48,1.0,trim);
+ addBox(houseInterior,-.2,.42,-1.9,2.4,.22,1.35,trim);
+ addBox(houseInterior,-.2,.56,-1.9,2.1,.08,1.1,dark);
+ // Kitchen and dining area.
+ addBox(houseInterior,4,.66,3,5,.9,1.45,cabinet);
+ addBox(houseInterior,4,1.15,3,5,.12,1.55,mat(0xd7d2c6));
+ addBox(houseInterior,5.55,1.4,2.95,.08,.46,.08,dark);
+ addBox(houseInterior,1.9,.62,5.6,2.2,.12,1.2,trim);
+ for(const x of [1.1,2.7])addBox(houseInterior,x,.42,5.6,.12,.5,.12,dark);
+ // Bedroom.
+ addBox(houseInterior,4,.48,-5.3,4.8,.72,5.2,trim);
+ addBox(houseInterior,4,.91,-7.15,4.8,.16,1.25,fabric);
+ addBox(houseInterior,2.8,.95,-7.1,1.0,.2,.72,mat(0xe8dfcf));
+ addBox(houseInterior,5.1,.95,-7.1,1.0,.2,.72,mat(0xe8dfcf));
+}
 function beginInteract(){
- if(mountState)return;
+ if(mountState||houseTransition)return;
+ if(insideHouse){exitHouse();return;}
  if(currentVehicle){
   const v=currentVehicle;
   if(v.kind==='plane'&&v.group.position.y>5){$('prompt').textContent='Land safely before leaving the aircraft';return;}
-  if(v.kind==='bike'){
-   mountState={kind:'dismount',vehicle:v,t:0};
-  }else{
-   player.group.visible=true;player.group.position.set(v.group.position.x+Math.cos(v.yaw)*3,0,v.group.position.z-Math.sin(v.yaw)*3);
-   currentVehicle=null;camMode=0;$('cameraMode').value='0';
+  if(v.kind==='bike'){mountState={kind:'dismount',vehicle:v,t:0};}
+  else{
+   const start=new THREE.Vector3(-1.18,0,0);v.group.localToWorld(start);
+   const finish=new THREE.Vector3(-2.9,0,.15);v.group.localToWorld(finish);
+   player.group.visible=true;player.group.position.copy(start);
+   mountState={kind:'vehicle-exit',vehicle:v,t:0,start,finish};v.doorTarget=1;
   }
   return;
  }
@@ -582,32 +674,49 @@ function beginInteract(){
   if(v.kind==='bike'){
    mountState={kind:'mount',vehicle:v,t:0,start:player.group.position.clone()};
    player.group.visible=true;
-  }else{currentVehicle=v;player.group.visible=false;camMode=0;$('cameraMode').value='0';}
+  }else{
+   if(v.driver)ejectDriver(v);
+   v.traffic=false;v.usable=true;v.speed=0;v.cruiseSpeed=0;
+   const target=new THREE.Vector3(-1.2,0,0);v.group.localToWorld(target);
+   mountState={kind:'vehicle-mount',vehicle:v,t:0,start:player.group.position.clone(),target};
+   v.doorTarget=1;
+  }
+  return;
  }
+ const house=closestHouse();
+ if(house){enterHouse(house);return;}
+ $('prompt').textContent='No car, bicycle or front door nearby';
 }
 function updateMount(dt,now){
  if(!mountState)return;
- const m=mountState,v=m.vehicle;
- m.t+=dt;
- const t=clamp(m.t/.9,0,1);
+ const m=mountState,v=m.vehicle;m.t+=dt;const t=clamp(m.t/.72,0,1);
  if(m.kind==='mount'){
-  const start=player.group.position.clone(),target=new THREE.Vector3(v.group.position.x+1.7,0,v.group.position.z-.15);
-  player.group.position.lerpVectors(m.start,new THREE.Vector3(v.group.position.x,0,v.group.position.z-.15),t);
-  player.group.rotation.y=v.yaw;
-  player.leftLeg.rotation.x=Math.sin(now*.012)*.8*(1-t);
-  player.rightLeg.rotation.x=-Math.sin(now*.012)*.8*(1-t);
-  if(t>=1){currentVehicle=v;player.group.visible=false;mountState=null;$('prompt').textContent='';}
- }else{
+  const target=new THREE.Vector3(v.group.position.x+1.1,0,v.group.position.z-.12);
+  player.group.position.lerpVectors(m.start,target,t);player.group.rotation.y=v.yaw;
+  player.leftLeg.rotation.x=Math.sin(now*.012)*.8*(1-t);player.rightLeg.rotation.x=-Math.sin(now*.012)*.8*(1-t);
+  if(t>=1){currentVehicle=v;player.group.visible=false;mountState=null;}
+ }else if(m.kind==='dismount'){
   player.group.visible=true;
   const side=new THREE.Vector3(Math.cos(v.yaw)*2.1,0,-Math.sin(v.yaw)*2.1);
   player.group.position.set(v.group.position.x+side.x*t,0,v.group.position.z+side.z*t);
   player.group.rotation.y=v.yaw;
   player.leftLeg.rotation.x=Math.sin(now*.012)*.7*(1-t);
   if(t>=1){currentVehicle=null;mountState=null;camMode=0;$('cameraMode').value='0';}
+ }else if(m.kind==='vehicle-mount'){
+  player.group.visible=true;player.group.position.lerpVectors(m.start,m.target,t);player.group.rotation.y=v.yaw;
+  player.leftArm.rotation.x=lerp(player.leftArm.rotation.x,-.35,t);player.rightArm.rotation.x=lerp(player.rightArm.rotation.x,-.35,t);
+  if(t>=1){currentVehicle=v;player.group.visible=false;mountState=null;cabinyawReset();camMode=v.kind==='car'?1:0;$('cameraMode').value=String(camMode);v.doorTarget=0;}
+ }else if(m.kind==='vehicle-exit'){
+  player.group.visible=true;player.group.position.lerpVectors(m.start,m.finish,t);player.group.rotation.y=v.yaw-Math.PI/2;
+  player.leftLeg.rotation.x=Math.sin(t*Math.PI)*.45;
+  if(t>=1){currentVehicle=null;mountState=null;camMode=0;$('cameraMode').value='0';v.doorTarget=0;}
  }
 }
+function cabinyawReset(){cabinYaw=0;cabinPitch=0;}
+
 function inBuilding(x,z,r){
  for(const b of buildings){
+  if(b===insideHouse)continue;
   if(Math.abs(x-b.x)<b.w/2+r&&Math.abs(z-b.z)<b.d/2+r)return b;
  }
  return null;
@@ -644,14 +753,19 @@ function collideEntity(v,nx,nz,radius,impactSpeed){
  return false;
 }
 function updateWalk(dt,now){
+ if(houseTransition)return;
  const f=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw)),r=new THREE.Vector3(f.z,0,-f.x),wish=new THREE.Vector3();
  if(keys.has('KeyW'))wish.add(f);if(keys.has('KeyS'))wish.sub(f);
- // Deliberately reversed to match the requested scheme: A moves right, D moves left.
  if(keys.has('KeyA'))wish.add(r);if(keys.has('KeyD'))wish.sub(r);
  if(wish.lengthSq()>0){
   wish.normalize();const speed=keys.has('ShiftLeft')?8:4.7;
   const nx=player.group.position.x+wish.x*speed*dt,nz=player.group.position.z+wish.z*speed*dt;
-  if(!collideEntity(null,nx,nz,.6,0)){player.group.position.x=clamp(nx,-WORLD_HALF+10,WORLD_HALF-10);player.group.position.z=clamp(nz,-WORLD_HALF+10,WORLD_HALF-10);}
+  if(insideHouse){
+   player.group.position.x=clamp(nx,insideHouse.x-6.8,insideHouse.x+6.8);
+   player.group.position.z=clamp(nz,insideHouse.z-7.6,insideHouse.z+7.6);
+  }else if(!collideEntity(null,nx,nz,.6,0)){
+   player.group.position.x=clamp(nx,-WORLD_HALF+10,WORLD_HALF-10);player.group.position.z=clamp(nz,-WORLD_HALF+10,WORLD_HALF-10);
+  }
   player.group.rotation.y=lerp(player.group.rotation.y,Math.atan2(wish.x,wish.z),Math.min(1,dt*9));
  }
  const swing=Math.sin(now*.012)*.55*(wish.lengthSq()>0?1:0);
