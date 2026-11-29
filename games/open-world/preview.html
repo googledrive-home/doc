@@ -895,7 +895,7 @@ function makeCharacter(shirt=0x3a7894,trousersColour=0x263541,skinColour=0xd2a78
  return {group,leftLeg,rightLeg,leftArm,rightArm};
 }
 function makeCar(color=0x397f94){
- const group=new THREE.Group(),paint=mat(color,.32,.24),glass=mat(0x739daa,.2,.24),black=mat(0x111619,.9),rubber=mats.rubber,chrome=mats.chrome;
+ const group=new THREE.Group(),paint=mat(color,.32,.24),glass=new THREE.MeshPhysicalMaterial({color:0x9ac8d2,transparent:true,opacity:.24,roughness:.12,metalness:.08,depthWrite:false,side:THREE.DoubleSide}),black=mat(0x111619,.9),rubber=mats.rubber,chrome=mats.chrome;
  const wheels=[],frontPivots=[],doorPivots=[],headlights=[];
  // Long axis is local Z (bonnet forward, boot rear); X is the car's width.
  addBox(group,0,.65,0,2.02,.58,4.45,paint);
@@ -954,7 +954,7 @@ function makeCar(color=0x397f94){
  return {group,wheels,frontPivots,doorPivots,steeringWheel,paint,headlights};
 }
 function makeTrafficCar(color=0x397f94,type='car'){
- const group=new THREE.Group(),paint=mat(color,.55,.16),glass=mat(0x739daa,.25,.1),dark=mat(0x151a1d,.9);
+ const group=new THREE.Group(),paint=mat(color,.55,.16),glass=new THREE.MeshPhysicalMaterial({color:0x9ac8d2,transparent:true,opacity:.3,roughness:.15,depthWrite:false}),dark=mat(0x151a1d,.9);
  const wheels=[],isBus=type==='bus',isTruck=type==='truck',isVan=type==='van';
  const width=isBus?2.75:isTruck?2.5:isVan?2.25:2.02;
  const length=isBus?12.5:isTruck?12.4:isVan?6.8:4.4;
@@ -1058,7 +1058,7 @@ function addAircraftWing(group,points,thickness,y,material){
 function makePlane(type='cessna172'){
  const spec=aircraftCatalog[type]||aircraftCatalog.cessna172;
  const group=new THREE.Group(),body=mat(spec.colour,.58,.12),trim=mat(type==='f16'?0x37453e:0x586c72,.58,.35);
- const glass=mat(0x6fa1b0,.18,.2),metal=mat(0xaeb8b7,.42,.55),dark=mat(0x20292b,.82);
+ const glass=new THREE.MeshPhysicalMaterial({color:0x83b6c4,transparent:true,opacity:.22,roughness:.1,metalness:.08,depthWrite:false,side:THREE.DoubleSide}),metal=mat(0xaeb8b7,.42,.55),dark=mat(0x20292b,.82);
  const wheels=[],engineFans=[];
  let prop=null;
  const addCylinder=(parent,rTop,rBottom,length,radial,material,x,y,z)=>{
@@ -2471,7 +2471,7 @@ function applySettings(){
  setQuality($('quality').value);updateWeather(0);
 }
 function resetSettings(){
- $('quality').value='low';$('weather').value='clear';$('timeOfDay').value='12';$('season').value='summer';$('timeFlow').value='auto';$('population').value='65';$('trafficDensity').value='60';$('wind').value='45';$('assists').value='on';applySettings();
+ $('quality').value='low';$('weather').value='clear';$('timeOfDay').value='12';$('season').value='summer';$('timeFlow').value='auto';$('population').value='80';$('trafficDensity').value='85';$('wind').value='45';$('assists').value='on';applySettings();
 }
 $('missionBtn').onclick=()=>showMissions(true);$('missionClose').onclick=()=>showMissions(false);
 $('missionStart').onclick=startSelectedMission;$('missionCancel').onclick=cancelActiveMission;
