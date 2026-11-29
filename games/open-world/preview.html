@@ -174,6 +174,7 @@ const mats={
  sidewalkLine:mat(0xbbbdb0)
 };
 const buildingWindowMat=new THREE.MeshStandardMaterial({color:0x78949b,roughness:.82,emissive:0xffba70,emissiveIntensity:0});
+const headlightMaterial=new THREE.MeshStandardMaterial({color:0xf4f1df,emissive:0xffe0a0,emissiveIntensity:0,roughness:.3});
 const boxGeometryCache=new Map();
 const sharedBoxGeometry=(w,h,d)=>{
  const key=w+":"+h+":"+d;
@@ -525,7 +526,7 @@ function makeCharacter(shirt=0x3a7894){
 }
 function makeCar(color=0x397f94){
  const group=new THREE.Group(),paint=mat(color,.32,.24),glass=mat(0x739daa,.2,.24),black=mat(0x111619,.9),rubber=mats.rubber,chrome=mats.chrome;
- const wheels=[],frontPivots=[],doorPivots=[];
+ const wheels=[],frontPivots=[],doorPivots=[],headlights=[];
  // Long axis is local Z (bonnet forward, boot rear); X is the car's width.
  addBox(group,0,.65,0,2.02,.58,4.45,paint);
  addBox(group,0,.91,1.35,1.9,.34,1.25,paint);
@@ -562,7 +563,10 @@ function makeCar(color=0x397f94){
  addBox(group,0,.79,2.23,.92,.3,.07,black);
  addBox(group,0,.49,2.31,1.25,.11,.05,chrome);
  for(const side of [-1,1]){
-  addBox(group,side*.7,1.0,2.22,.46,.2,.07,mats.white);
+  const lamp=new THREE.SpotLight(0xffe5b4,0,58,.23,.62,1.5);
+  lamp.position.set(side*.66,.9,2.18);lamp.target.position.set(side*.66,.25,34);
+  group.add(lamp,lamp.target);headlights.push(lamp);
+  addBox(group,side*.7,1.0,2.22,.46,.2,.07,headlightMaterial);
   addBox(group,side*.72,.95,-2.22,.42,.19,.07,mat(0xb63f34));
   addBox(group,side*.45,1.19,2.22,.16,.08,.05,mat(0xe9d8a1));
  }
@@ -577,7 +581,7 @@ function makeCar(color=0x397f94){
   }
   wheels.push(tyre);if(z>0)frontPivots.push(pivot);
  }
- return {group,wheels,frontPivots,doorPivots,steeringWheel,paint};
+ return {group,wheels,frontPivots,doorPivots,steeringWheel,paint,headlights};
 }
 function makeTrafficCar(color=0x397f94){
  const group=new THREE.Group(),paint=mat(color,.38,.16),glass=mat(0x739daa,.25,.1);
@@ -590,7 +594,7 @@ function makeTrafficCar(color=0x397f94){
   wheel.rotation.z=Math.PI/2;wheel.position.set(x,.42,z);group.add(wheel);
  }
  for(const x of [-.69,.69]){
-  addBox(group,x,.96,2.2,.42,.17,.06,mats.white);
+  addBox(group,x,.96,2.2,.42,.17,.06,headlightMaterial);
   addBox(group,x,.91,-2.2,.38,.16,.06,mat(0xb63f34));
  }
  return {group,wheels:[],frontPivots:[],doorPivots:[],steeringWheel:{rotation:{z:0}},paint};
@@ -1235,7 +1239,7 @@ function updateWalk(dt,now){
  player.leftArm.rotation.x=-swing*.6;player.rightArm.rotation.x=swing*.6;
 }
 function trafficSignal(axis,intersection=0){
- const offset=(Math.round(intersection/200)%4)*2.8;
+ const offset=(((Math.round(intersection/200)%4)+4)%4)*2.8;
  const phase=(trafficClock+offset)%24;
  if(phase<10)return axis==='x'?'green':'red';
  if(phase<12)return 'yellow';
@@ -1383,6 +1387,8 @@ function updateWeather(dt){
  if(night>0)sky.lerp(new THREE.Color(0x07111f),night*.96);
  if(weather==='storm')sky.lerp(new THREE.Color(0x080d18),.28);
  scene.background.copy(sky);
+ headlightMaterial.emissiveIntensity=night*2.6;
+ for(const vehicle of vehicles)if(vehicle.kind==='car'&&vehicle.model.headlights)for(const lamp of vehicle.model.headlights)lamp.intensity=vehicle===currentVehicle?night*42:0;
  const near=weather==='fog'?65:weather==='rain'?150:weather==='cloudy'?210:night>.5?90:260;
  const far=weather==='fog'?700:weather==='rain'?1100:weather==='cloudy'?1450:night>.5?650:1850;
  scene.fog.near=near;scene.fog.far=far;
