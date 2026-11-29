@@ -137,6 +137,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
    <section class="systemCard"><h3>Town events</h3><p id="eventStatus">Daily events rotate between the town square and the residential park.</p><div class="systemButtons"><button id="eventSprint">Start street sprint</button><button id="eventBike">Start cycle time trial</button><button id="eventMeet">Join evening car meet</button></div></section>
    <section class="systemCard"><h3>Exploration journal</h3><p id="discoveryStatus">Find glowing keepsakes around the map. Each discovery pays $35.</p><div class="systemButtons"><button id="journalButton">View discovery journal</button></div></section>
    <section class="systemCard"><h3>World creator</h3><p id="builderStatus">Place your own low-poly props near the player and save the layout in this browser.</p><div class="systemButtons"><button id="placeBuilding">Place building</button><button id="placeTree">Plant tree</button><button id="placeLamp">Place street lamp</button><button id="undoProp">Undo last</button><button id="saveWorld">Save layout</button></div></section>
+   <section class="systemCard"><h3>Local co-op</h3><p id="coopStatus">Explore together in split-screen local co-op. Player 2 uses the numeric keypad.</p><div class="systemButtons"><button id="coopToggle">Enable player 2</button></div></section>
   </div>
   <div class="systemsFooter"><span id="systemMessage">Use E at homes and vehicles. F2 opens activities.</span><button id="systemsDone">Resume world</button></div>
  </div>
@@ -155,6 +156,7 @@ const scene=new THREE.Scene();
 scene.background=new THREE.Color(0xa9c4cf);
 scene.fog=new THREE.Fog(0xa9c4cf,260,1850);
 const camera=new THREE.PerspectiveCamera(68,innerWidth/innerHeight,.1,3000);
+const cameraTwo=new THREE.PerspectiveCamera(68,innerWidth/2/innerHeight,.1,3000);
 const renderer=new THREE.WebGLRenderer({canvas:$('world'),antialias:false,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,.72));renderer.setSize(innerWidth,innerHeight);
 renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=false;
@@ -612,6 +614,8 @@ function addVehicle(kind,x,z,yaw,usable=true,color=0x397f94){
  vehicles.push(item);return item;
 }
 const player=makeCharacter(0x327e91);scene.add(player.group);player.group.position.set(-35,0,28);
+const playerTwo=makeCharacter(0xc47a4a);playerTwo.group.position.set(-45,0,32);playerTwo.group.visible=false;scene.add(playerTwo.group);
+let coopEnabled=false,playerTwoYaw=0;
 addVehicle('car',-18,0,0,true,0x397f94);
 const bike=addVehicle('bike',-28,25,0,true);
 const aircraft=addVehicle('plane',1850,1750,Math.PI/2,true);
@@ -1428,13 +1432,45 @@ function showSystems(show){
 function setPause(value){paused=value;$('pause').classList.toggle('show',paused);$('pauseBtn').textContent=paused?'Resume':'Pause';if(paused&&document.pointerLockElement)document.exitPointerLock();lastFrame=performance.now();}
 function showSettings(show){$('settings').classList.toggle('show',show);if(show&&document.pointerLockElement)document.exitPointerLock();}
 let lastFrame=performance.now(),fpsWindow=0,fpsFrames=0,weatherRefresh=0;
+function updateSecondPlayer(dt,now){
+ if(!coopEnabled)return;
+ const f=new THREE.Vector3(Math.sin(playerTwoYaw),0,Math.cos(playerTwoYaw));
+ const r=new THREE.Vector3(f.z,0,-f.x),wish=new THREE.Vector3();
+ if(keys.has('Numpad8'))wish.add(f);if(keys.has('Numpad5'))wish.sub(f);
+ if(keys.has('Numpad6'))wish.add(r);if(keys.has('Numpad4'))wish.sub(r);
+ if(keys.has('Numpad7'))playerTwoYaw+=dt*2.2;if(keys.has('Numpad9'))playerTwoYaw-=dt*2.2;
+ if(wish.lengthSq()>0){
+  wish.normalize();
+  const nx=playerTwo.group.position.x+wish.x*4.2*dt,nz=playerTwo.group.position.z+wish.z*4.2*dt;
+  if(!collideEntity(null,nx,nz,.6,0)){playerTwo.group.position.x=nx;playerTwo.group.position.z=nz;}
+  playerTwo.group.rotation.y=Math.atan2(wish.x,wish.z);
+ }
+ const swing=Math.sin(now*.012)*.5*(wish.lengthSq()>0?1:0);
+ playerTwo.leftLeg.rotation.x=swing;playerTwo.rightLeg.rotation.x=-swing;
+}
+function updateSecondCamera(){
+ const target=playerTwo.group.position;
+ const offset=new THREE.Vector3(-Math.sin(playerTwoYaw)*7.2,3.8,-Math.cos(playerTwoYaw)*7.2);
+ cameraTwo.position.copy(target).add(offset);
+ cameraTwo.lookAt(target.x,target.y+1.2,target.z);
+}
+function renderViews(){
+ if(!coopEnabled){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setViewport(0,0,innerWidth,innerHeight);renderer.setScissorTest(false);renderer.render(scene,camera);return;}
+ const leftWidth=Math.floor(innerWidth/2),rightWidth=innerWidth-leftWidth;
+ camera.aspect=leftWidth/innerHeight;camera.updateProjectionMatrix();
+ cameraTwo.aspect=rightWidth/innerHeight;cameraTwo.updateProjectionMatrix();
+ updateSecondCamera();renderer.setScissorTest(true);
+ renderer.setViewport(0,0,leftWidth,innerHeight);renderer.setScissor(0,0,leftWidth,innerHeight);renderer.render(scene,camera);
+ renderer.setViewport(leftWidth,0,rightWidth,innerHeight);renderer.setScissor(leftWidth,0,rightWidth,innerHeight);renderer.render(scene,cameraTwo);
+ renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);
+}
 function tick(now){
  requestAnimationFrame(tick);if(paused||$('settings').classList.contains('show')||$('missions').classList.contains('show')||$('worldSystems').classList.contains('show')){lastFrame=now;return;}
  const dt=Math.min((now-lastFrame)/1000,.04);lastFrame=now;trafficClock+=dt;
  if(autoClock){timeOfDay=(timeOfDay+dt/60)%24;$('timeOfDay').value=String(timeOfDay);}
  animateRain(dt);updateSignals();
  weatherRefresh+=dt;if(weatherRefresh>=.5){updateWeather(0);weatherRefresh=0;}
- updateMount(dt,now);updateHouseTransition(dt);updateHouseDoor(dt);animateEjectedDrivers(dt);
+ updateMount(dt,now);updateHouseTransition(dt);updateHouseDoor(dt);animateEjectedDrivers(dt);updateSecondPlayer(dt,now);
  for(const v of vehicles)updateVehicle(v,dt,now);
  if(!currentVehicle&&!mountState&&!houseTransition)updateWalk(dt,now);
  const missionPosition=currentVehicle?currentVehicle.group.position:player.group.position;
@@ -1462,10 +1498,11 @@ function tick(now){
    v.rider.leftArm.rotation.x=-.45;v.rider.rightArm.rotation.x=-.45;
   }
  }
- updateCamera();renderer.render(scene,camera);
+ updateCamera();renderViews();
  const pos=currentVehicle?currentVehicle.group.position:player.group.position;
  const speed=currentVehicle?Math.abs(currentVehicle.speed)*3.6:((keys.has('ShiftLeft')?8:4.7)*(keys.has('KeyW')||keys.has('KeyS')?1:0))*3.6;
  $('mode').textContent=currentVehicle?(currentVehicle.kind==='bike'?'Cycling':currentVehicle.kind==='plane'?'Flying':'Driving'):'On foot';
+ if(coopEnabled)$('mode').textContent+=' · LOCAL CO-OP';
  $('speed').textContent=Math.round(speed)+' km/h';$('speedBig').textContent=String(Math.round(speed)).padStart(2,'0');
  $('coords').textContent=Math.round(pos.x)+', '+Math.round(pos.z);
  $('zone').textContent=zoneName(pos.x,pos.z);
@@ -1529,6 +1566,13 @@ $('claimHome').onclick=claimNearbyHome;$('decorateHome').onclick=decorateNearbyH
 $('eventSprint').onclick=()=>startJob('streetSprint');$('eventBike').onclick=()=>startJob('cycleTrial');$('eventMeet').onclick=()=>startJob('carMeet');
 $('journalButton').onclick=showDiscoveries;
 $('placeBuilding').onclick=()=>placeCustomProp('building');$('placeTree').onclick=()=>placeCustomProp('tree');$('placeLamp').onclick=()=>placeCustomProp('lamp');$('undoProp').onclick=undoCustomProp;$('saveWorld').onclick=saveCustomWorld;
+$('coopToggle').onclick=()=>{
+ coopEnabled=!coopEnabled;playerTwo.group.visible=coopEnabled;
+ if(coopEnabled){playerTwo.group.position.set(player.group.position.x-10,0,player.group.position.z-5);playerTwoYaw=yaw;}
+ $('coopToggle').textContent=coopEnabled?'Disable player 2':'Enable player 2';
+ $('coopStatus').textContent=coopEnabled?'Split-screen on. Player 2: numpad 8/5 move, 4/6 strafe, 7/9 turn.':'Local co-op is off.';
+ camera.aspect=coopEnabled?innerWidth/2/innerHeight:innerWidth/innerHeight;camera.updateProjectionMatrix();
+};
 $('cameraMode').onchange=e=>{camMode=Number(e.target.value);};
 $('exitBtn').onclick=()=>{location.href='../../index.html';};
 $('world').addEventListener('click',()=>{if(!paused&&!$('settings').classList.contains('show'))$('world').requestPointerLock?.();});
