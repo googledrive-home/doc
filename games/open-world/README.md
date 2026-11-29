@@ -25,6 +25,19 @@ The Open world project is a C++17 / raylib game foundation with a browser 3D pre
 - tests/world_layout_tests.cpp — fast world-layout tests.
 - preview.html — browser-based Three.js preview opened from the Home game hub.
 
+
+## Browser preview improvements
+
+The browser preview is the playable entry linked from the home screen. It now includes correctly oriented low-poly saloon models with cockpit details, a first-person in-car camera with mouse look, animated vehicle doors and entry/exit, occupied traffic cars that can be taken after the driver exits, and a reusable furnished home interior for residential plots. The city generator fills each downtown block with several buildings and each residential block with multiple houses; roadside trees are instanced to keep draw-call overhead down. Urban ground is kept level under roads and paved districts, and residential footpaths are kept off the carriageways.
+
+- Press **E** near a residential front door to enter; press **E** inside to leave.
+- Press **E** near a car to enter; occupied traffic cars eject their driver before being taken.
+- Press **C** to cycle camera modes. In the first-person car view, use the mouse to look around.
+- **W/S** accelerate / brake or reverse, **Space** applies the stronger brake, and **A/D** steer.
+- A home-screen **Open World · 10 ideas** tile opens `ideas.html`, a detailed roadmap for future features.
+
+The browser renderer uses reduced pixel density and disabled real-time shadows by default. These are performance optimisations, not a device-independent guarantee of 30 FPS; check the in-game title-bar FPS on the target hardware and adjust quality settings if necessary.
+
 ## Build the native C++ project
 
 Requires CMake 3.20+, a C++17 compiler and an internet connection on the first configure (CMake downloads raylib 5.5).
