@@ -101,7 +101,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
   <header><h2>World settings</h2><span class="pill">LIVE CHANGES</span><button id="settingsClose">Close</button></header>
   <div class="setting-grid">
    <div class="setting"><label for="quality">Graphics quality</label><select id="quality"><option value="low">Low · performance</option><option value="medium">Medium</option><option value="high">High · more detail</option></select><small>Adjusts render resolution and foliage detail.</small></div>
-   <div class="setting"><label for="weather">Weather</label><select id="weather"><option value="clear">Clear</option><option value="cloudy">Cloudy</option><option value="rain">Rain</option><option value="fog">Fog</option></select><small>Changes sky, visibility, road surface and rain.</small></div>
+   <div class="setting"><label for="weather">Weather</label><select id="weather"><option value="clear">Clear</option><option value="cloudy">Cloudy</option><option value="rain">Rain</option><option value="fog">Fog</option><option value="storm">Storm</option></select><small>Changes sky, visibility, road surface and rain.</small></div>
    <div class="setting"><label for="timeOfDay">Time <b id="timeText">12:00</b></label><input id="timeOfDay" type="range" min="0" max="24" step=".25" value="12"><small>Controls daylight, sun angle and night lighting.</small></div>
    <div class="setting"><label for="population">Pedestrian density <b id="popText">65%</b></label><input id="population" type="range" min="0" max="100" value="65"><small>More pedestrians use more CPU time.</small></div>
    <div class="setting"><label for="trafficDensity">Traffic density <b id="trafficText">60%</b></label><input id="trafficDensity" type="range" min="0" max="100" value="60"><small>Adjusts the number of AI cars and cyclists.</small></div>
@@ -156,9 +156,9 @@ scene.background=new THREE.Color(0xa9c4cf);
 scene.fog=new THREE.Fog(0xa9c4cf,260,1850);
 const camera=new THREE.PerspectiveCamera(68,innerWidth/innerHeight,.1,3000);
 const renderer=new THREE.WebGLRenderer({canvas:$('world'),antialias:false,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio,.82));renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,.72));renderer.setSize(innerWidth,innerHeight);
 renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=false;
-scene.add(new THREE.HemisphereLight(0xd9efff,0x596a48,2.05));
+
 const sun=new THREE.DirectionalLight(0xfff1d2,1.9);sun.position.set(-400,650,250);scene.add(sun);
 const fillLight=new THREE.AmbientLight(0xffffff,.22);scene.add(fillLight);
 const hemiLight=new THREE.HemisphereLight(0xd9efff,0x596a48,1.0);scene.add(hemiLight);
@@ -1136,7 +1136,9 @@ function showSettings(show){$('settings').classList.toggle('show',show);if(show&
 let lastFrame=performance.now(),fpsWindow=0,fpsFrames=0;
 function tick(now){
  requestAnimationFrame(tick);if(paused||$('settings').classList.contains('show')||$('missions').classList.contains('show')){lastFrame=now;return;}
- const dt=Math.min((now-lastFrame)/1000,.04);lastFrame=now;trafficClock+=dt;animateRain(dt);updateSignals();
+ const dt=Math.min((now-lastFrame)/1000,.04);lastFrame=now;trafficClock+=dt;
+ if(autoClock){timeOfDay=(timeOfDay+dt/60)%24;$('timeOfDay').value=String(timeOfDay);}
+ animateRain(dt);updateSignals();
  updateMount(dt,now);updateHouseTransition(dt);updateHouseDoor(dt);animateEjectedDrivers(dt);
  for(const v of vehicles)updateVehicle(v,dt,now);
  if(!currentVehicle&&!mountState&&!houseTransition)updateWalk(dt,now);
@@ -1198,14 +1200,14 @@ function zoneName(x,z){
 function setQuality(value){
  // Keep the large city responsive: render below native resolution and skip
  // expensive real-time shadows even when the foliage preset is increased.
- const ratio=value==='high'?Math.min(devicePixelRatio,1.15):value==='medium'?Math.min(devicePixelRatio,.95):Math.min(devicePixelRatio,.82);
+ const ratio=value==='high'?Math.min(devicePixelRatio,1.0):value==='medium'?Math.min(devicePixelRatio,.82):Math.min(devicePixelRatio,.72);
  renderer.setPixelRatio(ratio);renderer.setSize(innerWidth,innerHeight);
  renderer.shadowMap.enabled=false;sun.castShadow=false;
  const maxTrees=value==='high'?trees.length:value==='medium'?Math.floor(trees.length*.72):Math.floor(trees.length*.48);
  trees.forEach((t,i)=>t.group.visible=i<maxTrees);
 }
 function applySettings(){
- weather=$('weather').value;timeOfDay=Number($('timeOfDay').value);popDensity=Number($('population').value)/100;
+ weather=$('weather').value;timeOfDay=Number($('timeOfDay').value);season=$('season').value;autoClock=$('timeFlow').value==='auto';popDensity=Number($('population').value)/100;
  trafficDensity=Number($('trafficDensity').value)/100;windStrength=Number($('wind').value)/100;assist=$('assists').value==='on';
  $('timeText').textContent=formatTime(timeOfDay);$('popText').textContent=Math.round(popDensity*100)+'%';
  $('trafficText').textContent=Math.round(trafficDensity*100)+'%';$('windText').textContent=Math.round(windStrength*100)+'%';
@@ -1217,7 +1219,7 @@ function applySettings(){
  setQuality($('quality').value);updateWeather(0);
 }
 function resetSettings(){
- $('quality').value='low';$('weather').value='clear';$('timeOfDay').value='12';$('population').value='65';$('trafficDensity').value='60';$('wind').value='45';$('assists').value='on';applySettings();
+ $('quality').value='low';$('weather').value='clear';$('timeOfDay').value='12';$('season').value='summer';$('timeFlow').value='auto';$('population').value='65';$('trafficDensity').value='60';$('wind').value='45';$('assists').value='on';applySettings();
 }
 $('missionBtn').onclick=()=>showMissions(true);$('missionClose').onclick=()=>showMissions(false);
 $('missionStart').onclick=startSelectedMission;$('missionCancel').onclick=cancelActiveMission;
