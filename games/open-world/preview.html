@@ -338,7 +338,7 @@ let interiorInteractables=[],inventory=[],ownedShopItems=[],interiorToast='',stu
 let cabinYaw=0,cabinPitch=0,cameraOrbitYaw=0,cameraOrbitPitch=-.12;
 let playerVerticalSpeed=0,playerJumpLatch=false,playerCrouched=false,waterTagCooldown=0;
 let playerOutfit={shirt:0x327e91,trousers:0x263541,shoes:0x1c2428,hair:0x38291f,hat:false,backpack:false};
-let cameraSensitivity=1,cameraFollowDistance=10,cameraCollisionEnabled=true,adaptiveQuality=true,adaptivePixelRatio=.72;
+let cameraSensitivity=1,cameraFollowDistance=10,cameraCollisionEnabled=true,adaptiveQuality=true,adaptivePixelRatio=.72,qualityRatioCeiling=.72,qualityPreset='low',vehicleLodClock=0;
 let gpsWaypoint=null,gpsMarker=null,gpsLine=null,gpsPhotoCount=0,shopStock={},wildlifePhotoSaved=new Set();
 let heliMousePitch=0,heliAimYaw=0,heliControlReady=false;
 function addBuilding(x,z,w,d,h,color,isHouse=false){
@@ -3559,8 +3559,8 @@ function updateCamera(){
   const viewYaw=heading+cabinYaw,viewPitch=clamp(cabinPitch,-1.55,1.55),direction=new THREE.Vector3(Math.sin(viewYaw)*Math.cos(viewPitch),Math.sin(viewPitch),Math.cos(viewYaw)*Math.cos(viewPitch));
   camera.lookAt(eye.clone().add(direction));return;
  }
- if(camMode===3&&currentVehicle&&['car','train'].includes(currentVehicle.kind)){
-  const eye=new THREE.Vector3(0,1.56,currentVehicle.kind==='train'?4.1:1.72);currentVehicle.group.localToWorld(eye);camera.position.copy(eye);
+ if(camMode===3&&currentVehicle&&['car','train','helicopter','bike','boat','plane'].includes(currentVehicle.kind)){
+  const eye=new THREE.Vector3(0,currentVehicle.kind==='helicopter'?1.85:currentVehicle.kind==='plane'?1.45:1.56,currentVehicle.kind==='train'?4.1:currentVehicle.kind==='helicopter'?1.9:currentVehicle.kind==='plane'?4.6:currentVehicle.kind==='bike'?.35:currentVehicle.kind==='boat'?1.1:1.72);currentVehicle.group.localToWorld(eye);camera.position.copy(eye);
   const viewYaw=heading+cabinYaw,viewPitch=clamp(cabinPitch,-.9,.9),direction=new THREE.Vector3(Math.sin(viewYaw)*Math.cos(viewPitch),Math.sin(viewPitch),Math.cos(viewYaw)*Math.cos(viewPitch));
   camera.lookAt(eye.clone().add(direction));return;
  }
@@ -3706,6 +3706,7 @@ function tick(now){
  if(trafficSpawnClock>=5){ensureTrafficNearPlayer();trafficSpawnClock=0;}
  buildingLodClock+=dt;if(buildingLodClock>.7){updateBuildingLOD();buildingLodClock=0;}
  forestLodClock+=dt;if(forestLodClock>1.0){updateForestLOD();forestLodClock=0;}
+  vehicleLodClock+=dt;if(vehicleLodClock>.65){updateVehicleLOD();vehicleLodClock=0;}
  if(autoClock){
   const previousTime=timeOfDay;timeOfDay=(timeOfDay+dt/60)%24;$('timeOfDay').value=String(timeOfDay);
   if(timeOfDay<previousTime){worldDay++;restockShopStock();$('eventStatus').textContent='Day '+worldDay+' · Today: '+todayEvent().title;}
@@ -3771,6 +3772,10 @@ function tick(now){
  if(fpsWindow>1){const fps=Math.round(fpsFrames/fpsWindow);
    document.title='Open world · '+fps+' FPS';
    $('fpsMonitor').textContent='FPS '+fps+' · draw calls '+renderer.info.render.calls+' · wildlife '+wildlifePhotoSaved.size+'/'+wildlifeGroups.reduce((sum,g)=>sum+g.animals.length,0);
+   if(adaptiveQuality){
+    const next=fps<34?Math.max(.48,adaptivePixelRatio-.08):fps>56?Math.min(qualityRatioCeiling,adaptivePixelRatio+.025):adaptivePixelRatio;
+    if(Math.abs(next-adaptivePixelRatio)>.005){adaptivePixelRatio=next;renderer.setPixelRatio(adaptivePixelRatio);renderer.setSize(innerWidth,innerHeight);}
+   }
    fpsWindow=0;fpsFrames=0;}
 }
 function zoneName(x,z){
@@ -3786,13 +3791,23 @@ function zoneName(x,z){
  return 'COUNTRYSIDE';
 }
 function setQuality(value){
- // Keep the large city responsive: render below native resolution and skip
- // expensive real-time shadows even when the foliage preset is increased.
- const ratio=value==='high'?Math.min(devicePixelRatio,1.0):value==='medium'?Math.min(devicePixelRatio,.84):Math.min(devicePixelRatio,.72);
+ const nextCeiling=value==='high'?Math.min(devicePixelRatio,1.0):value==='medium'?Math.min(devicePixelRatio,.84):Math.min(devicePixelRatio,.72);
+ if(value!==qualityPreset){qualityPreset=value;adaptivePixelRatio=nextCeiling;}
+ qualityRatioCeiling=nextCeiling;
+ const ratio=adaptiveQuality?Math.min(adaptivePixelRatio,qualityRatioCeiling):qualityRatioCeiling;
  renderer.setPixelRatio(ratio);renderer.setSize(innerWidth,innerHeight);
  renderer.shadowMap.enabled=false;sun.castShadow=false;
  const maxTrees=value==='high'?trees.length:value==='medium'?Math.floor(trees.length*.72):Math.floor(trees.length*.48);
  trees.forEach((t,i)=>t.group.visible=i<maxTrees);
+}
+function updateVehicleLOD(){
+ const pos=currentVehicle?currentVehicle.group.position:player.group.position;
+ for(const v of vehicles){
+  if(v===currentVehicle){v.group.visible=true;continue;}
+  const distance=Math.hypot(v.group.position.x-pos.x,v.group.position.z-pos.z);
+  const limit=v.kind==='train'?3200:v.traffic?620:2700;
+  v.group.visible=distance<limit;
+ }
 }
 function applySettings(){
  weather=$('weather').value;timeOfDay=Number($('timeOfDay').value);season=$('season').value;autoClock=$('timeFlow').value==='auto';popDensity=Number($('population').value)/100;
@@ -3826,7 +3841,7 @@ $('pauseSettings').onclick=()=>{setPause(false);showSettings(true);};
 $('pauseIdeas').onclick=()=>{location.href='./ideas.html';};
 $('pauseExit').onclick=()=>{saveProgress();location.href='../../index.html';};
 $('settings').addEventListener('input',applySettings);$('settings').addEventListener('change',applySettings);
-$('resetSettings').onclick=resetSettings;
+$('resetSettings').onclick=()=>{resetSettings();cameraSensitivity=1;cameraFollowDistance=10;cameraCollisionEnabled=true;adaptiveQuality=true;$('cameraSensitivity').value='100';$('cameraSensitivityText').textContent='100%';$('cameraDistance').value='10';$('cameraDistanceText').textContent='10 m';$('cameraCollision').checked=true;$('adaptiveQuality').checked=true;};
 $('jobParcel').onclick=()=>startJob('parcel');$('jobTaxi').onclick=()=>startJob('taxi');$('jobBike').onclick=()=>startJob('bike');
 $('upgradeEngine').onclick=()=>upgradeCar('engine');$('upgradeTyres').onclick=()=>upgradeCar('tyres');$('repairVehicle').onclick=()=>upgradeCar('repair');$('paintVehicle').onclick=()=>upgradeCar('paint');$('buyCar').onclick=buySecondCar;
 $('claimHome').onclick=claimNearbyHome;$('decorateHome').onclick=decorateNearbyHome;
@@ -3845,7 +3860,7 @@ $('cameraMode').onchange=e=>{camMode=Number(e.target.value);cameraOrbitYaw=0;cam
 $('cameraSensitivity').oninput=e=>{cameraSensitivity=Number(e.target.value)/100;$('cameraSensitivityText').textContent=Math.round(cameraSensitivity*100)+'%';};
 $('cameraDistance').oninput=e=>{cameraFollowDistance=Number(e.target.value);$('cameraDistanceText').textContent=cameraFollowDistance+' m';};
 $('cameraCollision').onchange=e=>{cameraCollisionEnabled=e.target.checked;};
-$('adaptiveQuality').onchange=e=>{adaptiveQuality=e.target.checked;};
+$('adaptiveQuality').onchange=e=>{adaptiveQuality=e.target.checked;if(adaptiveQuality)adaptivePixelRatio=Math.min(adaptivePixelRatio,qualityRatioCeiling);else{adaptivePixelRatio=qualityRatioCeiling;renderer.setPixelRatio(qualityRatioCeiling);renderer.setSize(innerWidth,innerHeight);}};
 $('exitBtn').onclick=()=>{location.href='../../index.html';};
 $('shopClose').onclick=()=>showShop(false);
 $('world').addEventListener('click',()=>{if(!paused&&!$('settings').classList.contains('show')&&!$('missions').classList.contains('show')&&!$('worldSystems').classList.contains('show')&&!$('vehicleSpawn').classList.contains('show')&&!$('shopPanel').classList.contains('show'))$('world').requestPointerLock?.();});
