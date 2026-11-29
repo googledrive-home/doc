@@ -738,6 +738,52 @@ function makeLandmarks(){
  for(let i=0;i<6;i++)addBox(museumDetail,-295+i*14,8,-1795,1.0,15,.35,mat(0x5c7980,.35,.28));
 }
 
+function makeServiceLandmarks(){
+ const makeSign=(label,width=22,height=4.5,base='#23424a')=>{
+  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;
+  const ctx=canvas.getContext('2d');ctx.fillStyle=base;ctx.fillRect(0,0,512,128);
+  ctx.fillStyle='#f2f0e7';ctx.font='bold 48px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,256,66,480);
+  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+  return new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:texture}));
+ };
+ const addPillar=(parent,x,y,z,h=4,colour=0xbfc5bf)=>{
+  const p=new THREE.Mesh(new THREE.BoxGeometry(.48,h,.48),mat(colour,.82));p.position.set(x,y,z);parent.add(p);return p;
+ };
+ // Regional hospital with a lit entrance canopy and a clearly marked ambulance wing.
+ const hospital=addBuilding(-650,-1040,92,68,24,0xc3c8bf,false);hospital.type='hospital';hospital.doorWidth=9;hospital.doorHeight=3.5;
+ const hg=new THREE.Group();scene.add(hg);hospital.detailGroup=hg;
+ addBox(hg,-650,5.1,-1002,42,.5,13,mat(0x657d80,.65,.2));
+ for(const x of [-670,-630])addPillar(hg,x,2.6,-1000,5,0xd6d8d1);
+ const hSign=makeSign('CITY HOSPITAL',28,4.3,'#2d5c61');hSign.position.set(-650,18,-1004);hg.add(hSign);
+ addBox(hg,-650,11.5,-1001,5,.35,.55,mat(0xe8eee7,.7));
+ addBox(hg,-650,11.5,-1001,.55,5,.55,mat(0xe8eee7,.7));
+ for(const x of [-684,-650,-616])addBox(hg,x,1.2,-1000,8,.22,2.8,mat(0x4b5556,.9));
+ // Police station and public entrance.
+ const police=addBuilding(-2020,-550,88,62,17,0x8b9da0,false);police.type='police-station';police.doorWidth=8;
+ const pg=new THREE.Group();scene.add(pg);police.detailGroup=pg;
+ addBox(pg,-2020,3.2,-517,58,.4,8,mat(0x344d5b,.72,.2));
+ const pSign=makeSign('POLICE',18,4.0,'#203d55');pSign.position.set(-2020,13,-517);pg.add(pSign);
+ addBox(pg,-2020,7.3,-516,42,.5,.4,mat(0x2d5674,.72,.22));
+ for(const x of [-2050,-1990])addBox(pg,x,1.4,-512,1.2,2.8,1.2,mat(0x647377,.72,.25));
+ // Fire and rescue station with three recognisable apparatus bays.
+ const fire=addBuilding(1715,-390,92,66,18,0xa88f82,false);fire.type='fire-station';fire.doorWidth=22;fire.doorHeight=5.5;
+ const fg=new THREE.Group();scene.add(fg);fire.detailGroup=fg;
+ addBox(fg,1715,5.8,-355,66,.55,13,mat(0x5e4b42,.78));
+ for(const x of [1693,1715,1737]){
+  addBox(fg,x,3.0,-355,16,5.2,.35,mat(0x34454a,.72));
+  addBox(fg,x,3.0,-354.7,14.8,4.6,.12,mat(0x869496,.62,.16));
+  for(let k=0;k<4;k++)addBox(fg,x-5.2+k*3.45,.6,-354.5,.12,.9,.12,mat(0xb64d3c,.8));
+ }
+ const fSign=makeSign('FIRE & RESCUE',26,3.8,'#783d34');fSign.position.set(1715,15,-355);fg.add(fSign);
+ // Vehicle showroom on the edge of the residential district with a glass display front.
+ const dealer=addBuilding(1760,760,90,64,13,0xb2b9b4,false);dealer.type='dealership';dealer.doorWidth=12;dealer.doorHeight=4;
+ const dg=new THREE.Group();scene.add(dg);dealer.detailGroup=dg;
+ addBox(dg,1760,5.0,793,76,.5,5,mat(0x3e4e52,.55,.25));
+ addBox(dg,1760,3.0,792,66,5.2,.18,new THREE.MeshPhysicalMaterial({color:0x9dc4c8,transparent:true,opacity:.32,roughness:.1,metalness:.1,depthWrite:false,side:THREE.DoubleSide}));
+ const dSign=makeSign('MOTOR HOUSE',28,4.0,'#314e55');dSign.position.set(1760,11,794);dg.add(dSign);
+ for(const x of [1725,1748,1772,1795])addBox(dg,x,.18,836,8,.24,15,mat(0x41484a,.92));
+ for(const x of [1725,1748,1772,1795])addBox(dg,x,.34,829,1.2,.035,1.8,mats.white);
+}
 function makeBuildingArchitecture(){
  const types={gable:[],porchRoof:[],porchColumn:[],chimney:[],awning:[],awningStripe:[],balcony:[],balconyRail:[],roofUnit:[]};
  const add=(key,b,x,y,z,w,h,d,rotation=0)=>types[key].push({building:b,x,y,z,w,h,d,rotation});
@@ -975,7 +1021,7 @@ function makeMarina(){
  addVehicle('boat',1045,-1570,.1,true,0x5c8291,false,'ferry');
 }
 function makeWorld(){
- makeGround();makeDowntown();makeResidential();makeCommercialDistrict();makeIndustrialDistrict();makeLandmarks();makeAirport();makeRiverAndLake();makeMarina();buildBuildingBatches();makeBuildingArchitecture();makeCurvedRoadNetwork();makeTrees();makeStreetTrees();makeStreetLights();makeTrafficLights();
+ makeGround();makeDowntown();makeResidential();makeCommercialDistrict();makeIndustrialDistrict();makeLandmarks();makeServiceLandmarks();makeAirport();makeRiverAndLake();makeMarina();buildBuildingBatches();makeBuildingArchitecture();makeCurvedRoadNetwork();makeTrees();makeStreetTrees();makeStreetLights();makeTrafficLights();
 }
 const characterGeometry={
  torso:new THREE.CapsuleGeometry(.25,.55,4,7),head:new THREE.SphereGeometry(.2,10,8),
@@ -1331,25 +1377,25 @@ function addTraffic(){
 }
 function addPedestrians(){
  const shirts=[0x3c7187,0x9a694b,0x617e59,0x7a668f,0xb28a51,0x5e7880,0x9a6b62,0x647a9a,0x8f9a72,0x9a8baf,0x4d7973,0x9b7654];
- for(let i=0;i<170;i++){
-  const airport=i>=144,industrial=i>=128&&i<144,commercial=i>=104&&i<128,suburban=i>=64&&i<104;
+ for(let i=0;i<220;i++){
+  const airport=i>=180,industrial=i>=160&&i<180,commercial=i>=120&&i<160,suburban=i>=70&&i<120;
   const axis=i%2?'x':'z',side=i%4<2?1:-1;
   let lane,min,max,role;
   if(airport){
    lane=axis==='x'?1850+(i%3)*18+side*3:2080+(i%2)*150+side*3;min=axis==='x'?2050:1815;max=axis==='x'?2270:1990;
    role=i%3===0?'airport crew':i%3===1?'traveller':'security';
   }else if(industrial){
-   const idx=i-128,road=idx%2?-780:-980;
+   const idx=i-160,road=idx%2?-780:-980;
    lane=axis==='x'?road+side*9:-1770+Math.floor(idx/2)*220+side*9;
    min=axis==='x'?-1770:-980;max=axis==='x'?-1120:-380;
    role=i%2?'factory worker':'delivery driver';
   }else if(commercial){
-   const idx=i-104,road=[-800,-600,-400,-200][idx%4];
+   const idx=i-120,road=[-800,-600,-400,-200][idx%4];
    lane=axis==='x'?road+side*8:[900,1100,1300,1500][Math.floor(idx/4)%4]+side*8;
    min=axis==='x'?900:-800;max=axis==='x'?1500:-200;
    role=i%3===0?'shop worker':i%3===1?'customer':'office worker';
   }else if(suburban){
-   const idx=i-64,roadIndex=Math.floor(idx/4);
+   const idx=i-70,roadIndex=Math.floor(idx/4);
    lane=axis==='x'?600+(roadIndex%8)*140+side*8:850+(roadIndex%6)*140+side*8;
    min=axis==='x'?610:860;max=axis==='x'?1600:1640;
    role=i%3===0?'resident':i%3===1?'parent':'gardener';
@@ -2004,7 +2050,8 @@ function choosePublicInteriorStyle(building){
  if(type==='terminal'||type==='baggage-hall'||type==='airport-services'||type==='marina')return 'terminal';
  if(type==='warehouse'||type==='cargo')return 'warehouse';
  if(type==='skyscraper'||type==='control-tower'||type==='office')return 'office';
- if(type==='museum'||type==='city-hall'||type==='stadium'||type==='rail-station')return 'civic';
+ if(type==='museum'||type==='city-hall'||type==='stadium'||type==='rail-station'||type==='hospital'||type==='police-station'||type==='fire-station')return 'civic';
+ if(type==='dealership')return 'shop';
  if(type==='cafe'||type==='bakery')return 'cafe';
  if(type==='hotel')return 'terminal';
  return ['shop','cafe','office','warehouse','civic','shop'][building.style%6];
