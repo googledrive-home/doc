@@ -198,8 +198,8 @@ const approach=(value,target,delta)=>value<target?Math.min(target,value+delta):M
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0xa9c4cf);
 scene.fog=new THREE.Fog(0xa9c4cf,260,1850);
-const camera=new THREE.PerspectiveCamera(68,innerWidth/innerHeight,.1,3000);
-const cameraTwo=new THREE.PerspectiveCamera(68,innerWidth/2/innerHeight,.1,3000);
+const camera=new THREE.PerspectiveCamera(68,innerWidth/innerHeight,.1,5200);
+const cameraTwo=new THREE.PerspectiveCamera(68,innerWidth/2/innerHeight,.1,5200);
 const renderer=new THREE.WebGLRenderer({canvas:$('world'),antialias:false,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,.72));renderer.setSize(innerWidth,innerHeight);
 renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=false;
@@ -256,7 +256,8 @@ let exteriorDoor=null,exteriorDoorPivot=null,exteriorDoorAngle=0,exteriorDoorTar
 let interiorInteractables=[],inventory=[],interiorToast='',stuckTimer=0;
 let cabinYaw=0,cabinPitch=0;
 function addBuilding(x,z,w,d,h,color,isHouse=false){
- const building={x,z,w,d,h,color,health:100,damaged:false,isHouse,visible:true,
+ const style=Math.abs((Math.floor(x/43)+Math.floor(z/37)*3+(isHouse?2:0))%6);
+ const building={x,z,w,d,h,color,style,health:100,damaged:false,isHouse,visible:true,detailVisible:true,
   doorWidth:isHouse?2.9:4.6,doorHeight:2.72,doorOpen:false,instanceIndices:null,instanceMatrices:null};
  buildings.push(building);registerBuilding(building);
  return building;
@@ -319,7 +320,7 @@ function buildBuildingBatches(){
  const totalWindows=0;
  let windowCount=0;
  for(let bi=0;bi<buildings.length;bi++){
-  const b=buildings[bi],rows=Math.max(1,Math.min(8,Math.floor((b.h-1.5)/4.1)));
+  const b=buildings[bi],rowGap=[3.55,4.05,4.65][b.style%3],rows=Math.max(1,Math.min(10,Math.floor((b.h-1.5)/rowGap)));
   b.windowSpecs=[];
   const faces=[
    {span:b.w,x:b.x,z:b.z+b.d/2+.22,rotation:0,side:'front'},
@@ -328,9 +329,11 @@ function buildBuildingBatches(){
    {span:b.d,x:b.x-b.w/2-.22,z:b.z,rotation:-Math.PI/2,side:'left'}
   ];
   for(const face of faces){
-   const columns=Math.max(2,Math.min(5,Math.floor(face.span/5))),paneW=Math.min(2.15,face.span/(columns+1)*.58);
+   const baseColumns=Math.max(2,Math.min(6,Math.floor(face.span/5)));
+   const columns=Math.max(2,baseColumns-(b.style%3===0?1:0));
+   const paneW=Math.min(b.style%2===0?2.45:1.65,face.span/(columns+1)*(b.style%2===0?.66:.48));
    for(let row=0;row<rows;row++){
-    const y=3.45+row*4.05;if(y+1.05>b.h-.35)continue;
+    const y=3.05+row*rowGap+(b.style%2?.18:0);if(y+1.05>b.h-.35)continue;
     for(let col=0;col<columns;col++){
      const along=-face.span/2+(col+1)*face.span/(columns+1);
      b.windowSpecs.push({x:face.x+(face.rotation===0||face.rotation===Math.PI?along:0),y,z:face.z+(face.rotation===0||face.rotation===Math.PI?0:along),w:paneW,h:1.65,rotation:face.rotation});
@@ -339,7 +342,8 @@ function buildBuildingBatches(){
   }
   windowCount+=b.windowSpecs.length;
   if(!b.isHouse){
-   b.signType=Math.floor(Math.abs(b.x*13+b.z*7))%storeSigns.length;
+   const signByType={market:0,cafe:1,hotel:2,garage:3,bakery:4,clinic:5,boutique:6,office:7,terminal:2,warehouse:3,cargo:3,'city-hall':7,skyscraper:7,museum:6,stadium:2,'rail-station':0};
+   b.signType=signByType[b.type]??Math.abs((b.style+Math.floor(Math.abs(b.x+b.z)))%storeSigns.length);
    signSpecs[b.signType].push({building:bi,x:b.x,y:3.43,z:b.z+b.d/2+.48,w:Math.min(8,b.w*.72),h:1.0});
    airSpecs.push({building:bi,x:b.x+(bi%2?b.w*.2:-b.w*.2),y:b.h+.7,z:b.z-b.d*.18,w:2.4,h:1.15,d:1.8});
   }else b.signType=-1;
@@ -384,7 +388,8 @@ function buildBuildingBatches(){
    const pane=put(windows,windowIndex,spec.x,spec.y,spec.z,spec.w,spec.h,.12,spec.rotation);
    const frame=put(frames,windowIndex,spec.x,spec.y,spec.z-.015,spec.w+.24,spec.h+.24,.16,spec.rotation);
    const sill=put(sills,windowIndex,spec.x,spec.y-spec.h/2-.12,spec.z-.035,spec.w+.32,.14,.22,spec.rotation);
-   windows.setColorAt(windowIndex,new THREE.Color([0x8bb6c1,0x91adb0,0x718e9e,0xa6b8ad][(bi+windowIndex)%4]));
+   const glassPalettes=[[0x8bb6c1,0x91adb0,0x718e9e,0xa6b8ad],[0x557781,0x7398a2,0x9bb9bd,0x6a8d98],[0xa8b8af,0xb6a58d,0x7e9a9f,0x93a7aa]];
+   windows.setColorAt(windowIndex,new THREE.Color(glassPalettes[b.style%3][(bi+windowIndex)%4]));
    ownWindows.push({index:windowIndex,pane,frame,sill});windowIndex++;
   }
   const ownAccents=[];
@@ -421,6 +426,7 @@ function buildBuildingBatches(){
 function setBuildingVisible(building,visible){
  building.visible=visible;
  if(building.group)building.group.visible=visible;
+ if(building.detailGroup)building.detailGroup.visible=visible&&building.detailVisible;
  if(!buildingBatches||!building.instanceIndices)return;
  const batches=buildingBatches,i=building.instanceIndices,m=building.instanceMatrices;
  const set=(mesh,index,saved)=>{
@@ -429,12 +435,13 @@ function setBuildingVisible(building,visible){
  };
  for(let n=0;n<i.body.length;n++)set(batches.body,i.body[n],m.body[n].matrix);
  set(batches.roof,i.roof,m.roof);set(batches.door,i.door,m.door);
+ const showDetail=visible&&building.detailVisible!==false;
  for(let n=0;n<i.windows.length;n++){
-  const ref=m.windows[n];set(batches.windows,i.windows[n],ref.pane);set(batches.frames,i.windows[n],ref.frame);set(batches.sills,i.windows[n],ref.sill);
+  const ref=m.windows[n];set(batches.windows,i.windows[n],showDetail?ref.pane:null);set(batches.frames,i.windows[n],showDetail?ref.frame:null);set(batches.sills,i.windows[n],showDetail?ref.sill:null);
  }
- for(let n=0;n<i.accents.length;n++)set(batches.accents,i.accents[n],m.accents[n].matrix);
- set(batches.aircon,i.aircon,m.aircon);set(batches.signBoards,i.signBoard,m.signBoard);
- if(i.signType>=0&&i.signText>=0){
+ for(let n=0;n<i.accents.length;n++)set(batches.accents,i.accents[n],showDetail?m.accents[n].matrix:null);
+ set(batches.aircon,i.aircon,showDetail?m.aircon:null);set(batches.signBoards,i.signBoard,showDetail?m.signBoard:null);
+ if(showDetail&&i.signType>=0&&i.signText>=0){
   const ref=batches.signTextRefs[buildings.indexOf(building)];
   if(ref)set(ref.mesh,ref.index,ref.matrix);
  }
@@ -2237,8 +2244,10 @@ function updateWeather(dt){
  scene.background.copy(sky);
  headlightMaterial.emissiveIntensity=night*2.6;
  for(const vehicle of vehicles)if(vehicle.kind==='car'&&vehicle.model.headlights)for(const lamp of vehicle.model.headlights)lamp.intensity=vehicle===currentVehicle?night*42:0;
- const near=weather==='fog'?65:weather==='rain'?150:weather==='cloudy'?210:night>.5?90:260;
- const far=weather==='fog'?700:weather==='rain'?1100:weather==='cloudy'?1450:night>.5?650:1850;
+ // Clear weather should reveal the map horizon; atmospheric fog is reserved for
+ // explicit fog/storm weather instead of washing out the entire city.
+ const near=weather==='fog'?140:weather==='storm'?260:weather==='rain'?430:weather==='cloudy'?720:night>.5?620:1050;
+ const far=weather==='fog'?1450:weather==='storm'?2300:weather==='rain'?2850:weather==='cloudy'?3850:night>.5?3300:4850;
  scene.fog.near=near;scene.fog.far=far;
  mats.road.color.set(weather==='rain'?0x202b31:night>.5?0x1d252a:season==='winter'?0x59636a:0x333a3d);
  mats.road.roughness=weather==='rain'?.24:.96;
@@ -2317,6 +2326,19 @@ function showSystems(show){
  }
 }
 
+let buildingLodClock=0;
+function updateBuildingLOD(){
+ const pos=currentVehicle?currentVehicle.group.position:player.group.position;
+ for(const b of buildings){
+  const distance=Math.hypot(pos.x-b.x,pos.z-b.z);
+  const detailVisible=distance<1120;
+  if(detailVisible!==b.detailVisible){
+   b.detailVisible=detailVisible;
+   if(b.detailGroup)b.detailGroup.visible=b.visible&&detailVisible;
+   if(b.visible)setBuildingVisible(b,true);
+  }
+ }
+}
 function setPause(value){paused=value;$('pause').classList.toggle('show',paused);$('pauseBtn').textContent=paused?'Resume':'Pause';if(paused&&document.pointerLockElement)document.exitPointerLock();lastFrame=performance.now();}
 function showSettings(show){$('settings').classList.toggle('show',show);if(show&&document.pointerLockElement)document.exitPointerLock();}
 let lastFrame=performance.now(),fpsWindow=0,fpsFrames=0,weatherRefresh=0;
@@ -2356,6 +2378,7 @@ function renderViews(){
 function tick(now){
  requestAnimationFrame(tick);if(paused||$('settings').classList.contains('show')||$('missions').classList.contains('show')||$('worldSystems').classList.contains('show')){lastFrame=now;return;}
  const dt=Math.min((now-lastFrame)/1000,.04);lastFrame=now;trafficClock+=dt;
+ buildingLodClock+=dt;if(buildingLodClock>1.1){updateBuildingLOD();buildingLodClock=0;}
  if(autoClock){
   const previousTime=timeOfDay;timeOfDay=(timeOfDay+dt/60)%24;$('timeOfDay').value=String(timeOfDay);
   if(timeOfDay<previousTime){worldDay++;$('eventStatus').textContent='Day '+worldDay+' · Today: '+todayEvent().title;}
