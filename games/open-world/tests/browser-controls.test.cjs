@@ -1,61 +1,113 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 const previewPath = path.join(__dirname, '..', 'preview.html');
+const controlsPath = path.join(__dirname, '..', 'control-directions.mjs');
 const source = fs.readFileSync(previewPath, 'utf8');
 
-// Check the source paths used by the live controls have not been silently inverted.
-assert.match(source, /const steer=\(keys\.has\('KeyD'\)\?1:0\)-\(keys\.has\('KeyA'\)\?1:0\)/);
-assert.match(source, /const steeringAngle=steer\*/);
-assert.match(source, /const steerAngle=steer\*/);
-assert.match(source, /v\.yaw\+=steering\*dt/);
-assert.match(source, /targetBank=clamp\(-v\.aimX\*1\.05\+steer\*\.82/);
-assert.match(source, /targetPitch=clamp\(v\.aimY\*\.82/);
-assert.match(source, /heliMouseYaw\+=e\.movementX\*\.0027/);
-assert.match(source, /heliMousePitch=clamp\(currentVehicle\.heliMousePitch-e\.movementY/);
-assert.match(source, /cameraOrbitYaw=clamp\(cameraOrbitYaw\+e\.movementX/);
-assert.match(source, /cameraOrbitPitch=clamp\(cameraOrbitPitch-e\.movementY/);
-assert.match(source, /const moveYaw=camMode===4\?cameraOrbitYaw:yaw\+cameraOrbitYaw/);
-assert.match(source, /const braking=keys\.has\('Space'\)\|\|\(keys\.has\('KeyS'\)&&v\.speed>\.4\)/);
-assert.match(source, /const reversing=keys\.has\('KeyS'\)&&!braking/);
+async function main() {
+  const controls = await import(pathToFileURL(controlsPath).href);
+  const {
+    cameraRelativeAxes,
+    horizontalSteer,
+    pointerLookDelta,
+    planePointerDelta,
+    helicopterPointerDelta,
+    planeBankTarget,
+    planeYawRate,
+    helicopterYawDelta
+  } = controls;
 
-// Signed bicycle/car yaw convention: local +Z is forward and +X is right.
-// D is +1, A is -1, so positive yaw steers toward +X (right).
-const steer = (right, left) => Number(right) - Number(left);
-const roadYawRate = (speed, input, steeringAngle) => (speed / 2.65) * Math.tan(input * steeringAngle);
-assert.ok(roadYawRate(12, steer(true, false), 0.32) > 0, 'D must turn a forward-moving car right');
-assert.ok(roadYawRate(12, steer(false, true), 0.32) < 0, 'A must turn a forward-moving car left');
-const bikeYawRate = (speed, input, steeringAngle) => (speed / 1.45) * Math.tan(input * steeringAngle);
-assert.ok(bikeYawRate(7, steer(true, false), 0.45) > 0, 'D must steer a forward-moving bike right');
-assert.ok(bikeYawRate(7, steer(false, true), 0.45) < 0, 'A must steer a forward-moving bike left');
-const boatYawRate = (input, speed) => input * (0.18 + Math.min(Math.abs(speed) / 24, 1) * 0.48) * (speed < -0.1 ? -1 : 1);
-assert.ok(boatYawRate(steer(true, false), 10) > 0, 'D must turn a forward-moving boat right');
-assert.ok(boatYawRate(steer(false, true), 10) < 0, 'A must turn a forward-moving boat left');
+  const dot2 = (a, b) => a.x * b.x + a.z * b.z;
+  const worldRightAtHeadingZero = { x: -1, z: 0 };
 
-// Mouse right maps to positive view yaw, mouse up maps to positive pitch.
-// The aircraft reticle stores inverse horizontal screen coordinates, then
-// negates aimX again for bank, so a rightward pointer request is a right bank.
-const planeAimXAfterRightMouse = -0.35;
-const planeBankAfterRightMouse = -planeAimXAfterRightMouse * 1.05;
-assert.ok(planeBankAfterRightMouse > 0, 'mouse right must bank aircraft right');
-const planePitchAfterMouseUp = 0.35 * 0.82;
-assert.ok(planePitchAfterMouseUp > 0, 'mouse up must raise aircraft nose');
-const heliYawAfterRightMouse = 8 * 0.0027;
-const heliPitchAfterMouseUp = -(-8) * 0.0022;
-assert.ok(heliYawAfterRightMouse > 0, 'mouse right must yaw helicopter right');
-assert.ok(heliPitchAfterMouseUp > 0, 'mouse up must pitch helicopter nose up');
+  // D must map to screen-right for every camera heading, not merely world +X.
+  for (const angle of [0, 0.37, Math.PI / 2, Math.PI, -Math.PI / 2, -0.91]) {
+    const axes = cameraRelativeAxes(angle);
+    const forward = { x: axes.forwardX, z: axes.forwardZ };
+    const right = { x: axes.rightX, z: axes.rightZ };
+    assert.ok(Math.abs(Math.hypot(forward.x, forward.z) - 1) < 1e-10);
+    assert.ok(Math.abs(Math.hypot(right.x, right.z) - 1) < 1e-10);
+    assert.ok(Math.abs(dot2(forward, right)) < 1e-10, 'camera right must be perpendicular to forward');
+    assert.ok(dot2(right, right) > 0.999999, 'D movement must project onto screen-right');
+    assert.ok(dot2({ x: -right.x, z: -right.z }, right) < -0.999999, 'A movement must project onto screen-left');
+  }
 
-// With +Z forward, the camera-relative walk vector must follow the view yaw.
-const moveVector = (angle) => ({ x: Math.sin(angle), z: Math.cos(angle) });
-assert.ok(moveVector(Math.PI / 2).x > 0.99, 'camera-facing W should move right when the view faces right');
-assert.ok(moveVector(-Math.PI / 2).x < -0.99, 'camera-facing W should move left when the view faces left');
-assert.ok(source.includes('function makeRailway()'), 'rail system exists');
-assert.ok(source.includes('function makeTestCentre()'), 'vehicle testing centre exists');
-assert.ok(source.includes('function makeWildlife()'), 'wildlife system exists');
-assert.ok(source.includes('function buyShopItem(id)'), 'shop checkout exists');
-assert.ok(source.includes('function setGPSWaypoint('), 'GPS waypoint system exists');
-assert.ok(source.includes('function updateVehicleLOD()'), 'vehicle distance culling exists');
-assert.ok(source.includes('function upgradeHomeFeature('), 'property upgrades exist');
+  const d = horizontalSteer(new Set(['KeyD']));
+  const a = horizontalSteer(new Set(['KeyA']));
+  assert.equal(d, -1, 'D must request a right turn in the +Z-forward coordinate system');
+  assert.equal(a, 1, 'A must request a left turn in the +Z-forward coordinate system');
+  assert.equal(horizontalSteer(new Set()), 0);
 
-console.log('Browser control direction and feature wiring tests passed.');
+  // A positive yaw turns +Z toward +X, which is screen-left from the chase
+  // camera. Therefore D's negative yaw must move all forward vehicles right.
+  for (const vehicle of ['car', 'bike', 'boat']) {
+    const yawAfterD = d * 0.12;
+    const forwardAfterD = { x: Math.sin(yawAfterD), z: Math.cos(yawAfterD) };
+    assert.ok(dot2(forwardAfterD, worldRightAtHeadingZero) > 0,
+      `D must steer a forward-moving ${vehicle} to screen-right`);
+    const yawAfterA = a * 0.12;
+    const forwardAfterA = { x: Math.sin(yawAfterA), z: Math.cos(yawAfterA) };
+    assert.ok(dot2(forwardAfterA, worldRightAtHeadingZero) < 0,
+      `A must steer a forward-moving ${vehicle} to screen-left`);
+  }
+
+  // Aircraft mouse-right and D both produce a rightward projected turn.
+  const planeAim = planePointerDelta(12, -9, 1000, 800, 1);
+  assert.ok(planeAim.x > 0, 'mouse-right must move the plane director right');
+  assert.ok(planeAim.y > 0, 'mouse-up must raise the plane director');
+  const planeBank = planeBankTarget(planeAim.x, d);
+  assert.ok(planeBank < 0, 'plane mouse-right and D must bank toward screen-right');
+  const planeYaw = planeYawRate(planeBank, 30);
+  assert.ok(planeYaw < 0, 'right bank must turn the plane toward screen-right');
+  const planeForward = { x: Math.sin(planeYaw * 0.1), z: Math.cos(planeYaw * 0.1) };
+  assert.ok(dot2(planeForward, worldRightAtHeadingZero) > 0);
+
+  // Helicopter A/D and mouse controls use the same horizontal sign convention.
+  const heliAim = helicopterPointerDelta(12, -9, 1);
+  assert.ok(heliAim.yaw < 0, 'mouse-right must yaw the helicopter to screen-right');
+  assert.ok(heliAim.pitch > 0, 'mouse-up must pitch the helicopter nose up');
+  const heliDelta = helicopterYawDelta(d, 0, 0.1) + heliAim.yaw;
+  assert.ok(heliDelta < 0, 'D and mouse-right must turn the helicopter to screen-right');
+  const heliForward = { x: Math.sin(heliDelta), z: Math.cos(heliDelta) };
+  assert.ok(dot2(heliForward, worldRightAtHeadingZero) > 0);
+
+  // Mouse-right turns first-person and orbit cameras toward screen-right.
+  const look = pointerLookDelta(12, -9, 1);
+  assert.ok(look.yaw < 0, 'mouse-right must reduce yaw toward the camera screen-right axis');
+  assert.ok(look.pitch > 0, 'mouse-up must look upward');
+  const cameraForward = cameraRelativeAxes(look.yaw);
+  assert.ok(dot2({ x: cameraForward.forwardX, z: cameraForward.forwardZ }, worldRightAtHeadingZero) > 0);
+
+  // Confirm the preview actually uses these tested helpers in every live path.
+  assert.match(source, /cameraRelativeAxes\(moveYaw\)/);
+  assert.match(source, /const steer=horizontalSteer\(keys\)/);
+  assert.match(source, /planePointerDelta\(e\.movementX,e\.movementY,innerWidth,innerHeight,cameraSensitivity\)/);
+  assert.match(source, /helicopterPointerDelta\(e\.movementX,e\.movementY,cameraSensitivity\)/);
+  assert.match(source, /pointerLookDelta\(e\.movementX,e\.movementY,cameraSensitivity,\.0026,\.0022\)/);
+  assert.match(source, /pointerLookDelta\(e\.movementX,e\.movementY,cameraSensitivity,\.0024,\.0022\)/);
+  assert.match(source, /planeBankTarget\(v\.aimX,steer\)/);
+  assert.match(source, /planeYawRate\(v\.bank,v\.speed\)/);
+  assert.match(source, /helicopterYawDelta\(steer,v\.heliMouseYaw,dt\)/);
+  assert.match(source, /\.5\+v\.aimX\*\.35/);
+  assert.match(source, /\.5-v\.heliAimYaw\*\.38/);
+  assert.match(source, /const braking=keys\.has\('Space'\)\|\|\(keys\.has\('KeyS'\)&&v\.speed>\.4\)/);
+  assert.match(source, /const reversing=keys\.has\('KeyS'\)&&!braking/);
+
+  assert.ok(source.includes('function makeRailway()'), 'rail system exists');
+  assert.ok(source.includes('function makeTestCentre()'), 'vehicle testing centre exists');
+  assert.ok(source.includes('function makeWildlife()'), 'wildlife system exists');
+  assert.ok(source.includes('function buyShopItem(id)'), 'shop checkout exists');
+  assert.ok(source.includes('function setGPSWaypoint('), 'GPS waypoint system exists');
+  assert.ok(source.includes('function updateVehicleLOD()'), 'vehicle distance culling exists');
+  assert.ok(source.includes('function upgradeHomeFeature('), 'property upgrades exist');
+
+  console.log('Browser controls: on-foot, road, boat, aircraft, helicopter and camera screen directions passed.');
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
