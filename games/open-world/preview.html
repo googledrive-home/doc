@@ -1010,6 +1010,7 @@ function animateEjectedDrivers(dt){
  }
 }
 function enterHouse(house){
+ applyHouseStyle(homeStyles[houseKey(house)]||0);
  const outside=new THREE.Vector3(house.x,0,house.z+house.d*.5+3);
  const inside=new THREE.Vector3(house.x,0,house.z+1.2);
  insideHouse=house;houseInterior.position.set(house.x,0,house.z);houseInterior.visible=true;setBuildingVisible(house,false);
@@ -1045,6 +1046,7 @@ function approachAngle(value,target,step){
 }
 function buildHouseInterior(){
  const floor=mat(0x887965),wall=mat(0xc9c0ad),trim=mat(0x7a6853),sofa=mat(0x47717a),fabric=mat(0x9b876c),cabinet=mat(0xb6a080),dark=mat(0x33383a,.9);
+ houseStyleMaterials={floor,wall,sofa,fabric,cabinet};
  addBox(houseInterior,0,.04,0,16,.12,18,floor);
  addBox(houseInterior,-8.05,1.8,0,.18,3.6,18,wall);
  addBox(houseInterior,8.05,1.8,0,.18,3.6,18,wall);
@@ -1431,7 +1433,7 @@ function tick(now){
  for(const v of vehicles)updateVehicle(v,dt,now);
  if(!currentVehicle&&!mountState&&!houseTransition)updateWalk(dt,now);
  const missionPosition=currentVehicle?currentVehicle.group.position:player.group.position;
- updateMission(dt,missionPosition);
+ updateMission(dt,missionPosition);updateJob(dt,missionPosition);updateDiscoveries(missionPosition,dt,now);
  missionSaveClock+=dt;if(missionSaveClock>=10){saveProgress();missionSaveClock=0;}
  // Pedestrian groups use fixed pavement lanes. They never choose road or building coordinates.
  updatePedestrians(dt,now);updateTreeWind(dt,now);
@@ -1573,7 +1575,7 @@ function addRainPoints(){
  return animateRain;
 }
 const animateRain=addRainPoints();
-buildHouseInterior();makeWorld();initRiders();loadProgress();resetSettings();
+buildHouseInterior();makeWorld();initRiders();createDiscoveryObjects();loadProgress();resetSettings();
 $('wallet').textContent='$'+wallet.toLocaleString('en-GB');
 if(missionState.active){const mission=missionDefinitions[missionState.id];$('missionHint').textContent=mission.title+' restored. Continue to checkpoint '+(missionState.currentCheckpoint+1)+'.';}
 addEventListener('beforeunload',saveProgress);
