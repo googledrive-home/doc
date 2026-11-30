@@ -91,6 +91,7 @@ export async function loadBox3DPhysics(options = {}) {
       const body = createBoxNative(world, x, y + 0.76, z, yaw,
         1.05, 0.44, 2.2, 145, 0.86, 0.035, 1);
       if (!body) return 0;
+      setDampingNative(world, body, 0.06, 0.48);
       const wheel = { radius: 0.34, density: 0, friction: 0.98, restitution: 0.015 };
       const placements = [
         { x: -0.76, y: -0.36, z: -1.38 },
@@ -111,7 +112,7 @@ export async function loadBox3DPhysics(options = {}) {
     createAircraft(world, kind, type, x, y, z, yaw = 0) {
       check();
       const presets = kind === 'helicopter'
-        ? { halfX: 1.9, halfY: 0.68, halfZ: 4.6, mass: type === 'rescue' ? 2600 : 1750, offsetY: 0.88 }
+        ? { halfX: 1.9, halfY: 0.68, halfZ: 4.6, mass: String(type).toLowerCase().includes('rescue') ? 2600 : 1750, offsetY: 0.88 }
         : type === 'boeing737'
           ? { halfX: 17.8, halfY: 1.35, halfZ: 19.5, mass: 62000, offsetY: 1.9 }
           : type === 'f16'
@@ -122,6 +123,8 @@ export async function loadBox3DPhysics(options = {}) {
       const body = createBoxNative(world, x, y + presets.offsetY, z, yaw,
         presets.halfX, presets.halfY, presets.halfZ, density, 0.55, 0.01, 1);
       if (!body) return 0;
+      setDampingNative(world, body, kind === 'helicopter' ? 0.10 : 0.035,
+        kind === 'helicopter' ? 0.10 : type === 'boeing737' ? 0.035 : type === 'f16' ? 0.07 : 0.06);
       const gear = kind === 'helicopter'
         ? [{ x: -1.35, y: -0.68, z: -2.1, radius: 0.11 }, { x: 1.35, y: -0.68, z: -2.1, radius: 0.11 },
            { x: -1.35, y: -0.68, z: 2.1, radius: 0.11 }, { x: 1.35, y: -0.68, z: 2.1, radius: 0.11 }]
