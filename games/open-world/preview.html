@@ -273,6 +273,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 import { cameraRelativeAxes, horizontalSteer, pointerLookDelta, planePointerDelta, helicopterPointerDelta, planeBankTarget, planeYawRate, helicopterYawDelta } from './control-directions.mjs';
 import { createCameraDampingState, dampCameraPose } from './camera-rig.mjs';
 import { loadBox3DPhysics } from './box3d-physics.mjs';
+import { computeAircraftForces, computeHelicopterForces } from './flight-physics.mjs';
 
 const $=id=>document.getElementById(id),WORLD_HALF=2500,WORLD_SIZE=5000;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -312,7 +313,7 @@ const addBox=(parent,x,y,z,w,h,d,material)=>{
  const mesh=new THREE.Mesh(sharedBoxGeometry(w,h,d),material);mesh.position.set(x,y,z);mesh.castShadow=false;mesh.receiveShadow=false;parent.add(mesh);return mesh;
 };
 const buildings=[],trees=[],vehicles=[],pedestrians=[],cyclists=[],rainDrops=[],ejectedDrivers=[],wildlifeGroups=[];
-let box3dRuntime=null,box3dWorld=0,box3dPhysicsReady=false;
+let box3dRuntime=null,box3dWorld=0,box3dPhysicsReady=false,dtForFlightStep=1/60;
 const box3dBodies=new Set();
 const forestTiles=[],forestObstacleGrid=new Map(),waterSurfaces=[];
 const FOREST_CELL=22;
@@ -3592,19 +3593,60 @@ function updateVehicle(v,dt,now){
 }
 function attachBox3DBody(vehicle){
  if(!box3dPhysicsReady||!box3dRuntime||!box3dWorld||!vehicle||vehicle.traffic||
-    vehicle.kind!=='car'||vehicle.physicsBody)return false;
- const p=vehicle.group.position;
- const body=box3dRuntime.createCar(box3dWorld,p.x,p.y,p.z,vehicle.yaw);
+    !['car','plane','helicopter'].includes(vehicle.kind)||vehicle.physicsBody)return false;
+ const p=vehicle.group.position,q=vehicle.group.quaternion.clone();
+ let body=0,offsetY=0;
+ if(vehicle.kind==='car'){
+  body=box3dRuntime.createCar(box3dWorld,p.x,p.y,p.z,vehicle.yaw);offsetY=.76;
+ }else{
+  const type=vehicle.kind==='plane'?vehicle.planeType:vehicle.vehicleType;
+  body=box3dRuntime.createAircraft(box3dWorld,vehicle.kind,type,p.x,p.y,p.z,vehicle.yaw);
+  offsetY=vehicle.kind==='helicopter'?.88:type==='boeing737'?1.9:type==='f16'?1:1.2;
+ }
  if(!body)return false;
- const q=vehicle.group.quaternion.clone();
- box3dRuntime.setTransform(box3dWorld,body,{x:p.x,y:p.y+.76,z:p.z},q);
- if(Math.abs(vehicle.speed)>.01){
-  const forward=new THREE.Vector3(0,0,1).applyQuaternion(q);
+ box3dRuntime.setTransform(box3dWorld,body,{x:p.x,y:p.y+offsetY,z:p.z},q);
+ const forward=new THREE.Vector3(0,0,1).applyQuaternion(q);
+ if(Math.abs(vehicle.speed)>.01||Math.abs(vehicle.verticalSpeed||0)>.01){
   box3dRuntime.setVelocity(box3dWorld,body,
    {x:forward.x*vehicle.speed,y:vehicle.verticalSpeed||0,z:forward.z*vehicle.speed});
  }
- vehicle.physicsBody=body;vehicle.physicsYOffset=.76;box3dBodies.add(vehicle);
+ vehicle.physicsBody=body;vehicle.physicsYOffset=offsetY;box3dBodies.add(vehicle);
  return true;
+}
+const aircraftForceConfigs={
+ cessna172:{stallSpeed:22,criticalAoA:.28,wingArea:16.2,aspectRatio:7.2,cl0:.42,clSlope:4.7,clMax:1.9,maxThrust:2000,halfX:7.8,halfY:.76,halfZ:5.6,pitchAcceleration:.72,rollAcceleration:.8,yawAcceleration:.16},
+ boeing737:{stallSpeed:62,criticalAoA:.22,wingArea:124.6,aspectRatio:9.4,cl0:.25,clSlope:5.0,clMax:2.0,maxThrust:240000,halfX:17.8,halfY:1.35,halfZ:19.5,pitchAcceleration:.16,rollAcceleration:.12,yawAcceleration:.06},
+ f16:{stallSpeed:72,criticalAoA:.31,wingArea:27.9,aspectRatio:3.2,cl0:.35,clSlope:4.2,clMax:1.85,maxThrust:76000,halfX:5.1,halfY:.72,halfZ:7.8,pitchAcceleration:1.9,rollAcceleration:2.1,yawAcceleration:.62}
+};
+function vectorRecord(vector){return {x:vector.x,y:vector.y,z:vector.z};}
+function computeVehicleFlightForces(vehicle,state){
+ const quaternion=new THREE.Quaternion(state.quaternion.x,state.quaternion.y,state.quaternion.z,state.quaternion.w);
+ const forward=new THREE.Vector3(0,0,1).applyQuaternion(quaternion).normalize();
+ const right=new THREE.Vector3(1,0,0).applyQuaternion(quaternion).normalize();
+ const up=new THREE.Vector3(0,1,0).applyQuaternion(quaternion).normalize();
+ const axes={forward:vectorRecord(forward),right:vectorRecord(right),up:vectorRecord(up)};
+ const position=state.position,velocity=state.velocity;
+ if(vehicle.kind==='plane'){
+  const cfg=aircraftForceConfigs[vehicle.planeType]||aircraftForceConfigs.cessna172;
+  const result=computeAircraftForces({
+   position,velocity,forward:axes.forward,right:axes.right,up:axes.up,mass:state.mass,
+   throttle:vehicle.throttle,pitchInput:vehicle.pitchInput,rollInput:vehicle.rollInput,
+   yawInput:vehicle.yawInput,wind:{x:windStrength*.25,y:0,z:0},config:cfg
+  });
+  vehicle.airspeed=result.airspeed;vehicle.angleOfAttack=result.angleOfAttack;
+  vehicle.stallWarning=result.stallWarning;vehicle.stalled=result.stalled;
+  vehicle.engineRpm=approach(vehicle.engineRpm,vehicle.throttle*2400,vehicle.throttle>.01?dtForFlightStep:dtForFlightStep);
+  return result;
+ }
+ const result=computeHelicopterForces({
+  position,velocity,forward:axes.forward,right:axes.right,up:axes.up,mass:state.mass,
+  collective:vehicle.collective,rotorRpm:vehicle.rotorRpm,
+  cyclicPitch:vehicle.cyclicPitch,cyclicRoll:vehicle.cyclicRoll,yawInput:vehicle.yawInput,
+  wind:{x:windStrength*.25,y:0,z:0},
+  config:{halfX:1.9,halfY:.68,halfZ:4.6,frontalArea:6.5,dragCoefficient:1.15}
+ });
+ vehicle.hoverStability=clamp(1-Math.hypot(velocity.x,velocity.z)/16,0,1);
+ return result;
 }
 async function initializeBox3DPhysics(){
  try{
@@ -3653,18 +3695,27 @@ function syncBox3DBodies(){
   const forward=new THREE.Vector3(0,0,1).applyQuaternion(vehicle.group.quaternion);
   const right=new THREE.Vector3(1,0,0).applyQuaternion(vehicle.group.quaternion);
   const velocity=new THREE.Vector3(state.velocity.x,state.velocity.y,state.velocity.z);
+  const angularVelocity=new THREE.Vector3(state.angularVelocity.x,state.angularVelocity.y,state.angularVelocity.z);
   vehicle.speed=velocity.dot(forward);
   vehicle.verticalSpeed=velocity.y;
   vehicle.lateralSpeed=velocity.dot(right);
+  vehicle.pitchRate=-angularVelocity.dot(right);
+  vehicle.rollRate=-angularVelocity.dot(forward);
  }
 }
 function stepBox3DWorld(dt){
  if(!box3dPhysicsReady||!box3dRuntime||!box3dWorld)return;
+ dtForFlightStep=dt;
  let result;
  if(currentVehicle&&currentVehicle.kind==='car'&&currentVehicle.physicsBody){
   const controls=currentVehicle.physicsControls||{throttle:0,steering:0,brake:0,grip:1};
   result=box3dRuntime.stepCar(box3dWorld,currentVehicle.physicsBody,dt,
    controls.throttle,controls.steering,controls.brake,controls.grip);
+ }else if(currentVehicle&&['plane','helicopter'].includes(currentVehicle.kind)&&currentVehicle.physicsBody){
+  const state=box3dRuntime.readBodyState(box3dWorld,currentVehicle.physicsBody);
+  if(!state){console.error('Box3D could not read the active aircraft body.');return;}
+  const forces=computeVehicleFlightForces(currentVehicle,state);
+  result=box3dRuntime.stepBodyForces(box3dWorld,currentVehicle.physicsBody,dt,forces.force,forces.torque);
  }else result=box3dRuntime.stepWorld(box3dWorld,dt);
  if(result<0){console.error('Box3D rejected a browser simulation step.');return;}
  syncBox3DBodies();
