@@ -29,7 +29,8 @@ export function computeAircraftForces(input){
  const stallSpeed=Math.max(1,cfg.stallSpeed||22);
  const criticalAoA=cfg.criticalAoA||.28;
  const stalled=(airspeed<stallSpeed*.88&&altitude>1.5)||(alpha>criticalAoA&&altitude>1.5);
- const cl0=cfg.cl0??.42,clSlope=cfg.clSlope??4.7,clMax=cfg.clMax??1.9;
+ const flapSetting=clamp(input.flaps||0,0,1);
+ const cl0=(cfg.cl0??.42)+flapSetting*.32,clSlope=cfg.clSlope??4.7,clMax=(cfg.clMax??1.9)+flapSetting*.36;
  let cl=clamp(cl0+alpha*clSlope,-.45,clMax);
  if(stalled)cl=Math.min(cl,clMax*.48);
  const wingArea=Math.max(.1,cfg.wingArea||16.2);
@@ -41,9 +42,10 @@ export function computeAircraftForces(input){
  const efficiency=clamp(cfg.oswaldEfficiency??.82,.55,.98);
  const cd0=Math.max(.005,cfg.cd0??.032);
  const induced=cl*cl/(Math.PI*aspectRatio*efficiency);
- const dragCoefficient=cd0+induced+(stalled?.12:0);
+ const dragCoefficient=cd0+induced+flapSetting*.035+(stalled?.12:0);
  const drag=dynamicPressure*wingArea*dragCoefficient;
- const maxThrust=Math.max(0,cfg.maxThrust||2000);
+ const baseThrust=Math.max(0,cfg.maxThrust||2000);
+ const maxThrust=baseThrust*(input.afterburner?1.55:1);
  const throttle=clamp(input.throttle||0,0,1);
  let force=scale(forward,maxThrust*throttle);
  force=add(force,scale(liftAxis,lift));
