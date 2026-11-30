@@ -2151,10 +2151,11 @@ function saveProgress(){
  const indoorExit=insideHouse?new THREE.Vector3(insideHouse.x,0,insideHouse.z+insideHouse.d*.5+3.4):null;
  const pos=indoorExit||(currentVehicle?currentVehicle.group.position:player.group.position);
  const payload={
-  version:4,wallet:Math.round(wallet),x:pos.x,z:pos.z,yaw,
+  version:5,wallet:Math.round(wallet),x:pos.x,z:pos.z,yaw,
   wildlifePhotos:[...wildlifePhotoSaved],shopStock,gpsWaypoint:gpsWaypoint?{x:gpsWaypoint.x,z:gpsWaypoint.z}:null,
   inventory:[...new Set(inventory)],ownedShopItems:[...new Set(ownedShopItems)],playerOutfit,
   ownedVehicles:vehicles.filter(v=>v.shopPurchased&&!v.traffic).map(v=>({kind:v.kind,vehicleType:v.vehicleType,x:v.group.position.x,z:v.group.position.z,yaw:v.yaw,color:v.color||0x397f94})),
+  vehicleSystems:vehicles.filter(v=>!v.traffic&&['plane','helicopter'].includes(v.kind)).map(v=>({kind:v.kind,type:v.kind==='plane'?v.planeType:v.vehicleType,x:v.group.position.x,y:v.group.position.y,z:v.group.position.z,yaw:v.yaw,fuel:v.fuel,flaps:v.flaps,flapsTarget:v.flapsTarget,collective:v.collective,throttle:v.throttle})),
   missionId:missionState.id,currentCheckpoint:missionState.currentCheckpoint,elapsed:missionState.elapsed,hoverHold:missionState.hoverHold||0,active:missionState.active,
   activeJob,worldDay,discovered:[...discovered],ownedHomes:[...ownedHomes],homeStyles,homeUpgrades,
   props:customWorldProps.map(p=>({id:p.id,type:p.type,x:p.x,z:p.z,rotation:p.rotation||0})),
@@ -2165,7 +2166,7 @@ function saveProgress(){
 function loadProgress(){
  try{
   const saved=JSON.parse(localStorage.getItem(SAVE_KEY)||localStorage.getItem('open-world-preview-v1')||'null');
-  if(!saved||![1,2,3,4].includes(saved.version))return;
+  if(!saved||![1,2,3,4,5].includes(saved.version))return;
   if(Number.isFinite(saved.wallet))wallet=clamp(Math.round(saved.wallet),0,10000000);
   if(Number.isFinite(saved.x)&&Number.isFinite(saved.z)&&Math.abs(saved.x)<=WORLD_HALF&&Math.abs(saved.z)<=WORLD_HALF)player.group.position.set(saved.x,0,saved.z);
   // Older saves may contain interior coordinates without an interior-state flag. Reject those.
@@ -2213,6 +2214,28 @@ function loadProgress(){
     if(Number.isFinite(state.color)){vehicle.color=state.color;if(vehicle.model.paint)vehicle.model.paint.color.setHex(state.color);}
     if(state.kind==='car')applyVehicleCustomisation(vehicle);
    });
+   if(Array.isArray(saved.vehicleSystems)){
+    saved.vehicleSystems.slice(0,12).forEach(state=>{
+     if(!state||!['plane','helicopter'].includes(state.kind)||typeof state.type!=='string'||
+        !Number.isFinite(state.x)||!Number.isFinite(state.z)||
+        Math.abs(state.x)>WORLD_HALF||Math.abs(state.z)>WORLD_HALF)return;
+     const typeAllowed=state.kind==='plane'?['cessna172','boeing737','f16'].includes(state.type):
+      ['lightHelicopter','rescueHelicopter','newsHelicopter'].includes(state.type);
+     if(!typeAllowed)return;
+     let vehicle=vehicles.find(v=>v.kind===state.kind&&!v.traffic&&
+      (state.kind==='plane'?v.planeType:v.vehicleType)===state.type);
+     if(!vehicle)vehicle=addVehicle(state.kind,state.x,state.z,Number(state.yaw)||0,true,
+      state.kind==='plane'?(aircraftCatalog[state.type]?.colour||0xe8e8dd):0x617d83,false,state.type);
+     vehicle.group.position.set(state.x,clamp(Number(state.y)||0,0,1150),state.z);
+     vehicle.yaw=Number.isFinite(state.yaw)?state.yaw:0;vehicle.group.rotation.y=vehicle.yaw;
+     if(Number.isFinite(state.fuel))vehicle.fuel=clamp(state.fuel,0,vehicle.fuelCapacity);
+     if(Number.isFinite(state.flaps))vehicle.flaps=clamp(state.flaps,0,1);
+     if(Number.isFinite(state.flapsTarget))vehicle.flapsTarget=clamp(state.flapsTarget,0,1);
+     if(Number.isFinite(state.collective))vehicle.collective=clamp(state.collective,0,1);
+     if(Number.isFinite(state.throttle))vehicle.throttle=clamp(state.throttle,0,1);
+     vehicle.engineFailed=vehicle.fuel<=.001;
+    });
+   }
   }
   if(activeJob)refreshJobMarker();
   const mission=missionDefinitions[saved.missionId];
@@ -3480,7 +3503,33 @@ function updateVehicle(v,dt,now){
  }else if(v.kind==='plane'){
  if(v.physicsBody&&box3dPhysicsReady){
   const spec=aircraftCatalog[v.planeType]||aircraftCatalog.cessna172;
-  if(throttle>0)v.throttle=clamp(v.throttle+dt*.38,0,1);
+  if(v.fuel<=.001){v.fuel=0;v.engineFailed=true;v.throttle=0;v.afterburner=false;}
+  else if(!v.engineFailed){
+   if(throttle>0)v.throttle=clamp(v.throttle+dt*.38,0,1);
+   else if(keys.has('KeyS'))v.throttle=clamp(v.throttle-dt*.52,0,1);
+   if(keys.has('Space'))v.throttle=clamp(v.throttle-dt*.85,0,1);
+  }
+  v.afterburner=v.planeType==='f16'&&!v.engineFailed&&v.throttle>=.82&&
+   (keys.has('ShiftLeft')||keys.has('ShiftRight'))&&v.fuel>.001;
+  v.fuel=clamp(v.fuel-(v.fuelBurn*(.18+.82*v.throttle)+
+   (v.afterburner?v.afterburnerFuelBurn:0))*dt,0,v.fuelCapacity);
+  if(v.fuel<=.001){v.fuel=0;v.engineFailed=true;v.throttle=0;v.afterburner=false;}
+  if(keys.has('KeyV')&&!v.engineFailed)v.flapsTarget=v.flapsTarget>=.99?0:1;
+  v.flaps=approach(v.flaps,v.flapsTarget,dt*.65);
+  for(const flap of v.model.flaps||[])flap.rotation.x=-v.flaps*.48;
+  for(const aileron of v.model.ailerons||[])aileron.pivot.rotation.x=-aileron.side*v.rollInput*.34;
+  for(const elevator of v.model.elevators||[])elevator.rotation.x=-v.pitchInput*.28;
+  if(v.model.rudder)v.model.rudder.rotation.y=v.yawInput*.22;
+  if(v.model.afterburnerFlame){
+   v.model.afterburnerFlame.visible=v.afterburner;
+   v.model.afterburnerFlame.material.opacity=v.afterburner?.68+.2*Math.sin(now*.035):0;
+   v.model.afterburnerFlame.scale.setScalar(v.afterburner?.82+.16*Math.sin(now*.045):.01);
+  }
+  if(v.model.heatShimmer){
+   v.model.heatShimmer.visible=v.afterburner;
+   v.model.heatShimmer.material.opacity=v.afterburner?.12+.06*Math.sin(now*.02):0;
+   v.model.heatShimmer.scale.z=v.afterburner?2.4+.45*Math.sin(now*.03):.01;
+  }
   else if(keys.has('KeyS'))v.throttle=clamp(v.throttle-dt*.52,0,1);
   if(keys.has('Space'))v.throttle=clamp(v.throttle-dt*.85,0,1);
   if(keys.has('ArrowUp'))v.aimY=approach(v.aimY,.48,dt*1.65);
@@ -3548,8 +3597,13 @@ function updateVehicle(v,dt,now){
  }
 }else if(v.kind==='helicopter'){
  if(v.physicsBody&&box3dPhysicsReady){
-  const liftInput=(keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0);
-  v.collective=clamp(v.collective+liftInput*dt*.5,0,1);
+  if(v.fuel<=.001){v.fuel=0;v.engineFailed=true;}
+  if(!v.engineFailed){
+   const liftInput=(keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0);
+   v.collective=clamp(v.collective+liftInput*dt*.5,0,1);
+   v.fuel=clamp(v.fuel-v.fuelBurn*(.24+.76*v.collective)*dt,0,v.fuelCapacity);
+   if(v.fuel<=.001){v.fuel=0;v.engineFailed=true;}
+  }else v.collective=approach(v.collective,0,dt*.12);
   const keyForward=(keys.has('ArrowUp')?1:0)-(keys.has('ArrowDown')?1:0);
   const mouseForward=-Math.sin(v.heliMousePitch)*.9;
   const forwardInput=clamp(keyForward+mouseForward,-1,1);
@@ -3558,8 +3612,8 @@ function updateVehicle(v,dt,now){
   v.yawInput=clamp(steer+v.heliMouseYaw*5,-1,1);
   v.heliMouseYaw=0;
   v.heliAimYaw=approach(v.heliAimYaw,0,dt*1.4);
-  v.rotorRpm=approach(v.rotorRpm,v.collective>.02?24+v.collective*12:0,dt*3.5);
-  v.engineRpm=approach(v.engineRpm,v.collective>.02?2200+v.collective*900:0,dt*2.2);
+  v.rotorRpm=approach(v.rotorRpm,!v.engineFailed&&v.collective>.02?24+v.collective*12:0,dt*3.5);
+  v.engineRpm=approach(v.engineRpm,!v.engineFailed&&v.collective>.02?2200+v.collective*900:0,dt*2.2);
   if(v.model.mainRotor)v.model.mainRotor.rotation.y+=dt*v.rotorRpm;
   if(v.model.tailRotor)v.model.tailRotor.rotation.z+=dt*v.rotorRpm*1.35;
  }else{
@@ -3707,18 +3761,19 @@ function computeVehicleFlightForces(vehicle,state){
   const cfg=aircraftForceConfigs[vehicle.planeType]||aircraftForceConfigs.cessna172;
   const result=computeAircraftForces({
    position,velocity,forward:axes.forward,right:axes.right,up:axes.up,mass:state.mass,
-   throttle:vehicle.throttle,pitchInput:vehicle.pitchInput,rollInput:vehicle.rollInput,
+   throttle:vehicle.engineFailed?0:vehicle.throttle,flaps:vehicle.flaps,afterburner:vehicle.afterburner,
+   pitchInput:vehicle.pitchInput,rollInput:vehicle.rollInput,
    yawInput:vehicle.yawInput,wind:{x:windStrength*.25,y:0,z:0},config:cfg
   });
   vehicle.airspeed=result.airspeed;vehicle.angleOfAttack=result.angleOfAttack;
   vehicle.stallWarning=result.stallWarning;vehicle.stalled=result.stalled;
   const engineTarget=vehicle.planeType==='boeing737'?vehicle.throttle*7200:vehicle.planeType==='f16'?vehicle.throttle*9800:850+vehicle.throttle*1650;
-  vehicle.engineRpm=approach(vehicle.engineRpm,engineTarget,dtForFlightStep*2.6);
+  vehicle.engineRpm=approach(vehicle.engineRpm,vehicle.engineFailed?0:engineTarget,dtForFlightStep*2.6);
   return result;
  }
  const result=computeHelicopterForces({
   position,velocity,forward:axes.forward,right:axes.right,up:axes.up,mass:state.mass,
-  collective:vehicle.collective,rotorRpm:vehicle.rotorRpm,
+  collective:vehicle.engineFailed?0:vehicle.collective,rotorRpm:vehicle.rotorRpm,
   cyclicPitch:vehicle.cyclicPitch,cyclicRoll:vehicle.cyclicRoll,yawInput:vehicle.yawInput,
   wind:{x:windStrength*.25,y:0,z:0},
   config:{halfX:1.9,halfY:.68,halfZ:4.6,frontalArea:6.5,dragCoefficient:1.15}
@@ -3885,7 +3940,7 @@ function updateFlightHud(){
   $('flightAim').style.left=(innerWidth*(.5-v.heliAimYaw*.38))+'px';
   $('flightAim').style.top=(innerHeight*(.5-v.heliMousePitch*.42))+'px';
   $('flightPath').style.display='none';
-  $('flightReadout').textContent='HELICOPTER · ALT '+Math.round(v.group.position.y)+' M · COLLECTIVE '+Math.round(v.collective*100)+'% · MOUSE YAW / PITCH';
+  $('flightReadout').textContent='HELICOPTER · ALT '+Math.round(v.group.position.y)+' M · H-SPEED '+Math.round(Math.hypot(v.speed,v.lateralSpeed)*3.6)+' KM/H · ROTOR '+Math.round(v.rotorRpm*100/36)+'% · FUEL '+Math.round(v.fuel)+' L · '+(v.engineFailed?'ENGINE OUT / AUTOROTATION':'COLLECTIVE '+Math.round(v.collective*100)+'%');
   return;
  }
  $('flightAim').style.left=(innerWidth*(.5+v.aimX*.35))+'px';
@@ -3897,7 +3952,7 @@ function updateFlightHud(){
  const marker=$('flightPath'),visible=flightPoint.z<1&&flightPoint.z>-1&&Math.abs(flightPoint.x)<1.12&&Math.abs(flightPoint.y)<1.12;
  marker.style.display=visible?'block':'none';
  if(visible){marker.style.left=((flightPoint.x*.5+.5)*innerWidth)+'px';marker.style.top=((-flightPoint.y*.5+.5)*innerHeight)+'px';}
- $('flightReadout').textContent='FLIGHT PATH '+Math.round(v.speed*3.6)+' KM/H · '+Math.round(v.group.position.y)+' M · '+(v.stalled?'STALL':v.stallWarning?'STALL WARNING':'MOUSE AIM');
+ $('flightReadout').textContent='FLIGHT PATH '+Math.round(v.airspeed*3.6)+' KM/H · '+Math.round(v.group.position.y)+' M · RPM '+Math.round(v.engineRpm)+' · FUEL '+Math.round(v.fuel)+' L · FLAPS '+Math.round(v.flaps*100)+'% · '+(v.engineFailed?'ENGINE OUT':v.afterburner?'AFTERBURNER':v.stalled?'STALL':v.stallWarning?'STALL WARNING':'MOUSE AIM');
 }
 function resolveCameraPosition(focus,desired){
  if(!cameraCollisionEnabled||insideHouse)return desired;
@@ -4319,6 +4374,7 @@ addEventListener('keydown',e=>{
  if(e.code==='KeyR'&&!e.repeat){rescuePlayer();$('prompt').textContent='Moved to the nearest safe spot.';return;}
  if(e.code==='KeyJ'&&!e.repeat){e.preventDefault();showSystems(!$('worldSystems').classList.contains('show'));return;}
  if(e.code==='KeyC'&&!e.repeat)setCameraMode(camMode+1);
+ if(e.code==='KeyV'&&!e.repeat&&currentVehicle?.kind==='plane'){currentVehicle.flapsTarget=currentVehicle.flapsTarget>=.99?0:1;$('prompt').textContent=currentVehicle.flapsTarget?'Flaps extending':'Flaps retracting';return;}
  if(e.code==='KeyF'&&!e.repeat)useWaterTagger();
  if(e.code==='KeyP'&&!e.repeat)photographWildlife();
  if(e.code==='KeyG'&&!e.repeat)clearGPS();
