@@ -88,6 +88,24 @@ async function main() {
   assert.ok(dot2({ x: cameraForward.forwardX, z: cameraForward.forwardZ }, worldRightAtHeadingZero) > 0);
 
   // Camera poses initialize cleanly, then damp toward new targets independently of FPS.
+  const buildingTransitions = await import(pathToFileURL(path.join(__dirname, '..', 'building-transition.mjs')).href);
+  const enterPath = buildingTransitions.createDoorTransition('enter',
+    { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 2 },
+    { waypoints: [{ x: 0, y: 0, z: 1 }], switchAtWaypoint: 0, duration: 1, openingDelay: 0.2 });
+  const openingFrame = buildingTransitions.advanceDoorTransition(enterPath, 0.1);
+  assert.deepEqual(openingFrame.position, { x: 0, y: 0, z: 0 },
+    'the doorway should open before the character starts moving');
+  assert.equal(openingFrame.switchNow, false);
+  let doorwayCrossing = buildingTransitions.advanceDoorTransition(enterPath, 0.4);
+  assert.equal(doorwayCrossing.switchNow, true,
+    'interior/exterior visibility should switch when the character reaches the doorway waypoint');
+  assert.ok(Math.abs(doorwayCrossing.position.z - 1) < 0.0001,
+    'the transition should cross the doorway at its actual waypoint');
+  assert.ok(buildingTransitions.advanceDoorTransition(enterPath, 0.5).complete,
+    'the animated entry should complete at its destination');
+  assert.throws(() => buildingTransitions.createDoorTransition('enter',
+    { x: 0, y: 0, z: 0 }, { x: NaN, y: 0, z: 1 }), /finite XYZ/);
+
   const cameraState = createCameraDampingState();
   const initialPose = dampCameraPose(cameraState, { x: 0, y: 2, z: 0 }, { x: 0, y: 3, z: 5 }, 1 / 60);
   assert.deepEqual(initialPose.position, { x: 0, y: 2, z: 0 });
@@ -197,6 +215,9 @@ async function main() {
 
   assert.match(source, /from '\.\/camera-rig\.mjs'/);
   assert.match(source, /from '\.\/flight-physics\.mjs'/);
+  assert.match(source, /createDoorTransition\('enter'/);
+  assert.match(source, /function updateHouseTransition\(dt\)/);
+  assert.match(source, /approach the front door to enter/i);
   assert.match(source, /stepBox3DWorld\(dt\);/);
   assert.match(source, /computeAircraftForces\(/);
   assert.match(source, /computeHelicopterForces\(/);
