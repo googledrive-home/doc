@@ -21,6 +21,8 @@ int ow_physics_set_body_velocity(uint32_t world_handle,uint32_t body_handle,floa
 int ow_physics_set_body_transform(uint32_t world_handle,uint32_t body_handle,float x,float y,float z,float qx,float qy,float qz,float qw);
 int ow_physics_get_body_state(uint32_t world_handle,uint32_t body_handle,float* output14);
 int ow_physics_step_world(uint32_t world_handle,float frame_delta_seconds);
+int ow_physics_step_body_forces(uint32_t world_handle,uint32_t body_handle,float frame_delta_seconds,
+    float force_x,float force_y,float force_z,float torque_x,float torque_y,float torque_z);
 int ow_physics_step_car(uint32_t world_handle,uint32_t body_handle,float frame_delta_seconds,float throttle,float steering,float brake,float tyre_grip);
 int ow_physics_cast_ray(uint32_t world_handle,float origin_x,float origin_y,float origin_z,float translation_x,float translation_y,float translation_z,float* output8);
 int ow_physics_get_contact_counts(uint32_t world_handle,int* output3);
