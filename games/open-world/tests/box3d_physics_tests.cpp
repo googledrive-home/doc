@@ -1,0 +1,32 @@
+#include "box3d_vehicle_simulation.hpp"
+#include <cmath>
+#include <iostream>
+namespace {int failures=0;void check(bool ok,const char* why){if(!ok){std::cerr<<"FAILED: "<<why<<'\n';++failures;}}}
+int main(){
+    open_world::Box3DVehicleSimulation physics;
+    check(physics.initialize(),"Box3D world should initialize through its public API");
+    if(!physics.ready())return 1;
+    const auto ground=physics.createBox(0,-1,0,0,50,1,50,0,.9f,0,false);
+    const auto body=physics.createBox(0,5,0,0,.5f,.5f,.5f,20,.65f,.05f,true);
+    check(ground!=0,"static collision hull should be created");
+    check(body!=0,"dynamic rigid body should be created");
+    check(physics.applyForce(body,90,0,0),"force should be applied");
+    check(physics.applyTorque(body,0,8,0),"torque should be applied");
+    int steps=0;for(int frame=0;frame<180;++frame)steps+=physics.stepFrame(1.0f/60.0f);
+    check(steps==180,"fixed-step accumulator should advance once per 60 Hz frame");
+    open_world::Box3DBodyState state;
+    check(physics.getBodyState(body,state),"body position, orientation and velocities should be readable");
+    check(state.mass>0,"shape density should produce body mass");
+    check(state.y>.25f&&state.y<1.2f,"collision response should settle the body onto the ground");
+    check(state.x>.05f,"applied force should produce horizontal displacement");
+    check(std::abs(state.qy)>.0001f||std::abs(state.wy)>.0001f,"applied torque should produce angular motion");
+    float ray[OW_PHYSICS_RAY_RESULT_FLOATS]{};
+    check(physics.castRay(state.x,state.y+8,state.z,0,-20,0,ray),"ray query should execute");
+    check(ray[0]>.5f,"ray should hit the body or the ground");
+    check(physics.stepFrame(-.1f)<0,"negative frame time should be rejected");
+    check(physics.setTransform(body,2,4,3,.25f),"body transform should be set");
+    check(physics.setVelocity(body,0,0,0),"body velocity should be set");
+    check(physics.getBodyState(body,state)&&std::abs(state.x-2)<.001f,"teleport should update body position");
+    if(failures){std::cerr<<failures<<" Box3D integration test(s) failed.\n";return 1;}
+    std::cout<<"Open world Box3D integration tests passed.\n";return 0;
+}
