@@ -110,16 +110,37 @@ export async function loadBox3DPhysics(options = {}) {
     createAircraft(world, kind, type, x, y, z, yaw = 0) {
       check();
       const presets = kind === 'helicopter'
-        ? { halfX: 1.8, halfY: 0.9, halfZ: 4.6, mass: type === 'rescue' ? 2600 : 1750, offsetY: 1.05 }
+        ? { halfX: 1.9, halfY: 0.68, halfZ: 4.6, mass: type === 'rescue' ? 2600 : 1750, offsetY: 0.88 }
         : type === 'boeing737'
-          ? { halfX: 17.8, halfY: 3.6, halfZ: 18.5, mass: 62000, offsetY: 2.0 }
+          ? { halfX: 17.8, halfY: 1.35, halfZ: 19.5, mass: 62000, offsetY: 1.9 }
           : type === 'f16'
-            ? { halfX: 5.1, halfY: 1.25, halfZ: 7.8, mass: 9200, offsetY: 1.2 }
-            : { halfX: 5.6, halfY: 1.2, halfZ: 4.7, mass: 1110, offsetY: 1.15 };
+            ? { halfX: 5.1, halfY: 0.72, halfZ: 7.8, mass: 9200, offsetY: 1.0 }
+            : { halfX: 7.8, halfY: 0.76, halfZ: 5.6, mass: 1110, offsetY: 1.2 };
       const volume = 8 * presets.halfX * presets.halfY * presets.halfZ;
       const density = presets.mass / volume;
-      return createBoxNative(world, x, y + presets.offsetY, z, yaw,
+      const body = createBoxNative(world, x, y + presets.offsetY, z, yaw,
         presets.halfX, presets.halfY, presets.halfZ, density, 0.55, 0.01, 1);
+      if (!body) return 0;
+      const gear = kind === 'helicopter'
+        ? [{ x: -1.35, y: -0.68, z: -2.1, radius: 0.11 }, { x: 1.35, y: -0.68, z: -2.1, radius: 0.11 },
+           { x: -1.35, y: -0.68, z: 2.1, radius: 0.11 }, { x: 1.35, y: -0.68, z: 2.1, radius: 0.11 }]
+        : type === 'boeing737'
+          ? [{ x: -3.4, y: -1.55, z: -10.0, radius: 0.38 }, { x: 3.4, y: -1.55, z: -10.0, radius: 0.38 },
+             { x: -3.4, y: -1.55, z: 3.5, radius: 0.38 }, { x: 3.4, y: -1.55, z: 3.5, radius: 0.38 },
+             { x: 0, y: -1.55, z: 14.0, radius: 0.30 }]
+          : type === 'f16'
+            ? [{ x: -1.25, y: -0.85, z: -2.4, radius: 0.17 }, { x: 1.25, y: -0.85, z: -2.4, radius: 0.17 },
+               { x: 0, y: -0.85, z: 4.8, radius: 0.17 }]
+            : [{ x: -0.85, y: -0.92, z: 1.15, radius: 0.23 }, { x: 0.85, y: -0.92, z: 1.15, radius: 0.23 },
+               { x: 0, y: -0.92, z: -4.05, radius: 0.21 }];
+      for (const point of gear) {
+        if (!addSphereNative(world, body, point.x, point.y, point.z,
+          point.radius, 0, 0.72, 0.02)) {
+          destroyBodyNative(world, body);
+          return 0;
+        }
+      }
+      return body;
     },
 
     destroyBody(world, body) {
