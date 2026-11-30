@@ -259,3 +259,11 @@ The browser preview now uses one shared screen-relative direction convention acr
 - Mouse-right turns first-person, cockpit and orbit cameras toward screen-right.
 - Plane and helicopter mouse directors move right when the pointer moves right; mouse-up raises the flight director / helicopter nose.
 - The browser regression test executes the shared direction helpers over multiple camera headings and checks projected screen direction for each supported control path. It also verifies that the preview uses the tested helpers.
+
+
+## Camera controls and behaviour
+
+- The shared browser camera now damps both its world position and look target using frame-rate-independent exponential smoothing, including the split-screen camera.
+- Aircraft and helicopter chase cameras follow the full vehicle orientation through climbs and banks, and use a velocity-based look-ahead. Ordinary vehicle chase views widen slightly with speed and look gently ahead.
+- While seated in a plane or helicopter cockpit, hold **Alt** and move the mouse to look independently around the cockpit. Normal mouse movement remains assigned to flight controls.
+- Camera pitch limits avoid near-vertical singularities, and the existing building obstruction check remains active for external follow views.
