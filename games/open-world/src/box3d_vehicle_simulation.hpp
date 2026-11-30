@@ -41,6 +41,9 @@ public:
     int stepFrame(float dt,std::uint32_t body=0,float throttle=0,float steering=0,float brake=0,float grip=1){
         return ready()?ow_physics_step_car(world_,body,dt,throttle,steering,brake,grip):-1;
     }
+    int stepForces(std::uint32_t body,float dt,float fx,float fy,float fz,float tx,float ty,float tz){
+        return ready()?ow_physics_step_body_forces(world_,body,dt,fx,fy,fz,tx,ty,tz):-1;
+    }
     bool getBodyState(std::uint32_t body,Box3DBodyState& s)const{
         float o[OW_PHYSICS_BODY_STATE_FLOATS]{};
         if(!ready()||!ow_physics_get_body_state(world_,body,o))return false;
