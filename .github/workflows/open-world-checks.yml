@@ -1,5 +1,8 @@
 name: Open world checks
 
+permissions:
+  contents: write
+
 on:
   push:
     paths:
@@ -44,5 +47,48 @@ jobs:
           PY
           node --check /tmp/open-world-preview.mjs
 
+      - name: Check Box3D JavaScript facade syntax
+        run: node --check games/open-world/box3d-physics.mjs
+
       - name: Test browser vehicle and camera control directions
         run: node games/open-world/tests/browser-controls.test.cjs
+
+  build-webassembly:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pull request branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+
+      - name: Install Emscripten SDK
+        uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: latest
+
+      - name: Configure Box3D WebAssembly target
+        run: emcmake cmake -S games/open-world -B build/open-world-wasm -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+
+      - name: Build Box3D WebAssembly module
+        run: cmake --build build/open-world-wasm --target OpenWorldPhysicsWasm --parallel 2
+
+      - name: Verify generated WebAssembly loader
+        run: |
+          test -s games/open-world/box3d-physics-wasm.mjs
+          test -s games/open-world/box3d-physics-wasm.wasm
+          node --check games/open-world/box3d-physics-wasm.mjs
+
+      - name: Commit generated browser physics runtime to the PR branch
+        env:
+          TARGET_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add games/open-world/box3d-physics-wasm.mjs games/open-world/box3d-physics-wasm.wasm
+          if git diff --cached --quiet; then
+            echo "Generated Box3D WebAssembly runtime is already up to date."
+          else
+            git commit -m "Build Box3D WebAssembly browser runtime"
+            git push origin "HEAD:${TARGET_BRANCH}"
+          fi
