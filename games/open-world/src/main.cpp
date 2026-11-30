@@ -776,9 +776,12 @@ int main(){
     bool box3dReady=box3d.initialize();
     if(box3dReady){
         box3d.createBox(0.0f,-0.5f,0.0f,0.0f,2500.0f,0.5f,2500.0f,0.0f,0.9f,0.0f,false);
+        std::size_t staticBodyCount=0;
         for(const Building& building:gBuildings){
+            if(staticBodyCount>=1800)break;
             box3d.createBox(building.x,building.h*0.5f,building.z,0.0f,
                 building.w*0.5f,building.h*0.5f,building.d*0.5f,0.0f,0.8f,0.0f,false);
+            ++staticBodyCount;
         }
         vehicles[0].box3dBody=box3d.createCar(vehicles[0].position.x,vehicles[0].position.y,
             vehicles[0].position.z,vehicles[0].yaw);
