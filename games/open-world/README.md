@@ -284,7 +284,7 @@ The Emscripten workflow currently generates and commits the binary browser runti
 
 ## Flight systems and controls
 
-The browser player-aircraft path now has aircraft-specific fuel capacity and burn rates, fuel exhaustion and engine shutdown, engine start/stop (**I**), animated flap actuation (**V**), and an F-16 afterburner (**hold Shift with high throttle**). The 737 and F-16 have retractable landing-gear collision shapes as well as animated wheel/door assemblies (**B**); the Cessna uses fixed gear. Gear retraction is blocked until the aircraft is airborne and above the configured airspeed threshold. Fuel, engine state, flap state, gear state and the relevant helicopter collective/aircraft throttle values are written in save version 5; readers still accept versions 1–4.
+The browser player-aircraft path now has aircraft-specific fuel capacity and burn rates, fuel exhaustion and engine shutdown, engine start/stop (**I**), animated flap actuation (**V**), and an F-16 afterburner (**hold Shift with high throttle**). The 737 and F-16 have retractable landing-gear collision shapes as well as animated wheel/door assemblies (**B**); the Cessna uses fixed gear. Park at an airport fuel area and press **U** to refuel, then press **I** to restart. Gear retraction is blocked until the aircraft is airborne and above the configured airspeed threshold. Fuel, engine state, flap state, gear state and the relevant helicopter collective/aircraft throttle values are written in save version 5; readers still accept versions 1–4.
 
 ## Current scope of this overhaul
 
