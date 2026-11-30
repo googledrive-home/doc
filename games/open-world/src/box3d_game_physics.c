@@ -110,6 +110,13 @@ int ow_physics_apply_torque(uint32_t wh,uint32_t bh,float x,float y,float z){
     if(!b||!ow_finite(x)||!ow_finite(y)||!ow_finite(z))return 0;
     b3Body_ApplyTorque(b->id,(b3Vec3){x,y,z},true);return 1;
 }
+int ow_physics_set_body_damping(uint32_t wh,uint32_t bh,float linear,float angular){
+    OwBodySlot* b=ow_get_body(ow_get_world(wh),bh);
+    if(!b||!ow_finite(linear)||!ow_finite(angular)||linear<0.0f||angular<0.0f)return 0;
+    b3Body_SetLinearDamping(b->id,linear);
+    b3Body_SetAngularDamping(b->id,angular);
+    return 1;
+}
 int ow_physics_set_body_velocity(uint32_t wh,uint32_t bh,float vx,float vy,float vz,float wx,float wy,float wz){
     OwBodySlot* b=ow_get_body(ow_get_world(wh),bh);
     if(!b||!ow_finite(vx)||!ow_finite(vy)||!ow_finite(vz)||!ow_finite(wx)||!ow_finite(wy)||!ow_finite(wz))return 0;
