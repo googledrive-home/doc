@@ -1,3 +1,4 @@
+#include "box3d_vehicle_simulation.hpp"
 #include "world_layout.hpp"
 #include "save_system.hpp"
 #include "environment_system.hpp"
@@ -54,6 +55,8 @@ struct Vehicle {
     int paintId=0,engineUpgrade=0,tyreUpgrade=0,suspensionUpgrade=0;
     float aircraftPitch=0.0f,aircraftRoll=0.0f,aircraftVerticalSpeed=0.0f;
     float aircraftThrottle=0.0f,aircraftEngineRpm=0.0f;
+    std::uint32_t box3dBody=0;
+    float bodyPitch=0.0f,bodyRoll=0.0f;
     bool aircraftEngineOn=false,landingGearDown=true,flapsExtended=false;
 };
 struct Walker {
@@ -118,6 +121,8 @@ void drawCar(const Vehicle& v,Color base){
     rlPushMatrix();
     rlTranslatef(v.position.x,v.position.y,v.position.z);
     rlRotatef(v.yaw*RAD2DEG,0,1,0);
+    rlRotatef(v.bodyRoll*RAD2DEG,0,0,1);
+    rlRotatef(-v.bodyPitch*RAD2DEG,1,0,0);
     DrawCube({0,.70f,0},4.55f,.68f,2.05f,paint);
     // Hood and boot compress progressively as collision damage accumulates.
     DrawCube({-damage.bodyDent*.13f,1.10f-damage.hoodSag*.45f,.75f},
@@ -764,6 +769,21 @@ int main(){
     starterBoat.position={2100.0f,0.0f,-1700.0f};
     starterBoat.usable=true;
     vehicles.push_back(starterBoat);
+
+    // Box3D owns collision and rigid-body motion for the player car.
+    // Static collision is kept coarse: a ground slab and building hulls.
+    open_world::Box3DVehicleSimulation box3d;
+    bool box3dReady=box3d.initialize();
+    if(box3dReady){
+        box3d.createBox(0.0f,-0.5f,0.0f,0.0f,2500.0f,0.5f,2500.0f,0.0f,0.9f,0.0f,false);
+        for(const Building& building:gBuildings){
+            box3d.createBox(building.x,building.h*0.5f,building.z,0.0f,
+                building.w*0.5f,building.h*0.5f,building.d*0.5f,0.0f,0.8f,0.0f,false);
+        }
+        vehicles[0].box3dBody=box3d.createCar(vehicles[0].position.x,vehicles[0].position.y,
+            vehicles[0].position.z,vehicles[0].yaw);
+        if(vehicles[0].box3dBody==0)box3dReady=false;
+    }
 
     std::vector<Walker> walkers;
     for(int i=0;i<40;++i){
