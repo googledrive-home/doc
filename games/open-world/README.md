@@ -300,3 +300,14 @@ The following items remain incomplete and should not be inferred from the curren
 ## Verification record
 
 The latest native/browser workflow run completed successfully: the native game and tests built, **18/18 CTest tests passed**, the camera/flight/Box3D facade and browser preview passed JavaScript syntax checks, and the browser controls/flight-force regression suite passed. The separate Emscripten job previously succeeded in configuring and building the pinned Box3D WebAssembly target, checking the generated loader and `.wasm` file, uploading the artifact and committing the generated runtime. A live browser/GPU session and FPS benchmark have not been performed.
+
+
+## Door exits, animation and smoother vehicle dynamics
+
+- Leaving a home or commercial building takes priority over nearby drawer/cupboard interactions. The E prompt uses that same priority, so furniture cannot steal the exit action.
+- Entry and exit motion follows the doorway path, turns toward the path direction and plays a distance-driven walk cycle. Exiting faces outward and clears the threshold before restoring the building shell.
+- Door opening/closing uses frame-rate-independent easing. Visibility changes at the exact threshold crossing and unused frame time is carried forward instead of snapping the player backwards.
+- Box3D supplies interpolated render poses between fixed 60 Hz simulation steps. Forces remain based on authoritative fixed-step states while browser rendering uses the interpolated pose.
+- Car body dimensions, mass and wheel-contact placement are class-specific for sedans, sports cars, taxis/police, SUVs, pickups, vans, emergency vehicles, trucks, buses and coaches.
+- The car solver uses mass-scaled drive/braking/grip and a bounded bicycle-model yaw target with angular-rate feedback. Browser steering and pedal inputs are eased into the fixed-step solver.
+

@@ -2771,13 +2771,13 @@ function enterHouse(house){
  const floorY=house.isHouse||house.type!=='apartments'?0:(house.currentFloor-1)*3.6;
  const start=player.group.position.clone();
  const frontApproach=new THREE.Vector3(house.x,0,frontZ-.15);
- const doorwayInside=new THREE.Vector3(house.x,0,house.z+house.d*.5-.35);
+ const doorwayInside=new THREE.Vector3(house.x,0,house.z+house.d*.5-.9);
  const target=new THREE.Vector3(house.x,floorY,house.z+1.2);
  houseDoorTarget=1;yaw=Math.PI;pitch=.12;cameraOrbitYaw=0;cameraOrbitPitch=-.12;
  player.group.visible=true;player.group.rotation.y=Math.PI;
  houseTransition={
   path:createDoorTransition('enter',start,target,{waypoints:[frontApproach,doorwayInside],switchAtWaypoint:1,duration:1.12,openingDelay:.22}),
-  house,interior,floorY
+  house,interior,floorY,gaitPhase:0
  };
  $('prompt').textContent='Opening door · entering '+(house.isHouse?'home':house.type==='apartments'?'apartment':'building');
 }
@@ -2789,20 +2789,35 @@ function exitHouse(){
  const floorY=house.isHouse||house.type!=='apartments'?0:(house.currentFloor-1)*3.6;
  const start=player.group.position.clone();
  const innerDoor=new THREE.Vector3(house.x-1.1,floorY,house.z+7.2);
- const doorwayInside=new THREE.Vector3(house.x,0,house.z+house.d*.5-.35);
- const doorwayOutside=new THREE.Vector3(house.x,0,house.z+house.d*.5+.85);
- const target=new THREE.Vector3(house.x,0,house.z+house.d*.5+3.2);
+ const doorwayInside=new THREE.Vector3(house.x,0,house.z+house.d*.5-.9);
+ const doorwayOutside=new THREE.Vector3(house.x,0,house.z+house.d*.5+1.35);
+ const target=new THREE.Vector3(house.x,0,house.z+house.d*.5+3.7);
  houseTransition={
   path:createDoorTransition('exit',start,target,{waypoints:[innerDoor,doorwayInside,doorwayOutside],switchAtWaypoint:2,duration:1.08,openingDelay:.18}),
   house,interior,floorY
  };
- player.group.visible=true;player.group.rotation.y=Math.PI;
+ yaw=0;pitch=.12;cameraOrbitYaw=0;cameraOrbitPitch=-.12;
+ player.group.visible=true;player.group.rotation.y=0;
+ houseTransition.gaitPhase=0;
  $('prompt').textContent='Opening exit door · leaving building';
 }
 function updateHouseTransition(dt){
  if(!houseTransition)return;
- const transition=houseTransition,result=advanceDoorTransition(transition.path,dt);
+ const transition=houseTransition,previous=player.group.position.clone();
+ const result=advanceDoorTransition(transition.path,dt);
  player.group.position.set(result.position.x,result.position.y,result.position.z);
+ const travelled=previous.distanceTo(player.group.position);
+ if(travelled>1e-4){
+  const direction=result.direction||{x:0,y:0,z:1};
+  const facing=Math.atan2(direction.x,direction.z);
+  const delta=Math.atan2(Math.sin(facing-player.group.rotation.y),Math.cos(facing-player.group.rotation.y));
+  player.group.rotation.y+=delta*(1-Math.exp(-dt*14));
+  transition.gaitPhase=(transition.gaitPhase||0)+travelled*2.2;
+ }
+ const gaitSpeed=dt>1e-5?clamp(travelled/dt/3.8,0,1):0;
+ const stride=Math.sin(transition.gaitPhase||0)*.5*gaitSpeed;
+ player.leftLeg.rotation.x=stride;player.rightLeg.rotation.x=-stride;
+ player.leftArm.rotation.x=-stride*.62;player.rightArm.rotation.x=stride*.62;
  if(result.switchNow){
   if(result.kind==='enter'){
    setBuildingVisible(transition.house,false);
@@ -2833,13 +2848,14 @@ function updateHouseTransition(dt){
 }
 let exteriorDoorAutoClose=0;
 function updateHouseDoor(dt){
- houseDoorAngle=lerp(houseDoorAngle,houseDoorTarget,Math.min(1,dt*8));
+ const doorBlend=1-Math.exp(-dt*9);
+ houseDoorAngle=lerp(houseDoorAngle,houseDoorTarget,doorBlend);
  if(houseDoorPivot)houseDoorPivot.rotation.y=-houseDoorAngle*1.25;
  if(exteriorDoorAutoClose>0){
   exteriorDoorAutoClose=Math.max(0,exteriorDoorAutoClose-dt);
   if(exteriorDoorAutoClose===0)exteriorDoorTarget=0;
  }
- exteriorDoorAngle=lerp(exteriorDoorAngle,exteriorDoorTarget,Math.min(1,dt*8));
+ exteriorDoorAngle=lerp(exteriorDoorAngle,exteriorDoorTarget,doorBlend);
  if(exteriorDoorPivot)exteriorDoorPivot.rotation.y=-exteriorDoorAngle*1.35;
  if(exteriorDoor&&exteriorDoorAutoClose===0&&exteriorDoorTarget===0&&exteriorDoorAngle<.01)clearExteriorDoor();
 }
@@ -3136,17 +3152,18 @@ function interiorPrompt(){
   const d=Math.hypot(px-item.x,pz-item.z);
   if(d<bestDistance){best=item;bestDistance=d;}
  }
+ if(Math.hypot(px+1.1,pz-7.2)<2.15)return 'E · leave building';
  if(best){
   const verb=best.type==='pickup'?'pick up':best.type==='store'?'browse':best.open?'close':'open';
   return 'E · '+verb+' '+best.label;
  }
- if(Math.hypot(px+1.1,pz-7.2)<2.0)return 'E · leave building';
  return 'Inside '+(insideHouse.isHouse?'home':'building')+' · E near a drawer, window, item or exit';
 }
 function interactInterior(){
  if(!insideHouse)return false;
  const owner=insideHouse.isHouse?houseInterior:publicInterior;
  const px=player.group.position.x-insideHouse.x,pz=player.group.position.z-insideHouse.z;
+ if(Math.hypot(px+1.1,pz-7.2)<2.15){exitHouse();return true;}
  let best=null,bestDistance=2.65;
  for(const item of interiorInteractables){
   if(item.owner!==owner||item.used||(item.variantGroup&&!item.variantGroup.visible))continue;
@@ -3155,7 +3172,6 @@ function interactInterior(){
   if(d<bestDistance){best=item;bestDistance=d;}
  }
  if(!best){
-  if(Math.hypot(px+1.1,pz-7.2)<2.0){exitHouse();return true;}
   $('prompt').textContent='Move closer to a drawer, window, cupboard or exit door';
   return true;
  }
@@ -3573,7 +3589,7 @@ function updateVehicle(v,dt,now){
  if(v.kind==='car'&&v.model.doorPivots){
   v.model.doorPivots.forEach((door,i)=>{
    const target=(v.doorTarget||0)*(i===0?-.82:.82);
-   door.rotation.y=lerp(door.rotation.y,target,Math.min(1,dt*6));
+   door.rotation.y=lerp(door.rotation.y,target,1-Math.exp(-dt*8));
   });
  }
  if(v.kind==='train'&&v.railAuto&&v!==currentVehicle)updateRailTrain(v,dt,false);
@@ -3753,9 +3769,14 @@ function updateVehicle(v,dt,now){
   const surfaceGrip=weather==='storm'?.58:weather==='rain'?.72:weather==='fog'?.94:1;
   const tyreGrip=(assist?1:clamp(1-v.damage*.004,.52,1))*
    clamp(surfaceGrip+(v.tyreLevel||0)*.055,.55,1.12);
-  v.physicsControls={throttle:throttleInput,steering:steer,brake:braking?1:0,grip:tyreGrip};
-  const steeringAngle=steer*lerp(.58,.2,clamp(speedAbs/48,0,1));
-  v.lean=lerp(v.lean,-steer*clamp(speedAbs/38,0,.08),dt*5);
+  v.physicsControls=v.physicsControls||{throttle:0,steering:0,brake:0,grip:tyreGrip};
+  const inputBlend=1-Math.exp(-dt*13);
+  v.physicsControls.throttle=lerp(v.physicsControls.throttle,throttleInput,inputBlend);
+  v.physicsControls.steering=lerp(v.physicsControls.steering,steer,inputBlend);
+  v.physicsControls.brake=lerp(v.physicsControls.brake,braking?1:0,inputBlend);
+  v.physicsControls.grip=lerp(v.physicsControls.grip,tyreGrip,inputBlend);
+  const steeringAngle=v.physicsControls.steering*lerp(.52,.18,clamp(speedAbs/48,0,1));
+  v.lean=lerp(v.lean,-v.physicsControls.steering*clamp(speedAbs/38,0,.065),inputBlend);
   for(const wheel of v.model.wheels)wheel.rotation.x-=v.speed*dt*2.25;
   for(const pivot of v.model.frontPivots)pivot.rotation.y=steeringAngle;
   v.model.steeringWheel.rotation.z=steeringAngle;
@@ -3814,7 +3835,8 @@ function attachBox3DBody(vehicle){
  const p=vehicle.group.position,q=vehicle.group.quaternion.clone();
  let body=0,offsetY=0;
  if(vehicle.kind==='car'){
-  body=box3dRuntime.createCar(box3dWorld,p.x,p.y,p.z,vehicle.yaw);offsetY=.76;
+  const chassis=box3dRuntime.createCar(box3dWorld,p.x,p.y,p.z,vehicle.yaw,vehicle.vehicleType||'car');
+  body=chassis?.body||0;offsetY=chassis?.offsetY??.76;
  }else{
   const type=vehicle.kind==='plane'?vehicle.planeType:vehicle.vehicleType;
   body=box3dRuntime.createAircraft(box3dWorld,vehicle.kind,type,p.x,p.y,p.z,vehicle.yaw);
@@ -3906,7 +3928,7 @@ async function initializeBox3DPhysics(){
 function syncBox3DBodies(){
  if(!box3dPhysicsReady)return;
  for(const vehicle of box3dBodies){
-  const state=box3dRuntime.readBodyState(box3dWorld,vehicle.physicsBody);
+  const state=box3dRuntime.readInterpolatedBodyState(box3dWorld,vehicle.physicsBody);
   if(!state)continue;
   vehicle.group.position.set(state.position.x,state.position.y-vehicle.physicsYOffset,state.position.z);
   vehicle.group.quaternion.set(state.quaternion.x,state.quaternion.y,state.quaternion.z,state.quaternion.w);

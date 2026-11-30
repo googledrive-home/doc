@@ -31,6 +31,7 @@ export async function loadBox3DPhysics(options = {}) {
   const setTransformNative = bind('ow_physics_set_body_transform',
     ['number','number','number','number','number','number','number','number','number']);
   const getStateNative = bind('ow_physics_get_body_state', ['number','number','number']);
+  const getInterpolatedStateNative = bind('ow_physics_get_body_state_interpolated', ['number','number','number']);
   const stepWorldNative = bind('ow_physics_step_world', ['number','number']);
   const stepForcesNative = bind('ow_physics_step_body_forces',
     ['number','number','number','number','number','number','number','number','number']);
@@ -89,29 +90,45 @@ export async function loadBox3DPhysics(options = {}) {
         spec.density || 0, spec.friction ?? 0.8, spec.restitution ?? 0.02) !== 0;
     },
 
-    createCar(world, x, y, z, yaw = 0) {
+    createCar(world, x, y, z, yaw = 0, vehicleType = 'car') {
       check();
-      // Box chassis sized to the existing Three.js car; wheel spheres are collision
-      // geometry on the same rigid body, not independently simulated wheel bodies.
-      const body = createBoxNative(world, x, y + 0.76, z, yaw,
-        1.05, 0.44, 2.2, 145, 0.86, 0.035, 1);
-      if (!body) return 0;
-      setDampingNative(world, body, 0.06, 0.48);
-      const wheel = { radius: 0.34, density: 0, friction: 0.98, restitution: 0.015 };
-      const placements = [
-        { x: -0.76, y: -0.36, z: -1.38 },
-        { x:  0.76, y: -0.36, z: -1.38 },
-        { x: -0.76, y: -0.36, z:  1.38 },
-        { x:  0.76, y: -0.36, z:  1.38 }
+      const type=String(vehicleType||'car').toLowerCase();
+      const profiles={
+        car:{halfX:1.02,halfY:.43,halfZ:2.15,mass:1350,wheelRadius:.34},
+        sedan:{halfX:1.02,halfY:.43,halfZ:2.15,mass:1350,wheelRadius:.34},
+        taxi:{halfX:1.04,halfY:.45,halfZ:2.18,mass:1450,wheelRadius:.35},
+        police:{halfX:1.06,halfY:.48,halfZ:2.2,mass:1550,wheelRadius:.36},
+        sports:{halfX:1.02,halfY:.39,halfZ:2.24,mass:1420,wheelRadius:.33},
+        electric:{halfX:1.04,halfY:.45,halfZ:2.18,mass:1680,wheelRadius:.35},
+        suv:{halfX:1.1,halfY:.62,halfZ:2.42,mass:2250,wheelRadius:.42},
+        pickup:{halfX:1.12,halfY:.62,halfZ:2.55,mass:2450,wheelRadius:.43},
+        van:{halfX:1.18,halfY:.78,halfZ:2.85,mass:2950,wheelRadius:.44},
+        ambulance:{halfX:1.2,halfY:.8,halfZ:2.92,mass:3300,wheelRadius:.45},
+        truck:{halfX:1.3,halfY:.92,halfZ:3.55,mass:6800,wheelRadius:.49},
+        garbage:{halfX:1.34,halfY:1.05,halfZ:3.8,mass:8200,wheelRadius:.5},
+        fire:{halfX:1.34,halfY:1.02,halfZ:3.95,mass:8500,wheelRadius:.5},
+        bus:{halfX:1.3,halfY:1.25,halfZ:4.85,mass:10500,wheelRadius:.52},
+        coach:{halfX:1.35,halfY:1.38,halfZ:5.55,mass:13500,wheelRadius:.54}
+      };
+      const profile=profiles[type]||profiles.car;
+      const {halfX,halfY,halfZ,mass,wheelRadius}=profile;
+      const offsetY=halfY+wheelRadius-.02,density=mass/(8*halfX*halfY*halfZ);
+      const body=createBoxNative(world,x,y+offsetY,z,yaw,halfX,halfY,halfZ,density,.78,.005,1);
+      if(!body)return 0;
+      setDampingNative(world,body,.045,.82);
+      const wheel={radius:wheelRadius,density:0,friction:.92,restitution:0};
+      const wheelX=halfX*.72,wheelY=-halfY+.08,wheelZ=halfZ*.66;
+      const placements=[
+        {x:-wheelX,y:wheelY,z:-wheelZ},{x:wheelX,y:wheelY,z:-wheelZ},
+        {x:-wheelX,y:wheelY,z:wheelZ},{x:wheelX,y:wheelY,z:wheelZ}
       ];
-      for (const position of placements) {
-        if (!addSphereNative(world, body, position.x, position.y, position.z,
-          wheel.radius, wheel.density, wheel.friction, wheel.restitution)) {
-          destroyBodyNative(world, body);
-          return 0;
+      for(const position of placements){
+        if(!addSphereNative(world,body,position.x,position.y,position.z,wheel.radius,
+          wheel.density,wheel.friction,wheel.restitution)){
+          destroyBodyNative(world,body);return 0;
         }
       }
-      return body;
+      return {body,offsetY};
     },
 
     createAircraft(world, kind, type, x, y, z, yaw = 0) {
@@ -200,6 +217,20 @@ export async function loadBox3DPhysics(options = {}) {
     readBodyState(world, body) {
       check();
       if (!getStateNative(world, body, statePointer)) return null;
+      const start = statePointer >>> 2;
+      const values = Module.HEAPF32.subarray(start, start + STATE_FLOATS);
+      return {
+        position: { x: values[0], y: values[1], z: values[2] },
+        quaternion: { x: values[3], y: values[4], z: values[5], w: values[6] },
+        velocity: { x: values[7], y: values[8], z: values[9] },
+        angularVelocity: { x: values[10], y: values[11], z: values[12] },
+        mass: values[13]
+      };
+    },
+
+    readInterpolatedBodyState(world, body) {
+      check();
+      if (!getInterpolatedStateNative(world, body, statePointer)) return null;
       const start = statePointer >>> 2;
       const values = Module.HEAPF32.subarray(start, start + STATE_FLOATS);
       return {

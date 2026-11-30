@@ -125,6 +125,18 @@ async function main() {
   let completedExit;
   for (let frame = 0; frame < 3; frame++) completedExit = buildingTransitions.advanceDoorTransition(exitPath, 0.1);
   assert.equal(completedExit.complete, true, 'the exit transition should finish at the outdoor destination');
+  const continuityPath=buildingTransitions.createDoorTransition('exit',
+    {x:0,y:0,z:2},{x:0,y:0,z:0},
+    {waypoints:[{x:0,y:0,z:1.5},{x:0,y:0,z:.5}],switchAtWaypoint:1,duration:.8,openingDelay:.1});
+  let threshold;
+  for(let frame=0;frame<5;frame++)threshold=buildingTransitions.advanceDoorTransition(continuityPath,.1);
+  assert.equal(threshold.switchNow,true,'visibility should switch at the doorway crossing');
+  assert.ok(Math.abs(threshold.position.z-.5)<.0001,'character should be at the doorway threshold');
+  const continued=buildingTransitions.advanceDoorTransition(continuityPath,.016);
+  assert.ok(continued.position.z<=threshold.position.z+1e-6,'exit path should continue without snapping backwards');
+  const exitInteraction=source.slice(source.indexOf('function interactInterior'),source.indexOf('function buildHouseInterior'));
+  assert.ok(exitInteraction.indexOf('exitHouse();return true;')<exitInteraction.indexOf('let best=null,bestDistance=2.65;'),
+    'exit interaction must be prioritized over nearby furniture');
 
 
   const cameraState = createCameraDampingState();
@@ -237,6 +249,9 @@ async function main() {
   assert.match(source, /from '\.\/camera-rig\.mjs'/);
   assert.match(source, /from '\.\/flight-physics\.mjs'/);
   assert.match(source, /createDoorTransition\('enter'/);
+  assert.match(source, /readInterpolatedBodyState\(box3dWorld,vehicle\.physicsBody\)/);
+  assert.match(source, /physicsControls\.steering=lerp\(v\.physicsControls\.steering,steer,inputBlend\)/);
+  assert.match(source, /transition\.gaitPhase=\(transition\.gaitPhase\|\|0\)\+travelled\*2\.2/);
   assert.match(source, /function updateHouseTransition\(dt\)/);
   assert.match(source, /approach the front door to enter/i);
   assert.match(source, /stepBox3DWorld\(dt\);/);
