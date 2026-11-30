@@ -16,10 +16,12 @@ export function createDoorTransition(kind,start,end,options={}){
  const duration=Number.isFinite(options.duration)?clamp(options.duration,.35,3):1.05;
  const openingDelay=Number.isFinite(options.openingDelay)?clamp(options.openingDelay,0,duration*.65):.22;
  let switchAt=Number.isFinite(options.switchAt)?clamp(options.switchAt,.1,.9):.52;
+ let switchPoint=null;
  if(Number.isInteger(options.switchAtWaypoint)&&options.switchAtWaypoint>=0&&options.switchAtWaypoint<waypoints.length&&totalLength>1e-6){
   switchAt=clamp(lengths[options.switchAtWaypoint+1]/totalLength,.05,.95);
+  switchPoint={...points[options.switchAtWaypoint+1]};
  }
- return {kind,points,lengths,totalLength,duration,openingDelay,switchAt,elapsed:0,switched:false,complete:false};
+ return {kind,points,lengths,totalLength,duration,openingDelay,switchAt,switchPoint,elapsed:0,switched:false,complete:false};
 }
 
 export function advanceDoorTransition(state,deltaSeconds){
@@ -35,9 +37,12 @@ export function advanceDoorTransition(state,deltaSeconds){
  const segmentLength=state.lengths[segment+1]-state.lengths[segment];
  const local=segmentLength>1e-8?clamp((along-state.lengths[segment])/segmentLength,0,1):1;
  const a=state.points[segment],b=state.points[segment+1];
- const position={x:a.x+(b.x-a.x)*local,y:a.y+(b.y-a.y)*local,z:a.z+(b.z-a.z)*local};
+ let position={x:a.x+(b.x-a.x)*local,y:a.y+(b.y-a.y)*local,z:a.z+(b.z-a.z)*local};
  const switchNow=!state.switched&&eased+1e-9>=state.switchAt;
- if(switchNow)state.switched=true;
+ if(switchNow){
+  state.switched=true;
+  if(state.switchPoint)position={...state.switchPoint};
+ }
  state.complete=state.elapsed>=state.duration-1e-8;
  if(state.complete)state.elapsed=state.duration;
  return {position,travel,eased,switchNow,complete:state.complete,kind:state.kind};
