@@ -4168,8 +4168,35 @@ function renderViews(dt=1/60){
  renderer.setViewport(leftWidth,0,rightWidth,innerHeight);renderer.setScissor(leftWidth,0,rightWidth,innerHeight);renderer.render(scene,cameraTwo);
  renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);
 }
+
+let openWorldFrameFaultReported=false;
+function reportOpenWorldFrameFault(error){
+ if(openWorldFrameFaultReported)return;
+ openWorldFrameFaultReported=true;
+ console.error('Open World frame error:',error);
+ const banner=document.createElement('div');
+ banner.id='openWorldFrameFault';
+ banner.setAttribute('role','status');
+ banner.style.cssText='position:fixed;left:12px;right:12px;top:54px;z-index:99999;padding:10px 12px;border:1px solid #e2a66a;border-radius:9px;background:#241b15ed;color:#ffe0bd;font:700 11px/1.4 system-ui;pointer-events:none;box-shadow:0 8px 28px #0008';
+ const detail=String(error&&error.message||error||'Unknown error').split('\\n')[0].slice(0,220);
+ banner.textContent='Open World hit a simulation error; keeping the 3D view alive. '+detail;
+ document.body.appendChild(banner);
+}
+function renderOpenWorldFallbackFrame(){
+ const target=currentVehicle?.group?.position||player.group.position;
+ camera.position.set(target.x-13,target.y+8,target.z-17);
+ camera.up.set(0,1,0);
+ camera.lookAt(target.x,target.y+1,target.z);
+ camera.aspect=Math.max(1,innerWidth)/Math.max(1,innerHeight);
+ camera.updateProjectionMatrix();
+ renderer.setScissorTest(false);
+ renderer.setViewport(0,0,innerWidth,innerHeight);
+ renderer.render(scene,camera);
+}
+
 function tick(now){
  requestAnimationFrame(tick);if(paused||$('settings').classList.contains('show')||$('missions').classList.contains('show')||$('worldSystems').classList.contains('show')||$('vehicleSpawn').classList.contains('show')||$('shopPanel').classList.contains('show')){lastFrame=now;return;}
+ try{
  const dt=Math.min((now-lastFrame)/1000,.1);lastFrame=now;trafficClock+=dt;trafficSpawnClock+=dt;
  if(trafficSpawnClock>=5){ensureTrafficNearPlayer();trafficSpawnClock=0;}
  buildingLodClock+=dt;if(buildingLodClock>.7){updateBuildingLOD();buildingLodClock=0;}
@@ -4248,6 +4275,12 @@ function tick(now){
     if(Math.abs(next-adaptivePixelRatio)>.005){adaptivePixelRatio=next;renderer.setPixelRatio(adaptivePixelRatio);renderer.setSize(innerWidth,innerHeight);}
    }
    fpsWindow=0;fpsFrames=0;}
+
+ }catch(error){
+  reportOpenWorldFrameFault(error);
+  try{renderOpenWorldFallbackFrame();}
+  catch(renderError){console.error('Open World fallback render failed:',renderError);}
+ }
 }
 function zoneName(x,z){
  if(Math.hypot(x-2070,z-860)<250)return 'SKATE PARK';
@@ -4457,7 +4490,23 @@ if(missionState.active){const mission=missionDefinitions[missionState.id];$('mis
 addEventListener('beforeunload',saveProgress);
 $('loadbar').style.width='100%';
 updateBuildingLOD();updateForestLOD();
-setTimeout(()=>$('loading').style.display='none',550);
+// Draw the first frame before waiting for the animation loop. This also gives
+// the iframe a visible world if a later simulation update throws.
+try{updateCamera(1/60);renderViews(1/60);}
+catch(error){
+ reportOpenWorldFrameFault(error);
+ try{renderOpenWorldFallbackFrame();}
+ catch(renderError){console.error('Open World initial fallback render failed:',renderError);}
+}
+setTimeout(()=>{
+ $('loading').style.display='none';
+ if(renderer.info.render.frame===0){
+  const error=new Error('No WebGL frame has been drawn yet. The browser may have blocked the renderer.');
+  reportOpenWorldFrameFault(error);
+  try{renderOpenWorldFallbackFrame();}
+  catch(renderError){console.error('Open World watchdog render failed:',renderError);}
+ }
+},550);
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
 requestAnimationFrame(tick);
 </script>
