@@ -259,3 +259,64 @@ The browser preview now uses one shared screen-relative direction convention acr
 - Mouse-right turns first-person, cockpit and orbit cameras toward screen-right.
 - Plane and helicopter mouse directors move right when the pointer moves right; mouse-up raises the flight director / helicopter nose.
 - The browser regression test executes the shared direction helpers over multiple camera headings and checks projected screen direction for each supported control path. It also verifies that the preview uses the tested helpers.
+
+
+## Camera controls and behaviour
+
+- The shared browser camera now damps both its world position and look target using frame-rate-independent exponential smoothing, including the split-screen camera.
+- Aircraft and helicopter chase cameras follow the full vehicle orientation through climbs and banks, and use a velocity-based look-ahead. Ordinary vehicle chase views widen slightly with speed and look gently ahead.
+- While seated in a plane or helicopter cockpit, hold **Alt** and move the mouse to look independently around the cockpit. Normal mouse movement remains assigned to flight controls.
+- Camera pitch limits avoid near-vertical singularities, and the existing building obstruction check remains active for external follow views.
+
+
+## Box3D simulation integration
+
+The game now pins the Box3D dependency to commit `01a978521ee999f59c946bfd90878d639e040ace` from `googledrive-home/physicsengine` through CMake FetchContent. Its MIT licence remains with the dependency; the game-facing adapter files are also marked MIT.
+
+- `src/box3d_game_physics.c` is the shared C ABI over Box3D's public world, rigid-body, shape, force, torque, state, raycast and contact-event APIs.
+- `src/box3d_vehicle_simulation.hpp` exposes a small C++17 owner for the native game. The native starter car now uses a Box3D chassis, tyre contact shapes, the fixed-step world and coarse static ground/building collision; its old per-frame car motion path is bypassed for that body.
+- The browser preview uses `box3d-physics.mjs` to load the generated `box3d-physics-wasm.mjs/.wasm` module, transfer states through typed arrays, and step the same pinned engine. The 5 km ground plane and capped coarse building hulls are static; player cars, aircraft and helicopters use dynamic bodies.
+- Box3D uses a 60 Hz accumulator with four solver substeps. Aircraft lift, drag, thrust and control torques, and helicopter collective, cyclic, rotor lift, aerodynamic drag and simplified autorotation, are calculated in `flight-physics.mjs` in SI units and applied through the body-force step interface.
+- Car collision shapes, aircraft landing-gear contact spheres and helicopter skid/contact spheres are grouped onto their respective rigid bodies. Per-class damping prevents the aircraft and helicopter angular response from inheriting the high damping used for road vehicles.
+- The browser controls test now checks camera damping and pure aircraft/helicopter force-model behaviour in addition to the existing movement-direction regressions. The CI workflow includes syntax checks for the camera, flight and WebAssembly facade modules and a separate Emscripten build job.
+
+The Emscripten workflow currently generates and commits the binary browser runtime to the pull-request branch. If GitHub marks a run as `action_required`, repository permissions or workflow approval must be resolved before treating that run as a complete CI pass. A real browser/GPU play-test is not substituted by the native tests or the WebAssembly compile.
+
+## Building entry and exit
+
+House and commercial-building entrances now use a timed, multi-waypoint door transition rather than instantly teleporting the player. The exterior door opens first, the player walks along a path through the actual doorway, the exterior/interior visibility changes at the doorway waypoint, and the transition completes at the interior entry point. Exiting reverses the process and restores the building shell only after the player reaches the outside threshold. Exterior and interior door hinges use smooth opening/closing motion. **E** now requires the player to approach the front door rather than entering a building from a distance.
+
+## Flight systems and controls
+
+The browser player-aircraft path now has aircraft-specific fuel capacity and burn rates, fuel exhaustion and engine shutdown, engine start/stop (**I**), animated flap actuation (**V**), and an F-16 afterburner (**hold Shift with high throttle**). The 737 and F-16 have retractable landing-gear collision shapes as well as animated wheel/door assemblies (**B**); the Cessna uses fixed gear. Park at an airport fuel area and press **U** to refuel, then press **I** to restart. Gear retraction is blocked until the aircraft is airborne and above the configured airspeed threshold. Fuel, engine state, flap state, gear state and the relevant helicopter collective/aircraft throttle values are written in save version 5; readers still accept versions 1–4.
+
+## Current scope of this overhaul
+
+This branch is a significant staged implementation, not yet the entire overhaul in the original request. The Box3D rigid-body authority currently covers the native starter car and the browser's player cars, planes and helicopters. Browser aircraft force models include lift, parasitic and induced drag, thrust, stall response, altitude-density changes, flaps and F-16 afterburner thrust; helicopter force models include collective/rotor spool, cyclic, yaw, ground effect and a simplified autorotation contribution. Other native road vehicles, boats, trains, traffic, NPCs and world objects retain their pre-existing movement systems.
+
+The following items remain incomplete and should not be inferred from the current changes: retractable gear and physical engine/rotor integration in the native C++ game; fully validated aircraft handling/performance calibration; tire/suspension/joint-based road-vehicle dynamics; fully animated aircraft entry/exit; detailed cockpit instrumentation; fuel purchase pricing and service-economy accounting (the current browser airport fuel stands refill aircraft directly); further building-transition polish and expanded functional interiors; redesigned district environments; broader NPC schedules and traffic signalling; new missions/audio; and a live browser/GPU play-test and frame-rate benchmark. The browser fallback remains enabled when WebAssembly cannot load. Existing saves are migrated by retaining support for versions 1–4 and storing additional aircraft state in version 5.
+
+
+## Verification record
+
+The latest native/browser workflow run completed successfully: the native game and tests built, **18/18 CTest tests passed**, the camera/flight/Box3D facade and browser preview passed JavaScript syntax checks, and the browser controls/flight-force regression suite passed. The separate Emscripten job previously succeeded in configuring and building the pinned Box3D WebAssembly target, checking the generated loader and `.wasm` file, uploading the artifact and committing the generated runtime. A live browser/GPU session and FPS benchmark have not been performed.
+
+
+## Door exits, animation and smoother vehicle dynamics
+
+- Leaving a home or commercial building takes priority over nearby drawer/cupboard interactions. The E prompt uses that same priority, so furniture cannot steal the exit action.
+- Entry and exit motion follows the doorway path, turns toward the path direction and plays a distance-driven walk cycle. Exiting faces outward and clears the threshold before restoring the building shell.
+- Door opening/closing uses frame-rate-independent easing. Visibility changes at the exact threshold crossing and unused frame time is carried forward instead of snapping the player backwards.
+- Box3D supplies interpolated render poses between fixed 60 Hz simulation steps. Forces remain based on authoritative fixed-step states while browser rendering uses the interpolated pose.
+- Car body dimensions, mass and wheel-contact placement are class-specific for sedans, sports cars, taxis/police, SUVs, pickups, vans, emergency vehicles, trucks, buses and coaches.
+- The car solver uses mass-scaled drive/braking/grip and a bounded bicycle-model yaw target with angular-rate feedback. Browser steering and pedal inputs are eased into the fixed-step solver.
+
+
+
+## Final input and traffic-car polish
+
+- Cars taken from traffic are now attached to the same Box3D rigid-body path as spawned and starter cars, instead of quietly falling back to the old kinematic update.
+- Aircraft flight-director feedback reads the authoritative current Box3D attitude/rates, while rendering stays interpolated. Roll, pitch and rudder inputs are eased into the solver.
+- Helicopter cyclic and yaw commands are filtered over time; mouse yaw is treated as a short-lived command rather than a one-frame torque spike.
+- The browser and WASM binary use a versioned asset URL so an older cached physics binary cannot be paired with the new JavaScript wrapper.
+

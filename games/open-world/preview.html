@@ -272,8 +272,9 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 import { cameraRelativeAxes, horizontalSteer, pointerLookDelta, planePointerDelta, helicopterPointerDelta, planeBankTarget, planeYawRate, helicopterYawDelta } from './control-directions.mjs';
 import { createCameraDampingState, dampCameraPose } from './camera-rig.mjs';
-import { loadBox3DPhysics } from './box3d-physics.mjs?v=20261130-heap-views-1';
+import { loadBox3DPhysics } from './box3d-physics.mjs?v=20261130-vehicle-physics-2';
 import { computeAircraftForces, computeHelicopterForces } from './flight-physics.mjs';
+import { createDoorTransition, advanceDoorTransition } from './building-transition.mjs';
 
 const $=id=>document.getElementById(id),WORLD_HALF=2500,WORLD_SIZE=5000;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -646,6 +647,31 @@ function updateWater(now){
   attribute.needsUpdate=true;surface.mesh.geometry.computeVertexNormals();
  }
 }
+const airportFuelStands=[{x:2125,z:1990},{x:1980,z:-1907}];
+function makeAirportFuelStand(x,z,label){
+ const group=new THREE.Group();group.position.set(x,0,z);scene.add(group);
+ const concrete=mat(0x777f80,.92),pumpBody=mat(0xd6d9d4,.62,.12),screen=mat(0x173d45,.42,.32);
+ addBox(group,0,.12,0,13,.24,8,concrete);
+ addBox(group,0,5.15,0,15,.32,8,mat(0x394f54,.72));
+ for(const side of [-1,1]){
+  const px=side*3.2;
+  addBox(group,px,1.48,0,.92,2.65,.9,pumpBody);
+  addBox(group,px,1.95,.47,.62,.52,.045,screen);
+  addBox(group,px,1.02,.49,.22,.12,.055,mat(0x232d31,.65));
+  const hose=new THREE.Mesh(new THREE.TorusGeometry(.42,.065,6,12,Math.PI*1.5),mat(0x202629,.8));
+  hose.rotation.x=Math.PI/2;hose.position.set(px+side*.58,1.38,.32);group.add(hose);
+  addBox(group,px+side*.62,.9,.12,.12,.75,.14,mat(0x272d2e,.9));
+ }
+ for(const px of [-6.1,6.1])for(const pz of [-3.1,3.1]){
+  const post=new THREE.Mesh(new THREE.CylinderGeometry(.1,.13,1.3,7),mat(0xd9ad42,.78));
+  post.position.set(px,.78,pz);group.add(post);
+ }
+ const sign=mat(0xd1d7d3,.65);
+ addBox(group,0,4.4,-3.5,9.5,.36,.12,sign);
+ addBox(group,0,4.42,-3.42,8.6,.2,.03,mat(0x24464c,.5));
+ group.userData.label=label;
+ return group;
+}
 function makeSecondAirport(){
  const cx=1900,cz=-2070;
  const runwayMat=mat(0x343b3e,.94),concrete=mat(0x626b6d,.92),marking=mat(0xe4e6df,.86);
@@ -668,6 +694,7 @@ function makeSecondAirport(){
  const terminal=addBuilding(2225,-1905,92,48,13,0x8eaaad,false);terminal.type='regional-terminal';terminal.doorWidth=7;
  addBox(scene,2225,10.5,-1930,46,2.6,.24,mat(0x244852,.62,.12));
  const hangar=addBuilding(1635,-1915,100,78,18,0x909b9d,false);hangar.type='hangar';hangar.doorWidth=27;hangar.doorHeight=11;
+ makeAirportFuelStand(1980,-1907,'REGIONAL AIRFIELD FUEL');
  addBox(scene,1635,19,-1915,106,.4,82,mat(0x778388,.82));
  addBox(scene,1635,5.6,-1955,27,11,.35,mat(0x516266,.72));
  for(let row=0;row<5;row++)addBox(scene,1635,1.2+row*2.0,-1954,26,.12,.18,mat(0x68797c,.7));
@@ -809,6 +836,7 @@ function makeAirport(){
  const baggage=addBuilding(1950,2055,72,38,10,0xa6a79b,false);baggage.type='baggage-hall';
  const cargo=addBuilding(1775,2055,78,48,12,0x8e9b9b,false);cargo.type='cargo';
  const services=addBuilding(2070,2050,52,34,9,0x8e9e9c,false);services.type='airport-services';
+ makeAirportFuelStand(2125,1990,'CITY INTERNATIONAL FUEL');
  // Baggage belts, carts, containers and service vans near the terminal.
  for(let i=0;i<3;i++){
   const x=2100+i*48;
@@ -2718,6 +2746,7 @@ function takeTrafficCar(v){
  model.group.position.copy(position);model.group.rotation.copy(rotation);scene.add(model.group);
  v.group=model.group;v.model=model;v.traffic=false;v.usable=true;v.speed=0;v.cruiseSpeed=0;
  v.engineLevel=0;v.tyreLevel=0;
+ if(box3dPhysicsReady)attachBox3DBody(v);
 }
 function animateEjectedDrivers(dt){
  for(const item of ejectedDrivers){
@@ -2728,44 +2757,106 @@ function animateEjectedDrivers(dt){
  }
 }
 function enterHouse(house){
- if(insideHouse)return;
- house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;exteriorDoorAngle=1;exteriorDoorPivot.rotation.y=-1.35;exteriorDoorAutoClose=.72;
- insideHouse=house;
- if(insideHouse.type==='apartments')insideHouse.currentFloor=insideHouse.currentFloor||1;
- else insideHouse.currentFloor=1;
+ if(insideHouse||houseTransition)return;
+ const frontZ=house.z+house.d*.5+2.6;
+ const approachDistance=Math.hypot(player.group.position.x-house.x,player.group.position.z-frontZ);
+ if(approachDistance>4.4){$('prompt').textContent='Approach the front door to enter';return;}
+ house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;exteriorDoorAutoClose=2.7;
+ if(house.type==='apartments')house.currentFloor=house.currentFloor||1;
+ else house.currentFloor=1;
  const interior=house.isHouse?houseInterior:publicInterior;
- interior.position.set(house.x,0,house.z);houseInterior.visible=house.isHouse;publicInterior.visible=!house.isHouse;
+ interior.position.set(house.x,0,house.z);interior.visible=false;
+ houseInterior.visible=false;publicInterior.visible=false;
  if(house.isHouse){applyHouseStyle(homeStyles[houseKey(house)]??(house.style%4));buildHomeInteriorUpgrades(house);}
  else setPublicInteriorStyle(house);
- setBuildingVisible(house,false);
- houseDoorTarget=1;houseDoorAngle=1;if(houseDoorPivot)houseDoorPivot.rotation.y=-1.25;yaw=Math.PI;pitch=.12;cameraOrbitYaw=0;cameraOrbitPitch=-.12;
- player.group.visible=true;player.group.position.set(house.x,0,house.z+1.2);
- player.group.position.y=house.isHouse||house.type!=='apartments'?0:(insideHouse.currentFloor-1)*3.6;
- player.group.rotation.y=Math.PI;
- $('prompt').textContent='Door opened · entered '+(house.isHouse?'home':house.type==='apartments'?'apartment':'building');
+ const floorY=house.isHouse||house.type!=='apartments'?0:(house.currentFloor-1)*3.6;
+ const start=player.group.position.clone();
+ const frontApproach=new THREE.Vector3(house.x,0,frontZ-.15);
+ const doorwayInside=new THREE.Vector3(house.x,0,house.z+house.d*.5-.9);
+ const target=new THREE.Vector3(house.x,floorY,house.z+1.2);
+ houseDoorTarget=1;yaw=Math.PI;pitch=.12;cameraOrbitYaw=0;cameraOrbitPitch=-.12;
+ player.group.visible=true;player.group.rotation.y=Math.PI;
+ houseTransition={
+  path:createDoorTransition('enter',start,target,{waypoints:[frontApproach,doorwayInside],switchAtWaypoint:1,duration:1.12,openingDelay:.22}),
+  house,interior,floorY,gaitPhase:0
+ };
+ $('prompt').textContent='Opening door · entering '+(house.isHouse?'home':house.type==='apartments'?'apartment':'building');
 }
 function exitHouse(){
- if(!insideHouse)return;
- const house=insideHouse;
- house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;exteriorDoorAngle=1;exteriorDoorPivot.rotation.y=-1.35;exteriorDoorAutoClose=.72;
- setBuildingVisible(house,true);
- const interior=house.isHouse?houseInterior:publicInterior;
- interior.visible=false;interior.position.y=0;
-  if(homeInteriorUpgradeGroup){houseInterior.remove(homeInteriorUpgradeGroup);homeInteriorUpgradeGroup=null;}
- insideHouse=null;houseDoorTarget=0;house.doorOpen=true;houseTransition=null;
- player.group.visible=true;player.group.position.set(house.x,0,house.z+house.d*.5+3.2);
- player.group.rotation.y=Math.PI;
+ if(!insideHouse||houseTransition)return;
+ const house=insideHouse,interior=house.isHouse?houseInterior:publicInterior;
+ house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;exteriorDoorAutoClose=2.5;
+ houseDoorTarget=1;
+ const floorY=house.isHouse||house.type!=='apartments'?0:(house.currentFloor-1)*3.6;
+ const start=player.group.position.clone();
+ const innerDoor=new THREE.Vector3(house.x-1.1,floorY,house.z+7.2);
+ const doorwayInside=new THREE.Vector3(house.x,0,house.z+house.d*.5-.9);
+ const doorwayOutside=new THREE.Vector3(house.x,0,house.z+house.d*.5+1.35);
+ const target=new THREE.Vector3(house.x,0,house.z+house.d*.5+3.7);
+ houseTransition={
+  path:createDoorTransition('exit',start,target,{waypoints:[innerDoor,doorwayInside,doorwayOutside],switchAtWaypoint:2,duration:1.08,openingDelay:.18}),
+  house,interior,floorY
+ };
+ yaw=0;pitch=.12;cameraOrbitYaw=0;cameraOrbitPitch=-.12;
+ player.group.visible=true;player.group.rotation.y=0;
+ houseTransition.gaitPhase=0;
+ $('prompt').textContent='Opening exit door · leaving building';
 }
-function updateHouseTransition(dt){houseTransition=null;}
+function updateHouseTransition(dt){
+ if(!houseTransition)return;
+ const transition=houseTransition,previous=player.group.position.clone();
+ const result=advanceDoorTransition(transition.path,dt);
+ player.group.position.set(result.position.x,result.position.y,result.position.z);
+ const travelled=previous.distanceTo(player.group.position);
+ if(travelled>1e-4){
+  const direction=result.direction||{x:0,y:0,z:1};
+  const facing=Math.atan2(direction.x,direction.z);
+  const delta=Math.atan2(Math.sin(facing-player.group.rotation.y),Math.cos(facing-player.group.rotation.y));
+  player.group.rotation.y+=delta*(1-Math.exp(-dt*14));
+  transition.gaitPhase=(transition.gaitPhase||0)+travelled*2.2;
+ }
+ const gaitSpeed=dt>1e-5?clamp(travelled/dt/3.8,0,1):0;
+ const stride=Math.sin(transition.gaitPhase||0)*.5*gaitSpeed;
+ player.leftLeg.rotation.x=stride;player.rightLeg.rotation.x=-stride;
+ player.leftArm.rotation.x=-stride*.62;player.rightArm.rotation.x=stride*.62;
+ if(result.switchNow){
+  if(result.kind==='enter'){
+   setBuildingVisible(transition.house,false);
+   transition.interior.visible=true;
+   insideHouse=transition.house;
+   houseDoorTarget=1;
+  }else{
+   setBuildingVisible(transition.house,true);
+   transition.interior.visible=false;transition.interior.position.y=0;
+   if(homeInteriorUpgradeGroup){houseInterior.remove(homeInteriorUpgradeGroup);homeInteriorUpgradeGroup=null;}
+   insideHouse=null;houseDoorTarget=0;
+  }
+ }
+ if(result.complete){
+  player.group.position.set(transition.path.points.at(-1).x,transition.path.points.at(-1).y,transition.path.points.at(-1).z);
+  if(result.kind==='enter'){
+   insideHouse=transition.house;
+   transition.interior.visible=true;
+   transition.house.doorOpen=false;houseDoorTarget=0;
+   $('prompt').textContent='Entered '+(transition.house.isHouse?'home':transition.house.type==='apartments'?'apartment':'building');
+  }else{
+   insideHouse=null;transition.interior.visible=false;transition.interior.position.y=0;
+   transition.house.doorOpen=false;houseDoorTarget=0;
+   $('prompt').textContent='Exited building';
+  }
+  houseTransition=null;
+ }
+}
 let exteriorDoorAutoClose=0;
 function updateHouseDoor(dt){
- houseDoorAngle=houseDoorTarget;
+ const doorBlend=1-Math.exp(-dt*9);
+ houseDoorAngle=lerp(houseDoorAngle,houseDoorTarget,doorBlend);
  if(houseDoorPivot)houseDoorPivot.rotation.y=-houseDoorAngle*1.25;
  if(exteriorDoorAutoClose>0){
   exteriorDoorAutoClose=Math.max(0,exteriorDoorAutoClose-dt);
   if(exteriorDoorAutoClose===0)exteriorDoorTarget=0;
  }
- exteriorDoorAngle=exteriorDoorTarget;
+ exteriorDoorAngle=lerp(exteriorDoorAngle,exteriorDoorTarget,doorBlend);
  if(exteriorDoorPivot)exteriorDoorPivot.rotation.y=-exteriorDoorAngle*1.35;
  if(exteriorDoor&&exteriorDoorAutoClose===0&&exteriorDoorTarget===0&&exteriorDoorAngle<.01)clearExteriorDoor();
 }
@@ -3062,17 +3153,18 @@ function interiorPrompt(){
   const d=Math.hypot(px-item.x,pz-item.z);
   if(d<bestDistance){best=item;bestDistance=d;}
  }
+ if(Math.hypot(px+1.1,pz-7.2)<2.15)return 'E · leave building';
  if(best){
   const verb=best.type==='pickup'?'pick up':best.type==='store'?'browse':best.open?'close':'open';
   return 'E · '+verb+' '+best.label;
  }
- if(Math.hypot(px+1.1,pz-7.2)<2.0)return 'E · leave building';
  return 'Inside '+(insideHouse.isHouse?'home':'building')+' · E near a drawer, window, item or exit';
 }
 function interactInterior(){
  if(!insideHouse)return false;
  const owner=insideHouse.isHouse?houseInterior:publicInterior;
  const px=player.group.position.x-insideHouse.x,pz=player.group.position.z-insideHouse.z;
+ if(Math.hypot(px+1.1,pz-7.2)<2.15){exitHouse();return true;}
  let best=null,bestDistance=2.65;
  for(const item of interiorInteractables){
   if(item.owner!==owner||item.used||(item.variantGroup&&!item.variantGroup.visible))continue;
@@ -3081,7 +3173,6 @@ function interactInterior(){
   if(d<bestDistance){best=item;bestDistance=d;}
  }
  if(!best){
-  if(Math.hypot(px+1.1,pz-7.2)<2.0){exitHouse();return true;}
   $('prompt').textContent='Move closer to a drawer, window, cupboard or exit door';
   return true;
  }
@@ -3499,7 +3590,7 @@ function updateVehicle(v,dt,now){
  if(v.kind==='car'&&v.model.doorPivots){
   v.model.doorPivots.forEach((door,i)=>{
    const target=(v.doorTarget||0)*(i===0?-.82:.82);
-   door.rotation.y=lerp(door.rotation.y,target,Math.min(1,dt*6));
+   door.rotation.y=lerp(door.rotation.y,target,1-Math.exp(-dt*8));
   });
  }
  if(v.kind==='train'&&v.railAuto&&v!==currentVehicle)updateRailTrain(v,dt,false);
@@ -3548,9 +3639,23 @@ function updateVehicle(v,dt,now){
   if(keys.has('ArrowDown'))v.aimY=approach(v.aimY,-.48,dt*1.65);
   const targetBank=clamp(planeBankTarget(v.aimX,steer),-.82,.82);
   const targetPitch=clamp(v.aimY*.82,-.46,.52);
-  v.rollInput=clamp((targetBank-v.bank)*1.8-v.rollRate*.52,-1,1);
-  v.pitchInput=clamp((targetPitch-v.pitch)*2.25-v.pitchRate*.5,-1,1);
-  v.yawInput=steer;
+  const bodyState=box3dRuntime.readBodyState(box3dWorld,v.physicsBody);
+  let controlPitch=v.pitch,controlBank=v.bank,controlPitchRate=v.pitchRate,controlRollRate=v.rollRate;
+  if(bodyState){
+   const orientation=new THREE.Quaternion(bodyState.quaternion.x,bodyState.quaternion.y,bodyState.quaternion.z,bodyState.quaternion.w);
+   const attitude=new THREE.Euler().setFromQuaternion(orientation,'YXZ');
+   const right=new THREE.Vector3(1,0,0).applyQuaternion(orientation);
+   const forward=new THREE.Vector3(0,0,1).applyQuaternion(orientation);
+   const angular=new THREE.Vector3(bodyState.angularVelocity.x,bodyState.angularVelocity.y,bodyState.angularVelocity.z);
+   controlPitch=-attitude.x;controlBank=-attitude.z;
+   controlPitchRate=-angular.dot(right);controlRollRate=-angular.dot(forward);
+  }
+  const controlBlend=1-Math.exp(-dt*10);
+  const wantedRoll=clamp((targetBank-controlBank)*1.8-controlRollRate*.52,-1,1);
+  const wantedPitch=clamp((targetPitch-controlPitch)*2.25-controlPitchRate*.5,-1,1);
+  v.rollInput=lerp(v.rollInput||0,wantedRoll,controlBlend);
+  v.pitchInput=lerp(v.pitchInput||0,wantedPitch,controlBlend);
+  v.yawInput=lerp(v.yawInput||0,steer,controlBlend);
   if(v.model.prop)v.model.prop.rotation.z+=Math.max(8,v.throttle*160)*dt;
   if(v.model.engineFans)for(const fan of v.model.engineFans)fan.rotation.z+=dt*(v.throttle*38+4);
  }else{
@@ -3571,8 +3676,11 @@ function updateVehicle(v,dt,now){
   // Mouse aim uses a stable screen-space target: cursor right banks right,
   // cursor up raises the nose. A damped flight director follows the target.
   const targetBank=clamp(planeBankTarget(v.aimX,steer),-.82,.82),targetPitch=clamp(v.aimY*.82,-.46,.52);
-  v.rollInput=clamp((targetBank-v.bank)*1.8-v.rollRate*.52,-1,1);
-  v.pitchInput=clamp((targetPitch-v.pitch)*2.25-v.pitchRate*.5,-1,1);
+  const controlBlend=1-Math.exp(-dt*10);
+  const wantedRoll=clamp((targetBank-v.bank)*1.8-v.rollRate*.52,-1,1);
+  const wantedPitch=clamp((targetPitch-v.pitch)*2.25-v.pitchRate*.5,-1,1);
+  v.rollInput=lerp(v.rollInput||0,wantedRoll,controlBlend);
+  v.pitchInput=lerp(v.pitchInput||0,wantedPitch,controlBlend);
   v.rollRate+=(v.rollInput*spec.rollAuthority-v.rollRate*spec.rollDamping)*dt;
   v.bank=clamp(v.bank+v.rollRate*dt,-1.12,1.12);
   v.pitchRate+=(v.pitchInput*spec.pitchAuthority-v.pitchRate*spec.pitchDamping)*dt;
@@ -3619,9 +3727,14 @@ function updateVehicle(v,dt,now){
   const keyForward=(keys.has('ArrowUp')?1:0)-(keys.has('ArrowDown')?1:0);
   const mouseForward=-Math.sin(v.heliMousePitch)*.9;
   const forwardInput=clamp(keyForward+mouseForward,-1,1);
-  v.cyclicPitch=clamp(v.heliMousePitch*.72-forwardInput*.24,-.62,.62);
-  v.cyclicRoll=clamp(v.heliAimYaw*1.4,-1,1);
-  v.yawInput=clamp(steer+v.heliMouseYaw*5,-1,1);
+  const controlBlend=1-Math.exp(-dt*9);
+  const wantedCyclicPitch=clamp(v.heliMousePitch*.72-forwardInput*.24,-.62,.62);
+  const wantedCyclicRoll=clamp(v.heliAimYaw*1.4,-1,1);
+  v.heliYawCommand=clamp((v.heliYawCommand||0)*Math.exp(-dt*4.2)+v.heliMouseYaw*4.2,-1,1);
+  const wantedYaw=clamp(steer+v.heliYawCommand,-1,1);
+  v.cyclicPitch=lerp(v.cyclicPitch||0,wantedCyclicPitch,controlBlend);
+  v.cyclicRoll=lerp(v.cyclicRoll||0,wantedCyclicRoll,controlBlend);
+  v.yawInput=lerp(v.yawInput||0,wantedYaw,controlBlend);
   v.heliMouseYaw=0;
   v.heliAimYaw=approach(v.heliAimYaw,0,dt*1.4);
   v.rotorRpm=approach(v.rotorRpm,v.engineRunning&&!v.engineFailed?24+v.collective*12:0,dt*3.5);
@@ -3636,7 +3749,8 @@ function updateVehicle(v,dt,now){
   const keyForward=(keys.has('ArrowUp')?1:0)-(keys.has('ArrowDown')?1:0);
   const mouseForward=-Math.sin(v.heliMousePitch)*.9,forwardInput=clamp(keyForward+mouseForward,-1,1);
   v.forwardSpeed=approach(v.forwardSpeed,forwardInput*17,dt*3.6);
-  v.yaw+=helicopterYawDelta(steer,v.heliMouseYaw,dt);v.heliMouseYaw=0;
+  v.heliYawCommand=clamp((v.heliYawCommand||0)*Math.exp(-dt*4.2)+v.heliMouseYaw*4.2,-1,1);
+  v.yaw+=helicopterYawDelta(steer,v.heliYawCommand*dt,dt);v.heliMouseYaw=0;
   v.pitch=approach(v.pitch,clamp(v.heliMousePitch*.72-forwardInput*.24,-.5,.5),dt*1.25);
   p.x=clamp(p.x+Math.sin(v.yaw)*v.forwardSpeed*dt,-WORLD_HALF+12,WORLD_HALF-12);
   p.z=clamp(p.z+Math.cos(v.yaw)*v.forwardSpeed*dt,-WORLD_HALF+12,WORLD_HALF-12);
@@ -3679,9 +3793,14 @@ function updateVehicle(v,dt,now){
   const surfaceGrip=weather==='storm'?.58:weather==='rain'?.72:weather==='fog'?.94:1;
   const tyreGrip=(assist?1:clamp(1-v.damage*.004,.52,1))*
    clamp(surfaceGrip+(v.tyreLevel||0)*.055,.55,1.12);
-  v.physicsControls={throttle:throttleInput,steering:steer,brake:braking?1:0,grip:tyreGrip};
-  const steeringAngle=steer*lerp(.58,.2,clamp(speedAbs/48,0,1));
-  v.lean=lerp(v.lean,-steer*clamp(speedAbs/38,0,.08),dt*5);
+  v.physicsControls=v.physicsControls||{throttle:0,steering:0,brake:0,grip:tyreGrip};
+  const inputBlend=1-Math.exp(-dt*13);
+  v.physicsControls.throttle=lerp(v.physicsControls.throttle,throttleInput,inputBlend);
+  v.physicsControls.steering=lerp(v.physicsControls.steering,steer,inputBlend);
+  v.physicsControls.brake=lerp(v.physicsControls.brake,braking?1:0,inputBlend);
+  v.physicsControls.grip=lerp(v.physicsControls.grip,tyreGrip,inputBlend);
+  const steeringAngle=v.physicsControls.steering*lerp(.52,.18,clamp(speedAbs/48,0,1));
+  v.lean=lerp(v.lean,-v.physicsControls.steering*clamp(speedAbs/38,0,.065),inputBlend);
   for(const wheel of v.model.wheels)wheel.rotation.x-=v.speed*dt*2.25;
   for(const pivot of v.model.frontPivots)pivot.rotation.y=steeringAngle;
   v.model.steeringWheel.rotation.z=steeringAngle;
@@ -3740,7 +3859,8 @@ function attachBox3DBody(vehicle){
  const p=vehicle.group.position,q=vehicle.group.quaternion.clone();
  let body=0,offsetY=0;
  if(vehicle.kind==='car'){
-  body=box3dRuntime.createCar(box3dWorld,p.x,p.y,p.z,vehicle.yaw);offsetY=.76;
+  const chassis=box3dRuntime.createCar(box3dWorld,p.x,p.y,p.z,vehicle.yaw,vehicle.vehicleType||'car');
+  body=chassis?.body||0;offsetY=chassis?.offsetY??.76;
  }else{
   const type=vehicle.kind==='plane'?vehicle.planeType:vehicle.vehicleType;
   body=box3dRuntime.createAircraft(box3dWorld,vehicle.kind,type,p.x,p.y,p.z,vehicle.yaw);
@@ -3832,7 +3952,7 @@ async function initializeBox3DPhysics(){
 function syncBox3DBodies(){
  if(!box3dPhysicsReady)return;
  for(const vehicle of box3dBodies){
-  const state=box3dRuntime.readBodyState(box3dWorld,vehicle.physicsBody);
+  const state=box3dRuntime.readInterpolatedBodyState(box3dWorld,vehicle.physicsBody);
   if(!state)continue;
   vehicle.group.position.set(state.position.x,state.position.y-vehicle.physicsYOffset,state.position.z);
   vehicle.group.quaternion.set(state.quaternion.x,state.quaternion.y,state.quaternion.z,state.quaternion.w);
@@ -4168,35 +4288,8 @@ function renderViews(dt=1/60){
  renderer.setViewport(leftWidth,0,rightWidth,innerHeight);renderer.setScissor(leftWidth,0,rightWidth,innerHeight);renderer.render(scene,cameraTwo);
  renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);
 }
-
-let openWorldFrameFaultReported=false;
-function reportOpenWorldFrameFault(error){
- if(openWorldFrameFaultReported)return;
- openWorldFrameFaultReported=true;
- console.error('Open World frame error:',error);
- const banner=document.createElement('div');
- banner.id='openWorldFrameFault';
- banner.setAttribute('role','status');
- banner.style.cssText='position:fixed;left:12px;right:12px;top:54px;z-index:99999;padding:10px 12px;border:1px solid #e2a66a;border-radius:9px;background:#241b15ed;color:#ffe0bd;font:700 11px/1.4 system-ui;pointer-events:none;box-shadow:0 8px 28px #0008';
- const detail=String(error&&error.message||error||'Unknown error').split('\\n')[0].slice(0,220);
- banner.textContent='Open World hit a simulation error; keeping the 3D view alive. '+detail;
- document.body.appendChild(banner);
-}
-function renderOpenWorldFallbackFrame(){
- const target=currentVehicle?.group?.position||player.group.position;
- camera.position.set(target.x-13,target.y+8,target.z-17);
- camera.up.set(0,1,0);
- camera.lookAt(target.x,target.y+1,target.z);
- camera.aspect=Math.max(1,innerWidth)/Math.max(1,innerHeight);
- camera.updateProjectionMatrix();
- renderer.setScissorTest(false);
- renderer.setViewport(0,0,innerWidth,innerHeight);
- renderer.render(scene,camera);
-}
-
 function tick(now){
  requestAnimationFrame(tick);if(paused||$('settings').classList.contains('show')||$('missions').classList.contains('show')||$('worldSystems').classList.contains('show')||$('vehicleSpawn').classList.contains('show')||$('shopPanel').classList.contains('show')){lastFrame=now;return;}
- try{
  const dt=Math.min((now-lastFrame)/1000,.1);lastFrame=now;trafficClock+=dt;trafficSpawnClock+=dt;
  if(trafficSpawnClock>=5){ensureTrafficNearPlayer();trafficSpawnClock=0;}
  buildingLodClock+=dt;if(buildingLodClock>.7){updateBuildingLOD();buildingLodClock=0;}
@@ -4275,12 +4368,6 @@ function tick(now){
     if(Math.abs(next-adaptivePixelRatio)>.005){adaptivePixelRatio=next;renderer.setPixelRatio(adaptivePixelRatio);renderer.setSize(innerWidth,innerHeight);}
    }
    fpsWindow=0;fpsFrames=0;}
-
- }catch(error){
-  reportOpenWorldFrameFault(error);
-  try{renderOpenWorldFallbackFrame();}
-  catch(renderError){console.error('Open World fallback render failed:',renderError);}
- }
 }
 function zoneName(x,z){
  if(Math.hypot(x-2070,z-860)<250)return 'SKATE PARK';
@@ -4428,8 +4515,7 @@ addEventListener('keydown',e=>{
  if(e.code==='KeyV'&&!e.repeat&&currentVehicle?.kind==='plane'){currentVehicle.flapsTarget=currentVehicle.flapsTarget>=.99?0:1;$('prompt').textContent=currentVehicle.flapsTarget?'Flaps extending':'Flaps retracting';return;}
  if(e.code==='KeyU'&&!e.repeat&&currentVehicle&&['plane','helicopter'].includes(currentVehicle.kind)){
   const v=currentVehicle,p=v.group.position;
-  const atAirport=p.y<5.5&&((p.x>1320&&p.x<2380&&p.z>1570&&p.z<2145)||
-   (p.x>1320&&p.x<2420&&p.z>-2300&&p.z< -1760));
+  const atAirport=p.y<5.5&&airportFuelStands.some(stand=>Math.hypot(p.x-stand.x,p.z-stand.z)<32);
   if(atAirport){
    v.fuel=v.fuelCapacity;v.engineFailed=false;v.engineRunning=false;v.throttle=0;
    $('prompt').textContent='Aircraft refuelled · '+Math.round(v.fuel)+' L · press I to start the engine';
@@ -4490,23 +4576,7 @@ if(missionState.active){const mission=missionDefinitions[missionState.id];$('mis
 addEventListener('beforeunload',saveProgress);
 $('loadbar').style.width='100%';
 updateBuildingLOD();updateForestLOD();
-// Draw the first frame before waiting for the animation loop. This also gives
-// the iframe a visible world if a later simulation update throws.
-try{updateCamera(1/60);renderViews(1/60);}
-catch(error){
- reportOpenWorldFrameFault(error);
- try{renderOpenWorldFallbackFrame();}
- catch(renderError){console.error('Open World initial fallback render failed:',renderError);}
-}
-setTimeout(()=>{
- $('loading').style.display='none';
- if(renderer.info.render.frame===0){
-  const error=new Error('No WebGL frame has been drawn yet. The browser may have blocked the renderer.');
-  reportOpenWorldFrameFault(error);
-  try{renderOpenWorldFallbackFrame();}
-  catch(renderError){console.error('Open World watchdog render failed:',renderError);}
- }
-},550);
+setTimeout(()=>$('loading').style.display='none',550);
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
 requestAnimationFrame(tick);
 </script>
