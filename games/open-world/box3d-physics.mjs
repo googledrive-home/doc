@@ -16,7 +16,7 @@ export async function loadBox3DPhysics(options = {}) {
   const createBoxNative = bind('ow_physics_create_box_body',
     ['number','number','number','number','number','number','number','number','number','number','number','number']);
   const createSphereNative = bind('ow_physics_create_sphere_body',
-    ['number','number','number','number','number','number','number','number','number','number']);
+    ['number','number','number','number','number','number','number','number','number']);
   const addSphereNative = bind('ow_physics_add_sphere_shape',
     ['number','number','number','number','number','number','number','number','number']);
   const destroyBodyNative = bind('ow_physics_destroy_body', ['number','number']);
