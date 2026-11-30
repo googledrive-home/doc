@@ -205,6 +205,13 @@ async function main() {
   assert.match(source, /updateCamera\(dt\);updateFlightHud\(\);renderViews\(dt\)/);
   assert.match(source, /currentVehicle\?\.kind==='plane'&&camMode===1&&e\.altKey/);
   assert.match(source, /currentVehicle\?\.kind==='helicopter'&&camMode===1&&e\.altKey/);
+  assert.match(source, /currentVehicle\?\.kind==='plane'.*KeyB/s);
+  assert.match(source, /setAircraftGear\(box3dWorld,v\.physicsBody,deploy\)/);
+  assert.match(source, /currentVehicle\?\.kind==='plane'.*KeyV/s);
+  assert.match(source, /vehicleSystems:/);
+  assert.match(source, /version:5/);
+  assert.match(source, /engineRunning=v\.engineRunning/);
+
   console.log('Browser controls: on-foot, road, boat, aircraft, helicopter and camera screen directions passed.');
 }
 
