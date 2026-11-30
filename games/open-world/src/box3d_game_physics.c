@@ -12,7 +12,7 @@
 #define OW_FIXED_STEP (1.0f/60.0f)
 #define OW_SUB_STEPS 4
 #define OW_MAX_FRAME_DELTA 0.25f
-typedef struct OwBodySlot { b3BodyId id; bool used; } OwBodySlot;
+typedef struct OwBodySlot { b3BodyId id; b3ShapeId gear_shapes[6]; bool used; } OwBodySlot;
 typedef struct OwWorldSlot {
     b3WorldId id;
     float accumulator;
@@ -95,6 +95,25 @@ int ow_physics_add_sphere_shape(uint32_t wh,uint32_t bh,float x,float y,float z,
        !ow_finite(density)||!ow_finite(friction)||!ow_finite(restitution)||radius<=0||density<0)return 0;
     b3Sphere sphere={{x,y,z},radius};b3ShapeDef sd=ow_shape_definition(density,friction,restitution);
     return B3_IS_NON_NULL(b3CreateSphereShape(b->id,&sd,&sphere))?1:0;
+}
+int ow_physics_set_gear_contact_shape(uint32_t wh,uint32_t bh,int index,int enabled,
+    float x,float y,float z,float radius,float friction,float restitution){
+    OwBodySlot* b=ow_get_body(ow_get_world(wh),bh);
+    if(!b||index<0||index>=6||!ow_finite(x)||!ow_finite(y)||!ow_finite(z)||
+       !ow_finite(radius)||!ow_finite(friction)||!ow_finite(restitution)||radius<=0.0f)return 0;
+    b3ShapeId* shape=&b->gear_shapes[index];
+    if(enabled){
+        if(B3_IS_NON_NULL(*shape)&&b3Shape_IsValid(*shape))return 1;
+        b3Sphere sphere={{x,y,z},radius};
+        b3ShapeDef def=ow_shape_definition(0.0f,friction,restitution);
+        *shape=b3CreateSphereShape(b->id,&def,&sphere);
+        return B3_IS_NON_NULL(*shape)?1:0;
+    }
+    if(B3_IS_NON_NULL(*shape)&&b3Shape_IsValid(*shape)){
+        b3DestroyShape(*shape,true);
+        memset(shape,0,sizeof(*shape));
+    }
+    return 1;
 }
 int ow_physics_destroy_body(uint32_t wh,uint32_t bh){
     OwBodySlot* b=ow_get_body(ow_get_world(wh),bh);if(!b)return 0;
