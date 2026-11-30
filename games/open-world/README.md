@@ -311,3 +311,12 @@ The latest native/browser workflow run completed successfully: the native game a
 - Car body dimensions, mass and wheel-contact placement are class-specific for sedans, sports cars, taxis/police, SUVs, pickups, vans, emergency vehicles, trucks, buses and coaches.
 - The car solver uses mass-scaled drive/braking/grip and a bounded bicycle-model yaw target with angular-rate feedback. Browser steering and pedal inputs are eased into the fixed-step solver.
 
+
+
+## Final input and traffic-car polish
+
+- Cars taken from traffic are now attached to the same Box3D rigid-body path as spawned and starter cars, instead of quietly falling back to the old kinematic update.
+- Aircraft flight-director feedback reads the authoritative current Box3D attitude/rates, while rendering stays interpolated. Roll, pitch and rudder inputs are eased into the solver.
+- Helicopter cyclic and yaw commands are filtered over time; mouse yaw is treated as a short-lived command rather than a one-frame torque spike.
+- The browser and WASM binary use a versioned asset URL so an older cached physics binary cannot be paired with the new JavaScript wrapper.
+

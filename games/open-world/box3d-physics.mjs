@@ -5,8 +5,13 @@ const STATE_FLOATS = 14;
 const RAY_FLOATS = 8;
 
 export async function loadBox3DPhysics(options = {}) {
-  const locateFile = options.locateFile || ((file) => new URL(file, import.meta.url).href);
-  const wasmLoader = await import('./box3d-physics-wasm.mjs?v=20261130-heap-views-1');
+  const buildTag='20261130-vehicle-physics-2';
+  const locateFile = options.locateFile || ((file, baseUrl) => {
+    const url=new URL(file,baseUrl||import.meta.url);
+    if(String(file).endsWith('.wasm'))url.searchParams.set('v',buildTag);
+    return url.href;
+  });
+  const wasmLoader = await import('./box3d-physics-wasm.mjs?v=20261130-vehicle-physics-2');
   const Module = await wasmLoader.default({ locateFile });
   if (!(Module.HEAPF32 instanceof Float32Array) || !(Module.HEAP32 instanceof Int32Array)) {
     throw new Error('Box3D WebAssembly is missing its exported HEAPF32/HEAP32 memory views.');

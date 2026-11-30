@@ -272,7 +272,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 import { cameraRelativeAxes, horizontalSteer, pointerLookDelta, planePointerDelta, helicopterPointerDelta, planeBankTarget, planeYawRate, helicopterYawDelta } from './control-directions.mjs';
 import { createCameraDampingState, dampCameraPose } from './camera-rig.mjs';
-import { loadBox3DPhysics } from './box3d-physics.mjs';
+import { loadBox3DPhysics } from './box3d-physics.mjs?v=20261130-vehicle-physics-2';
 import { computeAircraftForces, computeHelicopterForces } from './flight-physics.mjs';
 import { createDoorTransition, advanceDoorTransition } from './building-transition.mjs';
 
@@ -2746,6 +2746,7 @@ function takeTrafficCar(v){
  model.group.position.copy(position);model.group.rotation.copy(rotation);scene.add(model.group);
  v.group=model.group;v.model=model;v.traffic=false;v.usable=true;v.speed=0;v.cruiseSpeed=0;
  v.engineLevel=0;v.tyreLevel=0;
+ if(box3dPhysicsReady)attachBox3DBody(v);
 }
 function animateEjectedDrivers(dt){
  for(const item of ejectedDrivers){
@@ -3638,9 +3639,23 @@ function updateVehicle(v,dt,now){
   if(keys.has('ArrowDown'))v.aimY=approach(v.aimY,-.48,dt*1.65);
   const targetBank=clamp(planeBankTarget(v.aimX,steer),-.82,.82);
   const targetPitch=clamp(v.aimY*.82,-.46,.52);
-  v.rollInput=clamp((targetBank-v.bank)*1.8-v.rollRate*.52,-1,1);
-  v.pitchInput=clamp((targetPitch-v.pitch)*2.25-v.pitchRate*.5,-1,1);
-  v.yawInput=steer;
+  const bodyState=box3dRuntime.readBodyState(box3dWorld,v.physicsBody);
+  let controlPitch=v.pitch,controlBank=v.bank,controlPitchRate=v.pitchRate,controlRollRate=v.rollRate;
+  if(bodyState){
+   const orientation=new THREE.Quaternion(bodyState.quaternion.x,bodyState.quaternion.y,bodyState.quaternion.z,bodyState.quaternion.w);
+   const attitude=new THREE.Euler().setFromQuaternion(orientation,'YXZ');
+   const right=new THREE.Vector3(1,0,0).applyQuaternion(orientation);
+   const forward=new THREE.Vector3(0,0,1).applyQuaternion(orientation);
+   const angular=new THREE.Vector3(bodyState.angularVelocity.x,bodyState.angularVelocity.y,bodyState.angularVelocity.z);
+   controlPitch=-attitude.x;controlBank=-attitude.z;
+   controlPitchRate=-angular.dot(right);controlRollRate=-angular.dot(forward);
+  }
+  const controlBlend=1-Math.exp(-dt*10);
+  const wantedRoll=clamp((targetBank-controlBank)*1.8-controlRollRate*.52,-1,1);
+  const wantedPitch=clamp((targetPitch-controlPitch)*2.25-controlPitchRate*.5,-1,1);
+  v.rollInput=lerp(v.rollInput||0,wantedRoll,controlBlend);
+  v.pitchInput=lerp(v.pitchInput||0,wantedPitch,controlBlend);
+  v.yawInput=lerp(v.yawInput||0,steer,controlBlend);
   if(v.model.prop)v.model.prop.rotation.z+=Math.max(8,v.throttle*160)*dt;
   if(v.model.engineFans)for(const fan of v.model.engineFans)fan.rotation.z+=dt*(v.throttle*38+4);
  }else{
@@ -3661,8 +3676,11 @@ function updateVehicle(v,dt,now){
   // Mouse aim uses a stable screen-space target: cursor right banks right,
   // cursor up raises the nose. A damped flight director follows the target.
   const targetBank=clamp(planeBankTarget(v.aimX,steer),-.82,.82),targetPitch=clamp(v.aimY*.82,-.46,.52);
-  v.rollInput=clamp((targetBank-v.bank)*1.8-v.rollRate*.52,-1,1);
-  v.pitchInput=clamp((targetPitch-v.pitch)*2.25-v.pitchRate*.5,-1,1);
+  const controlBlend=1-Math.exp(-dt*10);
+  const wantedRoll=clamp((targetBank-v.bank)*1.8-v.rollRate*.52,-1,1);
+  const wantedPitch=clamp((targetPitch-v.pitch)*2.25-v.pitchRate*.5,-1,1);
+  v.rollInput=lerp(v.rollInput||0,wantedRoll,controlBlend);
+  v.pitchInput=lerp(v.pitchInput||0,wantedPitch,controlBlend);
   v.rollRate+=(v.rollInput*spec.rollAuthority-v.rollRate*spec.rollDamping)*dt;
   v.bank=clamp(v.bank+v.rollRate*dt,-1.12,1.12);
   v.pitchRate+=(v.pitchInput*spec.pitchAuthority-v.pitchRate*spec.pitchDamping)*dt;
@@ -3709,9 +3727,14 @@ function updateVehicle(v,dt,now){
   const keyForward=(keys.has('ArrowUp')?1:0)-(keys.has('ArrowDown')?1:0);
   const mouseForward=-Math.sin(v.heliMousePitch)*.9;
   const forwardInput=clamp(keyForward+mouseForward,-1,1);
-  v.cyclicPitch=clamp(v.heliMousePitch*.72-forwardInput*.24,-.62,.62);
-  v.cyclicRoll=clamp(v.heliAimYaw*1.4,-1,1);
-  v.yawInput=clamp(steer+v.heliMouseYaw*5,-1,1);
+  const controlBlend=1-Math.exp(-dt*9);
+  const wantedCyclicPitch=clamp(v.heliMousePitch*.72-forwardInput*.24,-.62,.62);
+  const wantedCyclicRoll=clamp(v.heliAimYaw*1.4,-1,1);
+  v.heliYawCommand=clamp((v.heliYawCommand||0)*Math.exp(-dt*4.2)+v.heliMouseYaw*4.2,-1,1);
+  const wantedYaw=clamp(steer+v.heliYawCommand,-1,1);
+  v.cyclicPitch=lerp(v.cyclicPitch||0,wantedCyclicPitch,controlBlend);
+  v.cyclicRoll=lerp(v.cyclicRoll||0,wantedCyclicRoll,controlBlend);
+  v.yawInput=lerp(v.yawInput||0,wantedYaw,controlBlend);
   v.heliMouseYaw=0;
   v.heliAimYaw=approach(v.heliAimYaw,0,dt*1.4);
   v.rotorRpm=approach(v.rotorRpm,v.engineRunning&&!v.engineFailed?24+v.collective*12:0,dt*3.5);
@@ -3726,7 +3749,8 @@ function updateVehicle(v,dt,now){
   const keyForward=(keys.has('ArrowUp')?1:0)-(keys.has('ArrowDown')?1:0);
   const mouseForward=-Math.sin(v.heliMousePitch)*.9,forwardInput=clamp(keyForward+mouseForward,-1,1);
   v.forwardSpeed=approach(v.forwardSpeed,forwardInput*17,dt*3.6);
-  v.yaw+=helicopterYawDelta(steer,v.heliMouseYaw,dt);v.heliMouseYaw=0;
+  v.heliYawCommand=clamp((v.heliYawCommand||0)*Math.exp(-dt*4.2)+v.heliMouseYaw*4.2,-1,1);
+  v.yaw+=helicopterYawDelta(steer,v.heliYawCommand*dt,dt);v.heliMouseYaw=0;
   v.pitch=approach(v.pitch,clamp(v.heliMousePitch*.72-forwardInput*.24,-.5,.5),dt*1.25);
   p.x=clamp(p.x+Math.sin(v.yaw)*v.forwardSpeed*dt,-WORLD_HALF+12,WORLD_HALF-12);
   p.z=clamp(p.z+Math.cos(v.yaw)*v.forwardSpeed*dt,-WORLD_HALF+12,WORLD_HALF-12);

@@ -250,6 +250,10 @@ async function main() {
   assert.match(source, /from '\.\/flight-physics\.mjs'/);
   assert.match(source, /createDoorTransition\('enter'/);
   assert.match(source, /readInterpolatedBodyState\(box3dWorld,vehicle\.physicsBody\)/);
+  assert.match(source, /if\(box3dPhysicsReady\)attachBox3DBody\(v\)/);
+  assert.match(source, /const controlBlend=1-Math\.exp\(-dt\*9\)/);
+  assert.match(source, /controlPitch=-attitude\.x;controlBank=-attitude\.z/);
+  assert.match(source, /vehicle-physics-2/);
   assert.match(source, /physicsControls\.steering=lerp\(v\.physicsControls\.steering,steer,inputBlend\)/);
   assert.match(source, /transition\.gaitPhase=\(transition\.gaitPhase\|\|0\)\+travelled\*2\.2/);
   assert.match(source, /function updateHouseTransition\(dt\)/);
