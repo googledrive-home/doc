@@ -274,6 +274,7 @@ import { cameraRelativeAxes, horizontalSteer, pointerLookDelta, planePointerDelt
 import { createCameraDampingState, dampCameraPose } from './camera-rig.mjs';
 import { loadBox3DPhysics } from './box3d-physics.mjs';
 import { computeAircraftForces, computeHelicopterForces } from './flight-physics.mjs';
+import { createDoorTransition, advanceDoorTransition } from './building-transition.mjs';
 
 const $=id=>document.getElementById(id),WORLD_HALF=2500,WORLD_SIZE=5000;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -2755,44 +2756,89 @@ function animateEjectedDrivers(dt){
  }
 }
 function enterHouse(house){
- if(insideHouse)return;
- house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;exteriorDoorAngle=1;exteriorDoorPivot.rotation.y=-1.35;exteriorDoorAutoClose=.72;
- insideHouse=house;
- if(insideHouse.type==='apartments')insideHouse.currentFloor=insideHouse.currentFloor||1;
- else insideHouse.currentFloor=1;
+ if(insideHouse||houseTransition)return;
+ const frontZ=house.z+house.d*.5+2.6;
+ const approachDistance=Math.hypot(player.group.position.x-house.x,player.group.position.z-frontZ);
+ if(approachDistance>4.4){$('prompt').textContent='Approach the front door to enter';return;}
+ house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;exteriorDoorAutoClose=2.7;
+ if(house.type==='apartments')house.currentFloor=house.currentFloor||1;
+ else house.currentFloor=1;
  const interior=house.isHouse?houseInterior:publicInterior;
- interior.position.set(house.x,0,house.z);houseInterior.visible=house.isHouse;publicInterior.visible=!house.isHouse;
+ interior.position.set(house.x,0,house.z);interior.visible=false;
+ houseInterior.visible=false;publicInterior.visible=false;
  if(house.isHouse){applyHouseStyle(homeStyles[houseKey(house)]??(house.style%4));buildHomeInteriorUpgrades(house);}
  else setPublicInteriorStyle(house);
- setBuildingVisible(house,false);
- houseDoorTarget=1;houseDoorAngle=1;if(houseDoorPivot)houseDoorPivot.rotation.y=-1.25;yaw=Math.PI;pitch=.12;cameraOrbitYaw=0;cameraOrbitPitch=-.12;
- player.group.visible=true;player.group.position.set(house.x,0,house.z+1.2);
- player.group.position.y=house.isHouse||house.type!=='apartments'?0:(insideHouse.currentFloor-1)*3.6;
- player.group.rotation.y=Math.PI;
- $('prompt').textContent='Door opened · entered '+(house.isHouse?'home':house.type==='apartments'?'apartment':'building');
+ const floorY=house.isHouse||house.type!=='apartments'?0:(house.currentFloor-1)*3.6;
+ const start=player.group.position.clone();
+ const frontApproach=new THREE.Vector3(house.x,0,frontZ-.15);
+ const doorwayInside=new THREE.Vector3(house.x,0,house.z+house.d*.5-.35);
+ const target=new THREE.Vector3(house.x,floorY,house.z+1.2);
+ houseDoorTarget=1;yaw=Math.PI;pitch=.12;cameraOrbitYaw=0;cameraOrbitPitch=-.12;
+ player.group.visible=true;player.group.rotation.y=Math.PI;
+ houseTransition={
+  path:createDoorTransition('enter',start,target,{waypoints:[frontApproach,doorwayInside],switchAtWaypoint:1,duration:1.12,openingDelay:.22}),
+  house,interior,floorY
+ };
+ $('prompt').textContent='Opening door · entering '+(house.isHouse?'home':house.type==='apartments'?'apartment':'building');
 }
 function exitHouse(){
- if(!insideHouse)return;
- const house=insideHouse;
- house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;exteriorDoorAngle=1;exteriorDoorPivot.rotation.y=-1.35;exteriorDoorAutoClose=.72;
- setBuildingVisible(house,true);
- const interior=house.isHouse?houseInterior:publicInterior;
- interior.visible=false;interior.position.y=0;
-  if(homeInteriorUpgradeGroup){houseInterior.remove(homeInteriorUpgradeGroup);homeInteriorUpgradeGroup=null;}
- insideHouse=null;houseDoorTarget=0;house.doorOpen=true;houseTransition=null;
- player.group.visible=true;player.group.position.set(house.x,0,house.z+house.d*.5+3.2);
- player.group.rotation.y=Math.PI;
+ if(!insideHouse||houseTransition)return;
+ const house=insideHouse,interior=house.isHouse?houseInterior:publicInterior;
+ house.doorOpen=true;createExteriorDoor(house);exteriorDoorTarget=1;exteriorDoorAutoClose=2.5;
+ houseDoorTarget=1;
+ const floorY=house.isHouse||house.type!=='apartments'?0:(house.currentFloor-1)*3.6;
+ const start=player.group.position.clone();
+ const innerDoor=new THREE.Vector3(house.x-1.1,floorY,house.z+7.2);
+ const doorwayInside=new THREE.Vector3(house.x,0,house.z+house.d*.5-.35);
+ const doorwayOutside=new THREE.Vector3(house.x,0,house.z+house.d*.5+.85);
+ const target=new THREE.Vector3(house.x,0,house.z+house.d*.5+3.2);
+ houseTransition={
+  path:createDoorTransition('exit',start,target,{waypoints:[innerDoor,doorwayInside,doorwayOutside],switchAtWaypoint:2,duration:1.08,openingDelay:.18}),
+  house,interior,floorY
+ };
+ player.group.visible=true;player.group.rotation.y=Math.PI;
+ $('prompt').textContent='Opening exit door · leaving building';
 }
-function updateHouseTransition(dt){houseTransition=null;}
+function updateHouseTransition(dt){
+ if(!houseTransition)return;
+ const transition=houseTransition,result=advanceDoorTransition(transition.path,dt);
+ player.group.position.set(result.position.x,result.position.y,result.position.z);
+ if(result.switchNow){
+  if(result.kind==='enter'){
+   setBuildingVisible(transition.house,false);
+   transition.interior.visible=true;
+   insideHouse=transition.house;
+   houseDoorTarget=1;
+  }else{
+   setBuildingVisible(transition.house,true);
+   transition.interior.visible=false;transition.interior.position.y=0;
+   if(homeInteriorUpgradeGroup){houseInterior.remove(homeInteriorUpgradeGroup);homeInteriorUpgradeGroup=null;}
+   insideHouse=null;houseDoorTarget=0;
+  }
+ }
+ if(result.complete){
+  player.group.position.set(transition.path.points.at(-1).x,transition.path.points.at(-1).y,transition.path.points.at(-1).z);
+  if(result.kind==='enter'){
+   insideHouse=transition.house;
+   transition.interior.visible=true;
+   $('prompt').textContent='Entered '+(transition.house.isHouse?'home':transition.house.type==='apartments'?'apartment':'building');
+  }else{
+   insideHouse=null;transition.interior.visible=false;transition.interior.position.y=0;
+   transition.house.doorOpen=false;houseDoorTarget=0;
+   $('prompt').textContent='Exited building';
+  }
+  houseTransition=null;
+ }
+}
 let exteriorDoorAutoClose=0;
 function updateHouseDoor(dt){
- houseDoorAngle=houseDoorTarget;
+ houseDoorAngle=lerp(houseDoorAngle,houseDoorTarget,Math.min(1,dt*8));
  if(houseDoorPivot)houseDoorPivot.rotation.y=-houseDoorAngle*1.25;
  if(exteriorDoorAutoClose>0){
   exteriorDoorAutoClose=Math.max(0,exteriorDoorAutoClose-dt);
   if(exteriorDoorAutoClose===0)exteriorDoorTarget=0;
  }
- exteriorDoorAngle=exteriorDoorTarget;
+ exteriorDoorAngle=lerp(exteriorDoorAngle,exteriorDoorTarget,Math.min(1,dt*8));
  if(exteriorDoorPivot)exteriorDoorPivot.rotation.y=-exteriorDoorAngle*1.35;
  if(exteriorDoor&&exteriorDoorAutoClose===0&&exteriorDoorTarget===0&&exteriorDoorAngle<.01)clearExteriorDoor();
 }
