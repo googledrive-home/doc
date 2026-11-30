@@ -646,6 +646,31 @@ function updateWater(now){
   attribute.needsUpdate=true;surface.mesh.geometry.computeVertexNormals();
  }
 }
+const airportFuelStands=[{x:2125,z:1990},{x:1980,z:-1907}];
+function makeAirportFuelStand(x,z,label){
+ const group=new THREE.Group();group.position.set(x,0,z);scene.add(group);
+ const concrete=mat(0x777f80,.92),pumpBody=mat(0xd6d9d4,.62,.12),screen=mat(0x173d45,.42,.32);
+ addBox(group,0,.12,0,13,.24,8,concrete);
+ addBox(group,0,5.15,0,15,.32,8,mat(0x394f54,.72));
+ for(const side of [-1,1]){
+  const px=side*3.2;
+  addBox(group,px,1.48,0,.92,2.65,.9,pumpBody);
+  addBox(group,px,1.95,.47,.62,.52,.045,screen);
+  addBox(group,px,1.02,.49,.22,.12,.055,mat(0x232d31,.65));
+  const hose=new THREE.Mesh(new THREE.TorusGeometry(.42,.065,6,12,Math.PI*1.5),mat(0x202629,.8));
+  hose.rotation.x=Math.PI/2;hose.position.set(px+side*.58,1.38,.32);group.add(hose);
+  addBox(group,px+side*.62,.9,.12,.12,.75,.14,mat(0x272d2e,.9));
+ }
+ for(const px of [-6.1,6.1])for(const pz of [-3.1,3.1]){
+  const post=new THREE.Mesh(new THREE.CylinderGeometry(.1,.13,1.3,7),mat(0xd9ad42,.78));
+  post.position.set(px,.78,pz);group.add(post);
+ }
+ const sign=mat(0xd1d7d3,.65);
+ addBox(group,0,4.4,-3.5,9.5,.36,.12,sign);
+ addBox(group,0,4.42,-3.42,8.6,.2,.03,mat(0x24464c,.5));
+ group.userData.label=label;
+ return group;
+}
 function makeSecondAirport(){
  const cx=1900,cz=-2070;
  const runwayMat=mat(0x343b3e,.94),concrete=mat(0x626b6d,.92),marking=mat(0xe4e6df,.86);
@@ -668,6 +693,7 @@ function makeSecondAirport(){
  const terminal=addBuilding(2225,-1905,92,48,13,0x8eaaad,false);terminal.type='regional-terminal';terminal.doorWidth=7;
  addBox(scene,2225,10.5,-1930,46,2.6,.24,mat(0x244852,.62,.12));
  const hangar=addBuilding(1635,-1915,100,78,18,0x909b9d,false);hangar.type='hangar';hangar.doorWidth=27;hangar.doorHeight=11;
+ makeAirportFuelStand(1980,-1907,'REGIONAL AIRFIELD FUEL');
  addBox(scene,1635,19,-1915,106,.4,82,mat(0x778388,.82));
  addBox(scene,1635,5.6,-1955,27,11,.35,mat(0x516266,.72));
  for(let row=0;row<5;row++)addBox(scene,1635,1.2+row*2.0,-1954,26,.12,.18,mat(0x68797c,.7));
@@ -809,6 +835,7 @@ function makeAirport(){
  const baggage=addBuilding(1950,2055,72,38,10,0xa6a79b,false);baggage.type='baggage-hall';
  const cargo=addBuilding(1775,2055,78,48,12,0x8e9b9b,false);cargo.type='cargo';
  const services=addBuilding(2070,2050,52,34,9,0x8e9e9c,false);services.type='airport-services';
+ makeAirportFuelStand(2125,1990,'CITY INTERNATIONAL FUEL');
  // Baggage belts, carts, containers and service vans near the terminal.
  for(let i=0;i<3;i++){
   const x=2100+i*48;
@@ -4395,8 +4422,7 @@ addEventListener('keydown',e=>{
  if(e.code==='KeyV'&&!e.repeat&&currentVehicle?.kind==='plane'){currentVehicle.flapsTarget=currentVehicle.flapsTarget>=.99?0:1;$('prompt').textContent=currentVehicle.flapsTarget?'Flaps extending':'Flaps retracting';return;}
  if(e.code==='KeyU'&&!e.repeat&&currentVehicle&&['plane','helicopter'].includes(currentVehicle.kind)){
   const v=currentVehicle,p=v.group.position;
-  const atAirport=p.y<5.5&&((p.x>1320&&p.x<2380&&p.z>1570&&p.z<2145)||
-   (p.x>1320&&p.x<2420&&p.z>-2300&&p.z< -1760));
+  const atAirport=p.y<5.5&&airportFuelStands.some(stand=>Math.hypot(p.x-stand.x,p.z-stand.z)<32);
   if(atAirport){
    v.fuel=v.fuelCapacity;v.engineFailed=false;v.engineRunning=false;v.throttle=0;
    $('prompt').textContent='Aircraft refuelled · '+Math.round(v.fuel)+' L · press I to start the engine';
