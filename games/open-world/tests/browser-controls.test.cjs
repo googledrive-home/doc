@@ -232,7 +232,8 @@ async function main() {
   assert.match(source, /pointerLookDelta\(e\.movementX,e\.movementY,cameraSensitivity,\.0024,\.0022\)/);
   assert.match(source, /planeBankTarget\(v\.aimX,steer\)/);
   assert.match(source, /planeYawRate\(v\.bank,v\.speed\)/);
-  assert.match(source, /helicopterYawDelta\(steer,v\.heliMouseYaw,dt\)/);
+  assert.match(source, /helicopterYawDelta\(steer,v\.heliYawCommand\*dt,dt\)/);
+  assert.match(source, /v\.heliYawCommand=clamp\(\(v\.heliYawCommand\|\|0\)\*Math\.exp\(-dt\*4\.2\)\+v\.heliMouseYaw\*4\.2,-1,1\)/);
   assert.match(source, /\.5\+v\.aimX\*\.35/);
   assert.match(source, /\.5-v\.heliAimYaw\*\.38/);
   assert.match(source, /const braking=keys\.has\('Space'\)\|\|\(keys\.has\('KeyS'\)&&v\.speed>\.4\)/);
