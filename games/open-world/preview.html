@@ -1715,8 +1715,8 @@ function makePlane(type='cessna172'){
  const spec=aircraftCatalog[type]||aircraftCatalog.cessna172;
  const group=new THREE.Group(),body=mat(spec.colour,.58,.12),trim=mat(type==='f16'?0x37453e:0x586c72,.58,.35);
  const glass=new THREE.MeshPhysicalMaterial({color:0x83b6c4,transparent:true,opacity:.22,roughness:.1,metalness:.08,depthWrite:false,side:THREE.DoubleSide}),metal=mat(0xaeb8b7,.42,.55),dark=mat(0x20292b,.82);
- const wheels=[],engineFans=[];
- let prop=null;
+ const wheels=[],engineFans=[],flaps=[],ailerons=[],elevators=[];
+ let prop=null,afterburnerFlame=null,heatShimmer=null,rudder=null;
  const addCylinder=(parent,rTop,rBottom,length,radial,material,x,y,z)=>{
   const mesh=new THREE.Mesh(new THREE.CylinderGeometry(rTop,rBottom,length,radial),material);
   mesh.rotation.x=Math.PI/2;mesh.position.set(x,y,z);mesh.castShadow=false;parent.add(mesh);return mesh;
@@ -1789,7 +1789,35 @@ function makePlane(type='cessna172'){
   // Twin tail fins and an afterburner.
   for(const side of [-1,1]){const fin=addBox(group,side*.28,1.72,-5.25,.12,1.55,2.0,trim);fin.rotation.z=side*.12;}
   const exhaust=new THREE.Mesh(new THREE.CylinderGeometry(.55,.35,1.6,12),metal);exhaust.rotation.x=Math.PI/2;exhaust.position.set(0,1.08,-7.4);group.add(exhaust);
+  afterburnerFlame=new THREE.Mesh(new THREE.ConeGeometry(.42,3.1,12),
+   new THREE.MeshBasicMaterial({color:0xff8b35,transparent:true,opacity:0,depthWrite:false}));
+  afterburnerFlame.rotation.x=-Math.PI/2;afterburnerFlame.position.set(0,1.08,-9.35);afterburnerFlame.visible=false;group.add(afterburnerFlame);
+  heatShimmer=new THREE.Mesh(new THREE.SphereGeometry(.58,8,6),
+   new THREE.MeshBasicMaterial({color:0x8bd4e6,transparent:true,opacity:0,depthWrite:false}));
+  heatShimmer.position.set(0,1.08,-9.1);heatShimmer.scale.set(.8,.8,2.5);heatShimmer.visible=false;group.add(heatShimmer);
  }
+ // Lightweight hinged control surfaces are separate groups, so the aerodynamic
+ // controls visibly deflect without rebuilding the aircraft meshes.
+ const wingY=type==='boeing737'?.95:type==='f16'?.92:2.25;
+ const flapZ=type==='boeing737'?-4.75:type==='f16'?-3.85:-.91;
+ const outerX=type==='boeing737'?11.2:type==='f16'?3.55:4.9;
+ const flapSpan=type==='boeing737'?5.2:type==='f16'?1.55:2.05;
+ const aileronX=type==='boeing737'?14.1:type==='f16'?4.25:6.45;
+ const aileronSpan=type==='boeing737'?2.7:type==='f16'?.72:1.1;
+ for(const side of [-1,1]){
+  const flap=new THREE.Group();flap.position.set(side*outerX,wingY,flapZ);group.add(flap);
+  addBox(flap,0,0,-.24,flapSpan,.075,.48,trim);flaps.push(flap);
+  const aileron=new THREE.Group();aileron.position.set(side*aileronX,wingY,flapZ);group.add(aileron);
+  addBox(aileron,0,0,-.19,aileronSpan,.065,.38,body);ailerons.push({pivot:aileron,side});
+  const elevator=new THREE.Group();
+  elevator.position.set(side*(type==='boeing737'?4.5:type==='f16'?1.15:1.25),
+   type==='boeing737'?1.82:type==='f16'?1.04:1.3,
+   type==='boeing737'?-15.15:type==='f16'?-5.3:-4.48);
+  group.add(elevator);addBox(elevator,0,0,-.12,type==='boeing737'?3.2:1.55,.07,.35,trim);elevators.push(elevator);
+ }
+ rudder=new THREE.Group();rudder.position.set(0,type==='boeing737'?3.7:type==='f16'?2.0:2.35,
+  type==='boeing737'?-15.0:type==='f16'?-5.55:-4.95);group.add(rudder);
+ addBox(rudder,0,.38,-.08,type==='boeing737'?1.6:.72,.95,.12,trim);
  // Universal low-poly cockpit dashboard, control yoke and pilot seat.
  const dash=addBox(group,0,type==='boeing737'?2.58:type==='f16'?1.6:1.48,type==='boeing737'?14.4:type==='f16'?3.25:3.1,type==='boeing737'?2.2:1.1,.16,.55,dark);
  for(let i=0;i<5;i++){const gauge=new THREE.Mesh(new THREE.CircleGeometry(.11,10),mat(0x80bbc4,.35));gauge.position.set(-.42+i*.21,(type==='boeing737'?2.68:type==='f16'?1.72:1.6),(type==='boeing737'?14.12:type==='f16'?3.0:2.85));group.add(gauge);}
@@ -1797,7 +1825,7 @@ function makePlane(type='cessna172'){
  const yokeRing=new THREE.Mesh(new THREE.TorusGeometry(.23,.035,6,14),dark);yoke.add(yokeRing);
  addBox(yoke,0,0,0,.055,.38,.06,metal);
  for(const side of [-1,1])addBox(group,side*.37,.7,-.2,.7,.18,1.05,dark);
- return {group,prop,wheels,engineFans,cockpitEye:type==='boeing737'?new THREE.Vector3(0,2.75,14.1):type==='f16'?new THREE.Vector3(0,1.65,2.65):new THREE.Vector3(0,1.65,2.25),cockpitLook:new THREE.Vector3(0,type==='boeing737'?2.8:type==='f16'?1.7:1.7,type==='boeing737'?25:type==='f16'?14:14),type};
+ return {group,prop,wheels,engineFans,flaps,ailerons,elevators,rudder,afterburnerFlame,heatShimmer,cockpitEye:type==='boeing737'?new THREE.Vector3(0,2.75,14.1):type==='f16'?new THREE.Vector3(0,1.65,2.65):new THREE.Vector3(0,1.65,2.25),cockpitLook:new THREE.Vector3(0,type==='boeing737'?2.8:type==='f16'?1.7:1.7,type==='boeing737'?25:type==='f16'?14:14),type};
 }
 
 function addVehicle(kind,x,z,yaw,usable=true,color=0x397f94,simpleTraffic=false,aircraftType='cessna172'){
