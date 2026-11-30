@@ -129,6 +129,17 @@ async function main() {
     velocity: { x: 0, y: 0, z: 38 }
   });
   assert.equal(stalledAircraft.stalled, true, 'excessive angle of attack should trigger stall behaviour');
+  const noFlapForces = flightPhysics.computeAircraftForces({ ...aircraftInput, flaps: 0 });
+  const flappedForces = flightPhysics.computeAircraftForces({ ...aircraftInput, flaps: 1 });
+  assert.ok(flappedForces.liftCoefficient > noFlapForces.liftCoefficient,
+    'extended flaps should increase lift coefficient at a given angle of attack');
+  assert.ok(flappedForces.dragCoefficient > noFlapForces.dragCoefficient,
+    'extended flaps should also increase drag');
+  const f16Config = { ...aircraftInput.config, maxThrust: 76000 };
+  const normalF16 = flightPhysics.computeAircraftForces({ ...aircraftInput, config: f16Config, throttle: 1 });
+  const boostedF16 = flightPhysics.computeAircraftForces({ ...aircraftInput, config: f16Config, throttle: 1, afterburner: true });
+  assert.ok(boostedF16.force.z > normalF16.force.z,
+    'F-16 afterburner mode should produce additional thrust');
   const idleAircraft = flightPhysics.computeAircraftForces({
     ...aircraftInput, velocity: { x: 0, y: 0, z: 0 }, throttle: 0,
     pitchInput: 0, rollInput: 0, yawInput: 0
