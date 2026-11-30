@@ -12,7 +12,11 @@ int main(){
     check(body!=0,"dynamic rigid body should be created");
     check(physics.applyForce(body,90,0,0),"force should be applied");
     check(physics.applyTorque(body,0,8,0),"torque should be applied");
-    int steps=0;for(int frame=0;frame<180;++frame)steps+=physics.stepFrame(1.0f/60.0f);
+    int steps=0;for(int frame=0;frame<180;++frame){
+        physics.applyForce(body,90.0f,0.0f,0.0f);
+        physics.applyTorque(body,0.0f,8.0f,0.0f);
+        steps+=physics.stepFrame(1.0f/60.0f);
+    }
     check(steps==180,"fixed-step accumulator should advance once per 60 Hz frame");
     open_world::Box3DBodyState state;
     check(physics.getBodyState(body,state),"body position, orientation and velocities should be readable");
