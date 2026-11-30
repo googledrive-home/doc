@@ -21,6 +21,7 @@ export async function loadBox3DPhysics(options = {}) {
   const destroyBodyNative = bind('ow_physics_destroy_body', ['number','number']);
   const applyForceNative = bind('ow_physics_apply_force', ['number','number','number','number','number']);
   const applyTorqueNative = bind('ow_physics_apply_torque', ['number','number','number','number','number']);
+  const setDampingNative = bind('ow_physics_set_body_damping', ['number','number','number','number']);
   const setVelocityNative = bind('ow_physics_set_body_velocity',
     ['number','number','number','number','number','number','number','number']);
   const setTransformNative = bind('ow_physics_set_body_transform',
@@ -156,6 +157,11 @@ export async function loadBox3DPhysics(options = {}) {
     applyTorque(world, body, x, y, z) {
       check();
       return applyTorqueNative(world, body, x, y, z) !== 0;
+    },
+
+    setDamping(world, body, linear, angular) {
+      check();
+      return setDampingNative(world, body, linear, angular) !== 0;
     },
 
     setVelocity(world, body, linear, angular = { x: 0, y: 0, z: 0 }) {
