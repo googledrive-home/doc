@@ -96,7 +96,7 @@ async function main() {
   assert.deepEqual(openingFrame.position, { x: 0, y: 0, z: 0 },
     'the doorway should open before the character starts moving');
   assert.equal(openingFrame.switchNow, false);
-  let doorwayCrossing = buildingTransitions.advanceDoorTransition(enterPath, 0.4);
+  let doorwayCrossing = buildingTransitions.advanceDoorTransition(enterPath, 0.5);
   assert.equal(doorwayCrossing.switchNow, true,
     'interior/exterior visibility should switch when the character reaches the doorway waypoint');
   assert.ok(Math.abs(doorwayCrossing.position.z - 1) < 0.0001,
