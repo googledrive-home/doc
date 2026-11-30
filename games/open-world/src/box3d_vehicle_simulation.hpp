@@ -26,6 +26,11 @@ public:
     std::uint32_t createSphere(float x,float y,float z,float radius,float density,float friction,float restitution,bool dynamicBody){
         return ready()?ow_physics_create_sphere_body(world_,x,y,z,radius,density,friction,restitution,dynamicBody?1:0):0;
     }
+    bool setGearContactShape(std::uint32_t body,int index,bool enabled,float x,float y,float z,
+        float radius,float friction=.72f,float restitution=.02f){
+        return ready()&&ow_physics_set_gear_contact_shape(world_,body,index,enabled?1:0,
+            x,y,z,radius,friction,restitution)!=0;
+    }
     bool addSphere(std::uint32_t body,float x,float y,float z,float radius,float density,float friction,float restitution){
         return ready()&&ow_physics_add_sphere_shape(world_,body,x,y,z,radius,density,friction,restitution)!=0;
     }
