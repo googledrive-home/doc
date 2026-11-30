@@ -3438,6 +3438,22 @@ function updateVehicle(v,dt,now){
  if(v.kind==='train'){
   updateRailTrain(v,dt,true);
  }else if(v.kind==='plane'){
+ if(v.physicsBody&&box3dPhysicsReady){
+  const spec=aircraftCatalog[v.planeType]||aircraftCatalog.cessna172;
+  if(throttle>0)v.throttle=clamp(v.throttle+dt*.38,0,1);
+  else if(keys.has('KeyS'))v.throttle=clamp(v.throttle-dt*.52,0,1);
+  if(keys.has('Space'))v.throttle=clamp(v.throttle-dt*.85,0,1);
+  if(keys.has('ArrowUp'))v.aimY=approach(v.aimY,.48,dt*1.65);
+  if(keys.has('ArrowDown'))v.aimY=approach(v.aimY,-.48,dt*1.65);
+  const targetBank=clamp(planeBankTarget(v.aimX,steer),-.82,.82);
+  const targetPitch=clamp(v.aimY*.82,-.46,.52);
+  v.rollInput=clamp((targetBank-v.bank)*1.8-v.rollRate*.52,-1,1);
+  v.pitchInput=clamp((targetPitch-v.pitch)*2.25-v.pitchRate*.5,-1,1);
+  v.yawInput=steer;
+  if(v.model.prop)v.model.prop.rotation.z+=Math.max(8,v.throttle*160)*dt;
+  if(v.model.engineFans)for(const fan of v.model.engineFans)fan.rotation.z+=dt*(v.throttle*38+4);
+ }else{
+
   const spec=aircraftCatalog[v.planeType]||aircraftCatalog.cessna172;
   const p=v.group.position;
   if(throttle>0)v.throttle=clamp(v.throttle+dt*.38,0,1);
@@ -3488,7 +3504,26 @@ function updateVehicle(v,dt,now){
   v.group.rotation.set(-v.pitch,v.yaw,-v.bank,'YXZ');
   if(v.model.prop)v.model.prop.rotation.z+=v.speed*dt*2.5;
   if(v.model.engineFans)for(const fan of v.model.engineFans)fan.rotation.z+=v.speed*dt*.12;
- }else if(v.kind==='helicopter'){
+ 
+ }
+}else if(v.kind==='helicopter'){
+ if(v.physicsBody&&box3dPhysicsReady){
+  const liftInput=(keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0);
+  v.collective=clamp(v.collective+liftInput*dt*.5,0,1);
+  const keyForward=(keys.has('ArrowUp')?1:0)-(keys.has('ArrowDown')?1:0);
+  const mouseForward=-Math.sin(v.heliMousePitch)*.9;
+  const forwardInput=clamp(keyForward+mouseForward,-1,1);
+  v.cyclicPitch=clamp(v.heliMousePitch*.72-forwardInput*.24,-.62,.62);
+  v.cyclicRoll=clamp(v.heliAimYaw*1.4,-1,1);
+  v.yawInput=clamp(steer+v.heliMouseYaw*5,-1,1);
+  v.heliMouseYaw=0;
+  v.heliAimYaw=approach(v.heliAimYaw,0,dt*1.4);
+  v.rotorRpm=approach(v.rotorRpm,v.collective>.02?24+v.collective*12:0,dt*3.5);
+  v.engineRpm=approach(v.engineRpm,v.collective>.02?2200+v.collective*900:0,dt*2.2);
+  if(v.model.mainRotor)v.model.mainRotor.rotation.y+=dt*v.rotorRpm;
+  if(v.model.tailRotor)v.model.tailRotor.rotation.z+=dt*v.rotorRpm*1.35;
+ }else{
+
   const p=v.group.position,liftInput=(keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0);
   v.collective=clamp(v.collective+liftInput*dt*.5,0,1);
   v.verticalSpeed=approach(v.verticalSpeed,(v.collective-.5)*20,dt*7.5);
@@ -3508,7 +3543,9 @@ function updateVehicle(v,dt,now){
   v.rotorRpm=approach(v.rotorRpm,v.collective>.08?24+v.collective*12:0,dt*10);
   if(v.model.mainRotor)v.model.mainRotor.rotation.y+=dt*v.rotorRpm;
   if(v.model.tailRotor)v.model.tailRotor.rotation.z+=dt*v.rotorRpm*1.35;
- }else if(v.kind==='boat'){
+ 
+ }
+}else if(v.kind==='boat'){
   const p=v.group.position,maxSpeed=v.vehicleType==='ferry'?8:v.vehicleType==='yacht'?14:v.vehicleType==='fishing'?10:24;
   if(keys.has('Space'))v.speed=approach(v.speed,0,10*dt);
   else if(keys.has('KeyW'))v.speed=clamp(v.speed+(v.vehicleType==='ferry'?3.2:7.8)*dt,-4,maxSpeed);
