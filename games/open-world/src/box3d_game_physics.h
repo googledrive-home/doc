@@ -17,6 +17,7 @@ int ow_physics_add_sphere_shape(uint32_t world_handle,uint32_t body_handle,float
 int ow_physics_destroy_body(uint32_t world_handle,uint32_t body_handle);
 int ow_physics_apply_force(uint32_t world_handle,uint32_t body_handle,float force_x,float force_y,float force_z);
 int ow_physics_apply_torque(uint32_t world_handle,uint32_t body_handle,float torque_x,float torque_y,float torque_z);
+int ow_physics_set_body_damping(uint32_t world_handle,uint32_t body_handle,float linear_damping,float angular_damping);
 int ow_physics_set_body_velocity(uint32_t world_handle,uint32_t body_handle,float vx,float vy,float vz,float wx,float wy,float wz);
 int ow_physics_set_body_transform(uint32_t world_handle,uint32_t body_handle,float x,float y,float z,float qx,float qy,float qz,float qw);
 int ow_physics_get_body_state(uint32_t world_handle,uint32_t body_handle,float* output14);
