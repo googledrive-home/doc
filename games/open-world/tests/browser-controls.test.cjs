@@ -96,12 +96,19 @@ async function main() {
   assert.deepEqual(openingFrame.position, { x: 0, y: 0, z: 0 },
     'the doorway should open before the character starts moving');
   assert.equal(openingFrame.switchNow, false);
-  let doorwayCrossing = buildingTransitions.advanceDoorTransition(enterPath, 0.5);
+  let doorwayCrossing;
+  for (let frame = 0; frame < 5; frame++) {
+    doorwayCrossing = buildingTransitions.advanceDoorTransition(enterPath, 0.1);
+  }
   assert.equal(doorwayCrossing.switchNow, true,
     'interior/exterior visibility should switch when the character reaches the doorway waypoint');
   assert.ok(Math.abs(doorwayCrossing.position.z - 1) < 0.0001,
     'the transition should cross the doorway at its actual waypoint');
-  assert.ok(buildingTransitions.advanceDoorTransition(enterPath, 0.5).complete,
+  let completedEntry;
+  for (let frame = 0; frame < 4; frame++) {
+    completedEntry = buildingTransitions.advanceDoorTransition(enterPath, 0.1);
+  }
+  assert.equal(completedEntry.complete, true,
     'the animated entry should complete at its destination');
   assert.throws(() => buildingTransitions.createDoorTransition('enter',
     { x: 0, y: 0, z: 0 }, { x: NaN, y: 0, z: 1 }), /finite XYZ/);
