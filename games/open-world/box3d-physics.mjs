@@ -16,6 +16,7 @@ export async function loadBox3DPhysics(options = {}) {
     ['number','number','number','number','number','number','number','number','number','number','number','number']);
   const createSphereNative = bind('ow_physics_create_sphere_body',
     ['number','number','number','number','number','number','number','number','number']);
+  const setGearShapeNative = bind('ow_physics_set_gear_contact_shape', ['number','number','number','number','number','number','number','number','number','number']);
   const addSphereNative = bind('ow_physics_add_sphere_shape',
     ['number','number','number','number','number','number','number','number','number']);
   const destroyBodyNative = bind('ow_physics_destroy_body', ['number','number']);
@@ -47,6 +48,7 @@ export async function loadBox3DPhysics(options = {}) {
   }
 
   let disposed = false;
+  const gearDefinitions = new Map();
   const check = () => {
     if (disposed) throw new Error('Box3D WebAssembly runtime has been disposed.');
   };
@@ -126,29 +128,42 @@ export async function loadBox3DPhysics(options = {}) {
       setDampingNative(world, body, kind === 'helicopter' ? 0.10 : 0.035,
         kind === 'helicopter' ? 0.10 : type === 'boeing737' ? 0.035 : type === 'f16' ? 0.07 : 0.06);
       const gear = kind === 'helicopter'
-        ? [{ x: -1.35, y: -0.68, z: -2.1, radius: 0.11 }, { x: 1.35, y: -0.68, z: -2.1, radius: 0.11 },
-           { x: -1.35, y: -0.68, z: 2.1, radius: 0.11 }, { x: 1.35, y: -0.68, z: 2.1, radius: 0.11 }]
+        ? [{ x: -.78, y: -.46, z: -1.65, radius: .15 }, { x: .78, y: -.46, z: -1.65, radius: .15 },
+           { x: -.78, y: -.46, z: 1.65, radius: .15 }, { x: .78, y: -.46, z: 1.65, radius: .15 }]
         : type === 'boeing737'
-          ? [{ x: -3.4, y: -1.55, z: -10.0, radius: 0.38 }, { x: 3.4, y: -1.55, z: -10.0, radius: 0.38 },
-             { x: -3.4, y: -1.55, z: 3.5, radius: 0.38 }, { x: 3.4, y: -1.55, z: 3.5, radius: 0.38 },
-             { x: 0, y: -1.55, z: 14.0, radius: 0.30 }]
+          ? [{ x: -3.4, y: -2.15, z: -10.0, radius: .38 }, { x: 3.4, y: -2.15, z: -10.0, radius: .38 },
+             { x: -3.4, y: -2.15, z: 3.5, radius: .38 }, { x: 3.4, y: -2.15, z: 3.5, radius: .38 },
+             { x: 0, y: -2.15, z: 14.0, radius: .30 }]
           : type === 'f16'
-            ? [{ x: -1.25, y: -0.85, z: -2.4, radius: 0.17 }, { x: 1.25, y: -0.85, z: -2.4, radius: 0.17 },
-               { x: 0, y: -0.85, z: 4.8, radius: 0.17 }]
-            : [{ x: -0.85, y: -0.92, z: 1.15, radius: 0.23 }, { x: 0.85, y: -0.92, z: 1.15, radius: 0.23 },
-               { x: 0, y: -0.92, z: -4.05, radius: 0.21 }];
-      for (const point of gear) {
-        if (!addSphereNative(world, body, point.x, point.y, point.z,
-          point.radius, 0, 0.72, 0.02)) {
-          destroyBodyNative(world, body);
-          return 0;
-        }
-      }
+            ? [{ x: -1.25, y: -1.0, z: -2.4, radius: .22 }, { x: 1.25, y: -1.0, z: -2.4, radius: .22 },
+               { x: 0, y: -1.0, z: 4.8, radius: .22 }]
+            : [{ x: -.85, y: -1.15, z: 1.15, radius: .23 }, { x: .85, y: -1.15, z: 1.15, radius: .23 },
+               { x: 0, y: -1.15, z: -4.05, radius: .21 }];
+      let gearReady = true;
+      gear.forEach((point,index)=>{
+        if(!setGearShapeNative(world,body,index,1,point.x,point.y,point.z,
+          point.radius,.72,.02))gearReady=false;
+      });
+      if(!gearReady){destroyBodyNative(world,body);return 0;}
+      gearDefinitions.set(`${world}:${body}`,gear);
       return body;
+    },
+
+    setAircraftGear(world,body,deployed) {
+      check();
+      const gear=gearDefinitions.get(`${world}:${body}`);
+      if(!gear)return false;
+      let ok=true;
+      gear.forEach((point,index)=>{
+        if(!setGearShapeNative(world,body,index,deployed?1:0,point.x,point.y,point.z,
+          point.radius,.72,.02))ok=false;
+      });
+      return ok;
     },
 
     destroyBody(world, body) {
       check();
+      gearDefinitions.delete(`${world}:${body}`);
       return destroyBodyNative(world, body) !== 0;
     },
 
