@@ -49,15 +49,17 @@ int main(){
     // Interpolation runs after gear collision assertions so this test's body
     // movement cannot shift the expected landing-gear raycast location.
     check(physics.setVelocity(body,12,0,0),"body should accept a render interpolation velocity");
+    open_world::Box3DBodyState previous;
+    check(physics.getBodyState(body,previous),"previous fixed-step body state should be readable");
     check(physics.stepFrame(1.0f/60.0f,0)==1,"render interpolation should advance one fixed step");
     check(physics.stepFrame(1.0f/120.0f,0)==0,"half frame should remain in the fixed step accumulator");
     open_world::Box3DBodyState interpolated;
     check(physics.getInterpolatedBodyState(body,interpolated),"interpolated body pose should be readable");
     check(physics.getBodyState(body,state),"authoritative body state should remain readable");
-    check(interpolated.x<state.x&&interpolated.x>2.0f,
-          "render pose should be between previous and current physics positions");
-    check(interpolated.y<=state.y+.001f&&interpolated.y>=state.y-.001f,
-          "interpolation should preserve the current vertical state at a stationary height");
+    check(interpolated.x>previous.x&&interpolated.x<state.x,
+          "render X position should fall between previous and current fixed-step positions");
+    check(interpolated.y<=previous.y&&interpolated.y>=state.y-.001f,
+          "render Y position should fall between previous and current fixed-step positions");
     if(failures){std::cerr<<failures<<" Box3D integration test(s) failed.\n";return 1;}
     std::cout<<"Open world Box3D integration tests passed.\n";return 0;
 }
