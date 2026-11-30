@@ -112,6 +112,20 @@ async function main() {
     'the animated entry should complete at its destination');
   assert.throws(() => buildingTransitions.createDoorTransition('enter',
     { x: 0, y: 0, z: 0 }, { x: NaN, y: 0, z: 1 }), /finite XYZ/);
+  const exitPath = buildingTransitions.createDoorTransition('exit',
+    { x: 0, y: 0, z: 2 }, { x: 0, y: 0, z: 0 },
+    { waypoints: [{ x: 0, y: 0, z: 1.5 }, { x: 0, y: 0, z: 0.5 } ],
+      switchAtWaypoint: 1, duration: 0.8, openingDelay: 0.1 });
+  let exitCrossing;
+  for (let frame = 0; frame < 5; frame++) exitCrossing = buildingTransitions.advanceDoorTransition(exitPath, 0.1);
+  assert.equal(exitCrossing.switchNow, true,
+    'the exterior should be restored when the player reaches the outside threshold');
+  assert.ok(Math.abs(exitCrossing.position.z - 0.5) < 0.0001,
+    'the exit visibility change should occur at the outside doorway waypoint');
+  let completedExit;
+  for (let frame = 0; frame < 3; frame++) completedExit = buildingTransitions.advanceDoorTransition(exitPath, 0.1);
+  assert.equal(completedExit.complete, true, 'the exit transition should finish at the outdoor destination');
+
 
   const cameraState = createCameraDampingState();
   const initialPose = dampCameraPose(cameraState, { x: 0, y: 2, z: 0 }, { x: 0, y: 3, z: 5 }, 1 / 60);
