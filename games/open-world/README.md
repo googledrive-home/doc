@@ -267,3 +267,21 @@ The browser preview now uses one shared screen-relative direction convention acr
 - Aircraft and helicopter chase cameras follow the full vehicle orientation through climbs and banks, and use a velocity-based look-ahead. Ordinary vehicle chase views widen slightly with speed and look gently ahead.
 - While seated in a plane or helicopter cockpit, hold **Alt** and move the mouse to look independently around the cockpit. Normal mouse movement remains assigned to flight controls.
 - Camera pitch limits avoid near-vertical singularities, and the existing building obstruction check remains active for external follow views.
+
+
+## Box3D simulation integration
+
+The game now pins the Box3D dependency to commit `01a978521ee999f59c946bfd90878d639e040ace` from `googledrive-home/physicsengine` through CMake FetchContent. Its MIT licence remains with the dependency; the game-facing adapter files are also marked MIT.
+
+- `src/box3d_game_physics.c` is the shared C ABI over Box3D's public world, rigid-body, shape, force, torque, state, raycast and contact-event APIs.
+- `src/box3d_vehicle_simulation.hpp` exposes a small C++17 owner for the native game. The native starter car now uses a Box3D chassis, tyre contact shapes, the fixed-step world and coarse static ground/building collision; its old per-frame car motion path is bypassed for that body.
+- The browser preview uses `box3d-physics.mjs` to load the generated `box3d-physics-wasm.mjs/.wasm` module, transfer states through typed arrays, and step the same pinned engine. The 5 km ground plane and capped coarse building hulls are static; player cars, aircraft and helicopters use dynamic bodies.
+- Box3D uses a 60 Hz accumulator with four solver substeps. Aircraft lift, drag, thrust and control torques, and helicopter collective, cyclic, rotor lift, aerodynamic drag and simplified autorotation, are calculated in `flight-physics.mjs` in SI units and applied through the body-force step interface.
+- Car collision shapes, aircraft landing-gear contact spheres and helicopter skid/contact spheres are grouped onto their respective rigid bodies. Per-class damping prevents the aircraft and helicopter angular response from inheriting the high damping used for road vehicles.
+- The browser controls test now checks camera damping and pure aircraft/helicopter force-model behaviour in addition to the existing movement-direction regressions. The CI workflow includes syntax checks for the camera, flight and WebAssembly facade modules and a separate Emscripten build job.
+
+The Emscripten workflow currently generates and commits the binary browser runtime to the pull-request branch. If GitHub marks a run as `action_required`, repository permissions or workflow approval must be resolved before treating that run as a complete CI pass. A real browser/GPU play-test is not substituted by the native tests or the WebAssembly compile.
+
+## Current scope of this overhaul
+
+This branch is a substantial first integration pass, not yet the full overhaul in the original request. The Box3D rigid-body authority is currently wired for the native starter car and browser player cars/aircraft/helicopters. Other native road vehicles, boats, trains, traffic, NPCs and world objects still use their pre-existing movement systems. Interior/entry animation, expanded districts and building functionality, full engine/fuel/landing-gear/flap and afterburner systems, new missions/audio, save migrations, detailed NPC/traffic behaviour and a live browser performance pass remain follow-on work. Existing game systems are kept in place while the physics foundation is introduced.
