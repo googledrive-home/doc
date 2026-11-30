@@ -10,6 +10,7 @@ const source = fs.readFileSync(previewPath, 'utf8');
 async function main() {
   const controls = await import(pathToFileURL(controlsPath).href);
   const cameraRig = await import(pathToFileURL(path.join(__dirname, '..', 'camera-rig.mjs')).href);
+  const flightPhysics = await import(pathToFileURL(path.join(__dirname, '..', 'flight-physics.mjs')).href);
   const { createCameraDampingState, dampCameraPose } = cameraRig;
   const {
     cameraRelativeAxes,
@@ -103,6 +104,63 @@ async function main() {
   assert.deepEqual(heldPose, smoothedPose, 'zero-duration frame must not move the camera');
   assert.throws(() => dampCameraPose(cameraState, { x: NaN, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, 1 / 60), /finite x, y and z/);
 
+  // Aircraft forces use SI units and body-aligned axes; lift, drag and stall must be finite.
+  const aircraftInput = {
+    position: { x: 0, y: 100, z: 0 },
+    velocity: { x: 0, y: 0, z: 45 },
+    forward: { x: 0, y: 0.1, z: 0.995 },
+    right: { x: 1, y: 0, z: 0 },
+    up: { x: 0, y: 0.995, z: -0.1 },
+    mass: 1110, throttle: 0.7, pitchInput: 0.25, rollInput: -0.2, yawInput: 0.1,
+    config: { stallSpeed: 22, criticalAoA: 0.28, wingArea: 16.2, aspectRatio: 7.2,
+      cl0: 0.42, clMax: 1.9, maxThrust: 2000, halfX: 7.8, halfY: 0.76,
+      halfZ: 5.6, pitchAcceleration: 0.72, rollAcceleration: 0.8, yawAcceleration: 0.16 }
+  };
+  const aircraftForces = flightPhysics.computeAircraftForces(aircraftInput);
+  assert.ok(aircraftForces.force.y > 0, 'an aircraft at positive angle of attack should generate lift');
+  assert.ok(aircraftForces.force.z > -100000 && aircraftForces.force.z < 2000,
+    'aircraft longitudinal forces should stay finite and within a plausible bound');
+  assert.ok(aircraftForces.torque.x !== 0 && aircraftForces.torque.y !== 0,
+    'pitch, roll and yaw controls should produce body torques');
+  const stalledAircraft = flightPhysics.computeAircraftForces({
+    ...aircraftInput,
+    forward: { x: 0, y: 0.42, z: 0.907 },
+    up: { x: 0, y: 0.907, z: -0.42 },
+    velocity: { x: 0, y: 0, z: 38 }
+  });
+  assert.equal(stalledAircraft.stalled, true, 'excessive angle of attack should trigger stall behaviour');
+  const idleAircraft = flightPhysics.computeAircraftForces({
+    ...aircraftInput, velocity: { x: 0, y: 0, z: 0 }, throttle: 0,
+    pitchInput: 0, rollInput: 0, yawInput: 0
+  });
+  assert.ok(Object.values(idleAircraft.force).every(Number.isFinite),
+    'zero-speed aircraft forces should not produce NaN');
+
+  // Collective/rotor RPM generate helicopter lift; cyclic and yaw axes remain independent.
+  const helicopterInput = {
+    position: { x: 0, y: 1, z: 0 }, velocity: { x: 0, y: 0, z: 0 },
+    forward: { x: 0, y: 0, z: 1 }, right: { x: 1, y: 0, z: 0 },
+    up: { x: 0, y: 1, z: 0 }, mass: 1750, collective: 0.5, rotorRpm: 30,
+    cyclicPitch: 0.4, cyclicRoll: -0.3, yawInput: 0,
+    config: { halfX: 1.9, halfY: 0.68, halfZ: 4.6 }
+  };
+  const helicopterForces = flightPhysics.computeHelicopterForces(helicopterInput);
+  assert.ok(helicopterForces.force.y > 1750 * 9.81,
+    'hover collective near the ground should account for rotor lift and ground effect');
+  assert.ok(helicopterForces.torque.x !== 0 && helicopterForces.torque.z !== 0,
+    'helicopter cyclic pitch and roll must act on separate rigid-body axes');
+  const noRotor = flightPhysics.computeHelicopterForces({
+    ...helicopterInput, rotorRpm: 0, collective: 0, cyclicPitch: 0, cyclicRoll: 0
+  });
+  assert.ok(noRotor.rotorLift < helicopterForces.rotorLift,
+    'loss of rotor RPM must reduce the available lift');
+  const autorotation = flightPhysics.computeHelicopterForces({
+    ...helicopterInput, position: { x: 0, y: 300, z: 0 },
+    velocity: { x: 0, y: -5, z: 0 }, rotorRpm: 0, collective: 0
+  });
+  assert.equal(autorotation.autorotationActive, true,
+    'a simplified descent-driven autorotation state should be available');
+
   // Confirm the preview actually uses these tested helpers in every live path.
   assert.match(source, /cameraRelativeAxes\(moveYaw\)/);
   assert.match(source, /const steer=horizontalSteer\(keys\)/);
@@ -127,6 +185,10 @@ async function main() {
   assert.ok(source.includes('function upgradeHomeFeature('), 'property upgrades exist');
 
   assert.match(source, /from '\.\/camera-rig\.mjs'/);
+  assert.match(source, /from '\.\/flight-physics\.mjs'/);
+  assert.match(source, /stepBox3DWorld\(dt\);/);
+  assert.match(source, /computeAircraftForces\(/);
+  assert.match(source, /computeHelicopterForces\(/);
   assert.match(source, /function updateCamera\(dt=1\/60\)/);
   assert.match(source, /dampCameraPose\(cameraDampingState/);
   assert.match(source, /updateCamera\(dt\);updateFlightHud\(\);renderViews\(dt\)/);
