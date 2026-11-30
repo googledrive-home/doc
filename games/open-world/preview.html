@@ -3672,7 +3672,8 @@ function computeVehicleFlightForces(vehicle,state){
   });
   vehicle.airspeed=result.airspeed;vehicle.angleOfAttack=result.angleOfAttack;
   vehicle.stallWarning=result.stallWarning;vehicle.stalled=result.stalled;
-  vehicle.engineRpm=approach(vehicle.engineRpm,vehicle.throttle*2400,vehicle.throttle>.01?dtForFlightStep:dtForFlightStep);
+  const engineTarget=vehicle.planeType==='boeing737'?vehicle.throttle*7200:vehicle.planeType==='f16'?vehicle.throttle*9800:850+vehicle.throttle*1650;
+  vehicle.engineRpm=approach(vehicle.engineRpm,engineTarget,dtForFlightStep*2.6);
   return result;
  }
  const result=computeHelicopterForces({
