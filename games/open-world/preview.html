@@ -3617,7 +3617,9 @@ async function initializeBox3DPhysics(){
   });
   if(!ground)throw new Error('Box3D could not create the 5 km world ground collider.');
   let staticCount=1,staticLimitReached=false;
+  const maxStaticBodies=1800; // Reserve Box3D slots for dynamic player vehicles and movable props.
   for(const building of buildings){
+   if(staticCount>=maxStaticBodies){staticLimitReached=true;break;}
    if(!Number.isFinite(building.w)||!Number.isFinite(building.d)||!Number.isFinite(building.h)||
       building.w<=0||building.d<=0||building.h<=0)continue;
    const body=box3dRuntime.createBox(box3dWorld,{
