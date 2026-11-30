@@ -3590,6 +3590,83 @@ function updateVehicle(v,dt,now){
   v.phase+=dt*(Math.abs(v.speed)>.8?Math.abs(v.speed)*.9:0);
  }
 }
+function attachBox3DBody(vehicle){
+ if(!box3dPhysicsReady||!box3dRuntime||!box3dWorld||!vehicle||vehicle.traffic||
+    vehicle.kind!=='car'||vehicle.physicsBody)return false;
+ const p=vehicle.group.position;
+ const body=box3dRuntime.createCar(box3dWorld,p.x,p.y,p.z,vehicle.yaw);
+ if(!body)return false;
+ const q=vehicle.group.quaternion.clone();
+ box3dRuntime.setTransform(box3dWorld,body,{x:p.x,y:p.y+.76,z:p.z},q);
+ if(Math.abs(vehicle.speed)>.01){
+  const forward=new THREE.Vector3(0,0,1).applyQuaternion(q);
+  box3dRuntime.setVelocity(box3dWorld,body,
+   {x:forward.x*vehicle.speed,y:vehicle.verticalSpeed||0,z:forward.z*vehicle.speed});
+ }
+ vehicle.physicsBody=body;vehicle.physicsYOffset=.76;box3dBodies.add(vehicle);
+ return true;
+}
+async function initializeBox3DPhysics(){
+ try{
+  box3dRuntime=await loadBox3DPhysics();
+  box3dWorld=box3dRuntime.createWorld({x:0,y:-9.81,z:0});
+  if(!box3dWorld)throw new Error('Box3D could not create a physics world.');
+  const ground=box3dRuntime.createBox(box3dWorld,{
+   x:0,y:-.5,z:0,halfX:WORLD_HALF,halfY:.5,halfZ:WORLD_HALF,
+   density:0,friction:.96,restitution:0,dynamic:false
+  });
+  if(!ground)throw new Error('Box3D could not create the 5 km world ground collider.');
+  let staticCount=1,staticLimitReached=false;
+  for(const building of buildings){
+   if(!Number.isFinite(building.w)||!Number.isFinite(building.d)||!Number.isFinite(building.h)||
+      building.w<=0||building.d<=0||building.h<=0)continue;
+   const body=box3dRuntime.createBox(box3dWorld,{
+    x:building.x,y:building.h*.5,z:building.z,yaw:0,
+    halfX:Math.max(.25,building.w*.5),halfY:Math.max(.25,building.h*.5),
+    halfZ:Math.max(.25,building.d*.5),density:0,friction:.82,restitution:.01,dynamic:false
+   });
+   if(!body){staticLimitReached=true;break;}
+   staticCount++;
+  }
+  box3dPhysicsReady=true;
+  for(const vehicle of vehicles)attachBox3DBody(vehicle);
+  const playerCar=vehicles.find(vehicle=>vehicle.kind==='car'&&!vehicle.traffic);
+  if(!playerCar||!playerCar.physicsBody)throw new Error('Box3D player-car body could not be created.');
+  console.info('Box3D WASM ready: '+staticCount+' static collision bodies, '+box3dBodies.size+' dynamic vehicle bodies'+
+   (staticLimitReached?' (static body capacity reached; remaining distant buildings use the existing broad-phase collision path)':''));
+ }catch(error){
+  box3dPhysicsReady=false;
+  console.warn('Box3D WebAssembly is unavailable; the preview is retaining its existing fallback physics.',error);
+ }
+}
+function syncBox3DBodies(){
+ if(!box3dPhysicsReady)return;
+ for(const vehicle of box3dBodies){
+  const state=box3dRuntime.readBodyState(box3dWorld,vehicle.physicsBody);
+  if(!state)continue;
+  vehicle.group.position.set(state.position.x,state.position.y-vehicle.physicsYOffset,state.position.z);
+  vehicle.group.quaternion.set(state.quaternion.x,state.quaternion.y,state.quaternion.z,state.quaternion.w);
+  const euler=new THREE.Euler().setFromQuaternion(vehicle.group.quaternion,'YXZ');
+  vehicle.yaw=euler.y;vehicle.pitch=-euler.x;vehicle.bank=-euler.z;
+  const forward=new THREE.Vector3(0,0,1).applyQuaternion(vehicle.group.quaternion);
+  const right=new THREE.Vector3(1,0,0).applyQuaternion(vehicle.group.quaternion);
+  const velocity=new THREE.Vector3(state.velocity.x,state.velocity.y,state.velocity.z);
+  vehicle.speed=velocity.dot(forward);
+  vehicle.verticalSpeed=velocity.y;
+  vehicle.lateralSpeed=velocity.dot(right);
+ }
+}
+function stepBox3DWorld(dt){
+ if(!box3dPhysicsReady||!box3dRuntime||!box3dWorld)return;
+ let result;
+ if(currentVehicle&&currentVehicle.kind==='car'&&currentVehicle.physicsBody){
+  const controls=currentVehicle.physicsControls||{throttle:0,steering:0,brake:0,grip:1};
+  result=box3dRuntime.stepCar(box3dWorld,currentVehicle.physicsBody,dt,
+   controls.throttle,controls.steering,controls.brake,controls.grip);
+ }else result=box3dRuntime.stepWorld(box3dWorld,dt);
+ if(result<0){console.error('Box3D rejected a browser simulation step.');return;}
+ syncBox3DBodies();
+}
 function updatePedestrians(dt,now){
  const visibleCount=Math.floor(pedestrians.length*popDensity);
  const playerPos=currentVehicle?currentVehicle.group.position:player.group.position;
@@ -3906,6 +3983,7 @@ function tick(now){
  weatherRefresh+=dt;if(weatherRefresh>=.5){updateWeather(0);weatherRefresh=0;}
  updateMount(dt,now);updateHouseTransition(dt);updateHouseDoor(dt);animateEjectedDrivers(dt);updateSecondPlayer(dt,now);
  for(const v of vehicles)updateVehicle(v,dt,now);
+ stepBox3DWorld(dt);
  if(!currentVehicle&&!mountState&&!houseTransition){updatePlayerMotion(dt);updateWalk(dt,now);}
  updateWaterTagEffects(dt);
  const missionPosition=currentVehicle?currentVehicle.group.position:player.group.position;
@@ -4145,7 +4223,7 @@ function addRainPoints(){
  return animateRain;
 }
 const animateRain=addRainPoints();
-buildHouseInterior();buildHouseLayoutVariants();buildPublicInterior();buildPublicInteriorVariants();makeWorld();makeWildlife();addTraffic();initRiders();createDiscoveryObjects();loadProgress();resetSettings();ensureTrafficNearPlayer();updateWildlife(0,performance.now(),true);
+buildHouseInterior();buildHouseLayoutVariants();buildPublicInterior();buildPublicInteriorVariants();makeWorld();makeWildlife();addTraffic();initRiders();createDiscoveryObjects();loadProgress();resetSettings();await initializeBox3DPhysics();ensureTrafficNearPlayer();updateWildlife(0,performance.now(),true);
 $('wallet').textContent='$'+wallet.toLocaleString('en-GB');
 if(missionState.active){const mission=missionDefinitions[missionState.id];$('missionHint').textContent=mission.title+' restored. Continue to checkpoint '+(missionState.currentCheckpoint+1)+'.';}
 addEventListener('beforeunload',saveProgress);
