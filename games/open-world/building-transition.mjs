@@ -36,7 +36,7 @@ export function advanceDoorTransition(state,deltaSeconds){
  const local=segmentLength>1e-8?clamp((along-state.lengths[segment])/segmentLength,0,1):1;
  const a=state.points[segment],b=state.points[segment+1];
  const position={x:a.x+(b.x-a.x)*local,y:a.y+(b.y-a.y)*local,z:a.z+(b.z-a.z)*local};
- const switchNow=!state.switched&&travel>=state.switchAt;
+ const switchNow=!state.switched&&eased>=state.switchAt;
  if(switchNow)state.switched=true;
  state.complete=state.elapsed>=state.duration;
  return {position,travel,eased,switchNow,complete:state.complete,kind:state.kind};
