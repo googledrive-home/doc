@@ -33,6 +33,14 @@ int main(){
     check(physics.getBodyState(body,state)&&std::abs(state.x-2)<.001f,"teleport should update body position");
     check(physics.setGearContactShape(body,0,true,0.7f,-.7f,0.0f,.18f),
           "landing gear contact shape should deploy onto the rigid body");
+    float gearRay[OW_PHYSICS_RAY_RESULT_FLOATS]{};
+    check(physics.castRay(2.7f,4.2f,3.0f,0.0f,-1.8f,0.0f,gearRay),
+          "ray query should run against deployed gear");
+    check(gearRay[0]>.5f,"deployed gear contact sphere should be part of the rigid-body collision");
+    float retractedRay[OW_PHYSICS_RAY_RESULT_FLOATS]{};
+    check(physics.castRay(2.7f,4.2f,3.0f,0.0f,-1.8f,0.0f,retractedRay),
+          "ray query should run against retracted gear");
+    check(retractedRay[0]<.5f,"retracted gear contact sphere should no longer collide");
     check(physics.setGearContactShape(body,0,false,0.7f,-.7f,0.0f,.18f),
           "landing gear collision shape should retract from the rigid body");
     check(physics.setGearContactShape(body,0,false,0.7f,-.7f,0.0f,.18f),
