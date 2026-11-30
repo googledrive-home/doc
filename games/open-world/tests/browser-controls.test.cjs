@@ -9,6 +9,8 @@ const source = fs.readFileSync(previewPath, 'utf8');
 
 async function main() {
   const controls = await import(pathToFileURL(controlsPath).href);
+  const cameraRig = await import(pathToFileURL(path.join(__dirname, '..', 'camera-rig.mjs')).href);
+  const { createCameraDampingState, dampCameraPose } = cameraRig;
   const {
     cameraRelativeAxes,
     horizontalSteer,
@@ -84,6 +86,23 @@ async function main() {
   const cameraForward = cameraRelativeAxes(look.yaw);
   assert.ok(dot2({ x: cameraForward.forwardX, z: cameraForward.forwardZ }, worldRightAtHeadingZero) > 0);
 
+  // Camera poses initialize cleanly, then damp toward new targets independently of FPS.
+  const cameraState = createCameraDampingState();
+  const initialPose = dampCameraPose(cameraState, { x: 0, y: 2, z: 0 }, { x: 0, y: 3, z: 5 }, 1 / 60);
+  assert.deepEqual(initialPose.position, { x: 0, y: 2, z: 0 });
+  assert.deepEqual(initialPose.target, { x: 0, y: 3, z: 5 });
+  let smoothedPose = dampCameraPose(cameraState, { x: 10, y: 2, z: -10 }, { x: 0, y: 3, z: 20 }, 1 / 60);
+  assert.ok(smoothedPose.position.x > 0 && smoothedPose.position.x < 10, 'camera position must damp instead of snap');
+  assert.ok(smoothedPose.target.z > 5 && smoothedPose.target.z < 20, 'camera target must damp independently');
+  for (let frame = 0; frame < 180; frame++) {
+    smoothedPose = dampCameraPose(cameraState, { x: 10, y: 2, z: -10 }, { x: 0, y: 3, z: 20 }, 1 / 60);
+  }
+  assert.ok(Math.abs(smoothedPose.position.x - 10) < 0.001, 'camera should converge on its desired position');
+  assert.ok(Math.abs(smoothedPose.target.z - 20) < 0.001, 'camera should converge on its desired target');
+  const heldPose = dampCameraPose(cameraState, { x: 40, y: 2, z: -10 }, { x: 0, y: 3, z: 40 }, 0);
+  assert.deepEqual(heldPose, smoothedPose, 'zero-duration frame must not move the camera');
+  assert.throws(() => dampCameraPose(cameraState, { x: NaN, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, 1 / 60), /finite x, y and z/);
+
   // Confirm the preview actually uses these tested helpers in every live path.
   assert.match(source, /cameraRelativeAxes\(moveYaw\)/);
   assert.match(source, /const steer=horizontalSteer\(keys\)/);
@@ -107,6 +126,12 @@ async function main() {
   assert.ok(source.includes('function updateVehicleLOD()'), 'vehicle distance culling exists');
   assert.ok(source.includes('function upgradeHomeFeature('), 'property upgrades exist');
 
+  assert.match(source, /from '\.\/camera-rig\.mjs'/);
+  assert.match(source, /function updateCamera\(dt=1\/60\)/);
+  assert.match(source, /dampCameraPose\(cameraDampingState/);
+  assert.match(source, /updateCamera\(dt\);updateFlightHud\(\);renderViews\(dt\)/);
+  assert.match(source, /currentVehicle\?\.kind==='plane'&&camMode===1&&e\.altKey/);
+  assert.match(source, /currentVehicle\?\.kind==='helicopter'&&camMode===1&&e\.altKey/);
   console.log('Browser controls: on-foot, road, boat, aircraft, helicopter and camera screen directions passed.');
 }
 
