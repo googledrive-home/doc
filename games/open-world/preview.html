@@ -272,6 +272,7 @@ button{cursor:pointer}button:hover{background:#254958}select{max-width:128px}
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 import { cameraRelativeAxes, horizontalSteer, pointerLookDelta, planePointerDelta, helicopterPointerDelta, planeBankTarget, planeYawRate, helicopterYawDelta } from './control-directions.mjs';
 import { createCameraDampingState, dampCameraPose } from './camera-rig.mjs';
+import { loadBox3DPhysics } from './box3d-physics.mjs';
 
 const $=id=>document.getElementById(id),WORLD_HALF=2500,WORLD_SIZE=5000;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -311,6 +312,8 @@ const addBox=(parent,x,y,z,w,h,d,material)=>{
  const mesh=new THREE.Mesh(sharedBoxGeometry(w,h,d),material);mesh.position.set(x,y,z);mesh.castShadow=false;mesh.receiveShadow=false;parent.add(mesh);return mesh;
 };
 const buildings=[],trees=[],vehicles=[],pedestrians=[],cyclists=[],rainDrops=[],ejectedDrivers=[],wildlifeGroups=[];
+let box3dRuntime=null,box3dWorld=0,box3dPhysicsReady=false;
+const box3dBodies=new Set();
 const forestTiles=[],forestObstacleGrid=new Map(),waterSurfaces=[];
 const FOREST_CELL=22;
 let buildingBatches=null;
@@ -1800,7 +1803,7 @@ function addVehicle(kind,x,z,yaw,usable=true,color=0x397f94,simpleTraffic=false,
  const model=kind==='car'?(simpleTraffic?makeTrafficCar(color,aircraftType):makeCar(color)):kind==='bike'?(aircraftType==='scooter'?makeScooter():makeBike()):kind==='boat'?makeBoat(aircraftType,color):kind==='helicopter'?makeHelicopter(color,aircraftType):kind==='train'?makeTrain(color):makePlane(aircraftType);
  model.group.position.set(x,kind==='plane'||kind==='helicopter'?2:kind==='boat' ? .1 : 0,z);model.group.rotation.y=yaw;scene.add(model.group);
  const item={kind,group:model.group,model,speed:0,yaw,usable,traffic:false,color,vehicleType:kind==='plane'||kind==='boat'||kind==='train'||kind==='helicopter'?aircraftType:kind==='bike'?(aircraftType==='scooter'?'scooter':'bicycle'):simpleTraffic?aircraftType:'car',planeType:kind==='plane'?aircraftType:null,aimYaw:yaw,aimPitch:0,aimX:0,aimY:0,bank:0,verticalSpeed:0,throttle:0,collective:.5,forwardSpeed:0,heliMouseYaw:0,heliMousePitch:0,heliAimYaw:0,rotorRpm:0,rollInput:0,pitchInput:0,rollRate:0,pitchRate:0,stalled:false,stallWarning:false,route:null,routeIndex:0,pitch:0,lean:0,damage:0,health:100,phase:0,axis:'x',direction:1,lane:0};
- vehicles.push(item);return item;
+ vehicles.push(item);if(box3dPhysicsReady&&!simpleTraffic&&usable)attachBox3DBody(item);return item;
 }
 const player=makeCharacter(0x327e91);scene.add(player.group);player.group.position.set(-12,0,-8);
 const playerTwo=makeCharacter(0xc47a4a);playerTwo.group.position.set(-45,0,32);playerTwo.group.visible=false;scene.add(playerTwo.group);
@@ -3525,6 +3528,20 @@ function updateVehicle(v,dt,now){
   v.group.rotation.set(bobPitch,v.yaw,bobRoll,'YXZ');
   if(v.model.propeller)v.model.propeller.rotation.z+=Math.abs(v.speed)*dt*2.7;
  }else if(v.kind==='car'){
+ if(v.physicsBody&&box3dPhysicsReady){
+  const speedAbs=Math.abs(v.speed);
+  const braking=keys.has('Space')||(keys.has('KeyS')&&v.speed>.4);
+  const throttleInput=keys.has('KeyW')?1:(keys.has('KeyS')&&!braking?-1:0);
+  const surfaceGrip=weather==='storm'?.58:weather==='rain'?.72:weather==='fog'?.94:1;
+  const tyreGrip=(assist?1:clamp(1-v.damage*.004,.52,1))*
+   clamp(surfaceGrip+(v.tyreLevel||0)*.055,.55,1.12);
+  v.physicsControls={throttle:throttleInput,steering:steer,brake:braking?1:0,grip:tyreGrip};
+  const steeringAngle=steer*lerp(.58,.2,clamp(speedAbs/48,0,1));
+  v.lean=lerp(v.lean,-steer*clamp(speedAbs/38,0,.08),dt*5);
+  for(const wheel of v.model.wheels)wheel.rotation.x-=v.speed*dt*2.25;
+  for(const pivot of v.model.frontPivots)pivot.rotation.y=steeringAngle;
+  v.model.steeringWheel.rotation.z=steeringAngle;
+ }else{
   const speedAbs=Math.abs(v.speed),massClass=['bus','coach'].includes(v.vehicleType)?2.0:['truck','fire','garbage'].includes(v.vehicleType)?1.75:['van','ambulance'].includes(v.vehicleType)?1.25:['suv','pickup','police'].includes(v.vehicleType)?1.12:1;
   const braking=keys.has('Space')||(keys.has('KeyS')&&v.speed>.4);
   const reversing=keys.has('KeyS')&&!braking;
@@ -3550,7 +3567,9 @@ function updateVehicle(v,dt,now){
   for(const wheel of v.model.wheels)wheel.rotation.x-=v.speed*dt*2.25;
   for(const pivot of v.model.frontPivots)pivot.rotation.y=steeringAngle;
   v.model.steeringWheel.rotation.z=steeringAngle;
- }else{
+ 
+ }
+}else{
   // A bicycle has a large steering angle while slow; the bars straighten as
   // speed rises, reducing the amount it can carve into a turn at pace.
   const speedAbs=Math.abs(v.speed);
