@@ -131,7 +131,7 @@ if(EMSCRIPTEN)
         "-sALLOW_MEMORY_GROWTH=1"
         "-sENVIRONMENT=web,worker"
         "-sFILESYSTEM=0"
-        "-sEXPORTED_FUNCTIONS=['_malloc','_free','_ow_physics_create_world','_ow_physics_destroy_world','_ow_physics_create_box_body','_ow_physics_create_sphere_body','_ow_physics_add_sphere_shape','_ow_physics_destroy_body','_ow_physics_apply_force','_ow_physics_apply_torque','_ow_physics_set_body_velocity','_ow_physics_set_body_transform','_ow_physics_get_body_state','_ow_physics_step_world','_ow_physics_step_body_forces','_ow_physics_step_car','_ow_physics_cast_ray','_ow_physics_get_contact_counts']"
+        "-sEXPORTED_FUNCTIONS=['_malloc','_free','_ow_physics_create_world','_ow_physics_destroy_world','_ow_physics_create_box_body','_ow_physics_create_sphere_body','_ow_physics_add_sphere_shape','_ow_physics_destroy_body','_ow_physics_apply_force','_ow_physics_apply_torque','_ow_physics_set_body_damping','_ow_physics_set_body_velocity','_ow_physics_set_body_transform','_ow_physics_get_body_state','_ow_physics_step_world','_ow_physics_step_body_forces','_ow_physics_step_car','_ow_physics_cast_ray','_ow_physics_get_contact_counts']"
         "-sEXPORTED_RUNTIME_METHODS=['cwrap']"
     )
     set_target_properties(OpenWorldPhysicsWasm PROPERTIES
