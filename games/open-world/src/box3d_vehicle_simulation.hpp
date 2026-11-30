@@ -54,6 +54,11 @@ public:
         if(!ready()||!ow_physics_get_body_state(world_,body,o))return false;
         s={o[0],o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8],o[9],o[10],o[11],o[12],o[13]};return true;
     }
+    bool getInterpolatedBodyState(std::uint32_t body,Box3DBodyState& s)const{
+        float o[OW_PHYSICS_BODY_STATE_FLOATS]{};
+        if(!ready()||!ow_physics_get_body_state_interpolated(world_,body,o))return false;
+        s={o[0],o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8],o[9],o[10],o[11],o[12],o[13]};return true;
+    }
     bool setTransform(std::uint32_t body,float x,float y,float z,float yaw){
         const float h=yaw*.5f;
         return ready()&&ow_physics_set_body_transform(world_,body,x,y,z,0,std::sin(h),0,std::cos(h))!=0;

@@ -12,7 +12,13 @@
 #define OW_FIXED_STEP (1.0f/60.0f)
 #define OW_SUB_STEPS 4
 #define OW_MAX_FRAME_DELTA 0.25f
-typedef struct OwBodySlot { b3BodyId id; b3ShapeId gear_shapes[6]; bool used; } OwBodySlot;
+typedef struct OwBodySlot {
+    b3BodyId id;
+    b3ShapeId gear_shapes[6];
+    b3Pos previous_position;
+    b3Quat previous_rotation;
+    bool used;
+} OwBodySlot;
 typedef struct OwWorldSlot {
     b3WorldId id;
     float accumulator;
@@ -32,10 +38,26 @@ static OwBodySlot* ow_get_body(OwWorldSlot* w,uint32_t h){
     OwBodySlot* s=&w->bodies[h-1];
     return s->used&&b3Body_IsValid(s->id)?s:NULL;
 }
+static void ow_capture_previous_states(OwWorldSlot* w){
+    if(!w)return;
+    for(uint32_t i=0;i<OW_MAX_BODIES_PER_WORLD;++i){
+        OwBodySlot* body=&w->bodies[i];
+        if(!body->used||!b3Body_IsValid(body->id))continue;
+        body->previous_position=b3Body_GetPosition(body->id);
+        body->previous_rotation=b3Body_GetRotation(body->id);
+    }
+}
 static uint32_t ow_allocate_body(OwWorldSlot* w,b3BodyId id){
     if(!w||B3_IS_NULL(id))return 0;
     for(uint32_t i=0;i<OW_MAX_BODIES_PER_WORLD;++i){
-        if(!w->bodies[i].used){w->bodies[i].id=id;w->bodies[i].used=true;return i+1;}
+        if(!w->bodies[i].used){
+            OwBodySlot* slot=&w->bodies[i];
+            slot->id=id;
+            slot->previous_position=b3Body_GetPosition(id);
+            slot->previous_rotation=b3Body_GetRotation(id);
+            slot->used=true;
+            return i+1;
+        }
     }
     b3DestroyBody(id);return 0;
 }
@@ -146,7 +168,12 @@ int ow_physics_set_body_transform(uint32_t wh,uint32_t bh,float x,float y,float 
     OwBodySlot* b=ow_get_body(ow_get_world(wh),bh);
     if(!b||!ow_finite(x)||!ow_finite(y)||!ow_finite(z)||!ow_finite(qx)||!ow_finite(qy)||!ow_finite(qz)||!ow_finite(qw))return 0;
     float n=sqrtf(qx*qx+qy*qy+qz*qz+qw*qw);if(n<1.0e-5f)return 0;
-    b3Quat q={{qx/n,qy/n,qz/n},qw/n};b3Body_SetTransform(b->id,(b3Pos){x,y,z},q);return 1;
+    b3Quat q={{qx/n,qy/n,qz/n},qw/n};
+    b3Pos position={x,y,z};
+    b3Body_SetTransform(b->id,position,q);
+    b->previous_position=position;
+    b->previous_rotation=q;
+    return 1;
 }
 int ow_physics_get_body_state(uint32_t wh,uint32_t bh,float* o){
     OwBodySlot* b=ow_get_body(ow_get_world(wh),bh);if(!b||!o)return 0;
@@ -157,27 +184,49 @@ int ow_physics_get_body_state(uint32_t wh,uint32_t bh,float* o){
 }
 static void ow_apply_car_forces(OwBodySlot* b,float throttle,float steering,float brake,float tyre_grip){
     if(!b)return;
-    b3Quat q=b3Body_GetRotation(b->id);float x=q.v.x,y=q.v.y,z=q.v.z,w=q.s;
-    b3Vec3 f={2*(x*z+w*y),2*(y*z-w*x),1-2*(x*x+y*y)};
-    float n=sqrtf(f.x*f.x+f.z*f.z);if(n<1.0e-5f)return;
-    f.x/=n;f.y=0;f.z/=n;b3Vec3 r={f.z,0,-f.x};
-    b3Vec3 v=b3Body_GetLinearVelocity(b->id);
-    float forward_speed=v.x*f.x+v.z*f.z,lateral_speed=v.x*r.x+v.z*r.z;
-    float mass=fmaxf(1.0f,b3Body_GetMass(b->id));
-    float drive=throttle>=0?throttle*12000.0f:throttle*6500.0f;
-    float drag=-.42f*forward_speed*fabsf(forward_speed);
-    float rolling=-forward_speed*mass*.035f;
-    float braking=brake>0&&fabsf(forward_speed)>.05f
-        ?-copysignf(fminf(15000.0f,mass*9.5f),forward_speed)*brake:0.0f;
-    float grip=ow_clamp(tyre_grip,.15f,1.35f),max_lat=grip*mass*9.81f;
-    float lateral=ow_clamp(-lateral_speed*mass*5.0f,-max_lat,max_lat);
-    float longitudinal=drive+drag+rolling+braking;
-    b3Vec3 force={f.x*longitudinal+r.x*lateral,0.0f,f.z*longitudinal+r.z*lateral};
+    b3Quat q=b3Body_GetRotation(b->id);
+    float x=(float)q.v.x,y=(float)q.v.y,z=(float)q.v.z,w=(float)q.s;
+    b3Vec3 forward={2*(x*z+w*y),2*(y*z-w*x),1-2*(x*x+y*y)};
+    float forward_length=sqrtf(forward.x*forward.x+forward.z*forward.z);
+    if(forward_length<1.0e-5f)return;
+    forward.x/=forward_length;forward.y=0.0f;forward.z/=forward_length;
+    b3Vec3 right={forward.z,0.0f,-forward.x};
+    b3Vec3 velocity=b3Body_GetLinearVelocity(b->id);
+    b3Vec3 angular=b3Body_GetAngularVelocity(b->id);
+    float forward_speed=velocity.x*forward.x+velocity.z*forward.z;
+    float lateral_speed=velocity.x*right.x+velocity.z*right.z;
+    float mass=fmaxf(1.0f,(float)b3Body_GetMass(b->id));
+    float grip=ow_clamp(tyre_grip,.15f,1.2f);
+    float mass_scale=ow_clamp(sqrtf(mass/1350.0f),.82f,3.1f);
+    float top_speed=48.0f/powf(mass_scale,.16f);
+    float reverse_speed=9.0f/powf(mass_scale,.08f);
+    float speed_ratio=ow_clamp(fabsf(forward_speed)/top_speed,0.0f,1.0f);
+    float drive=0.0f;
+    if(throttle>=0.0f)drive=throttle*mass*5.8f*(1.0f-speed_ratio*speed_ratio);
+    else{
+        float reverse_ratio=ow_clamp(fabsf(forward_speed)/reverse_speed,0.0f,1.0f);
+        drive=throttle*mass*3.2f*(1.0f-reverse_ratio*reverse_ratio);
+    }
+    float rolling=-forward_speed*mass*.045f;
+    float aero_drag=-forward_speed*fabsf(forward_speed)*.48f;
+    float braking=brake>0.0f&&fabsf(forward_speed)>.05f
+        ?-copysignf(mass*8.8f,forward_speed)*brake:0.0f;
+    float max_lateral=grip*mass*9.0f;
+    float lateral=ow_clamp(-lateral_speed*mass*4.2f,-max_lateral,max_lateral);
+    float longitudinal=drive+rolling+aero_drag+braking;
+    b3Vec3 force={forward.x*longitudinal+right.x*lateral,0.0f,
+                  forward.z*longitudinal+right.z*lateral};
     b3Body_ApplyForceToCenter(b->id,force,true);
-    float yaw_torque=steering*(600.0f+fminf(fabsf(forward_speed),30.0f)*260.0f)*
-                     (forward_speed<-.2f?-1.0f:1.0f);
-    if(fabsf(forward_speed)>.4f&&fabsf(steering)>.001f)
-        b3Body_ApplyTorque(b->id,(b3Vec3){0,yaw_torque,0},true);
+    // Bounded bicycle-model yaw target with angular-rate feedback.
+    float wheelbase=ow_clamp(2.5f*mass_scale,2.45f,5.8f);
+    float steering_angle=ow_clamp(steering,-1.0f,1.0f)*.52f;
+    float target_yaw_rate=forward_speed/wheelbase*tanf(steering_angle);
+    target_yaw_rate=ow_clamp(target_yaw_rate,-1.35f,1.35f)*grip;
+    float half_length=wheelbase*.82f,half_width=ow_clamp(1.02f*mass_scale,.9f,1.65f);
+    float yaw_inertia=mass*(half_length*half_length+half_width*half_width)/3.0f;
+    float yaw_torque=ow_clamp((target_yaw_rate-(float)angular.y)*yaw_inertia*4.2f,
+        -mass*9.81f*grip*1.25f,mass*9.81f*grip*1.25f);
+    b3Body_ApplyTorque(b->id,(b3Vec3){0,yaw_torque,0},true);
 }
 static int ow_advance(OwWorldSlot* w,float frame_dt,OwBodySlot* controlled,
     float throttle,float steering,float brake,float grip){
@@ -185,9 +234,34 @@ static int ow_advance(OwWorldSlot* w,float frame_dt,OwBodySlot* controlled,
     w->accumulator+=fminf(frame_dt,OW_MAX_FRAME_DELTA);int steps=0;
     while(w->accumulator+1.0e-7f>=OW_FIXED_STEP){
         ow_apply_car_forces(controlled,throttle,steering,brake,grip);
+        ow_capture_previous_states(w);
         b3World_Step(w->id,OW_FIXED_STEP,OW_SUB_STEPS);
         w->accumulator-=OW_FIXED_STEP;++steps;
     }return steps;
+}
+int ow_physics_get_body_state_interpolated(uint32_t wh,uint32_t bh,float* o){
+    OwWorldSlot* world=ow_get_world(wh);OwBodySlot* body=ow_get_body(world,bh);
+    if(!body||!o)return 0;
+    b3Pos current_position=b3Body_GetPosition(body->id);
+    b3Quat current_rotation=b3Body_GetRotation(body->id);
+    float alpha=ow_clamp(world->accumulator/OW_FIXED_STEP,0.0f,1.0f);
+    float px=(float)body->previous_position.x,py=(float)body->previous_position.y,pz=(float)body->previous_position.z;
+    float cx=(float)current_position.x,cy=(float)current_position.y,cz=(float)current_position.z;
+    o[0]=px+(cx-px)*alpha;o[1]=py+(cy-py)*alpha;o[2]=pz+(cz-pz)*alpha;
+    b3Quat previous=body->previous_rotation,current=current_rotation;
+    float dot=(float)(previous.v.x*current.v.x+previous.v.y*current.v.y+previous.v.z*current.v.z+previous.s*current.s);
+    if(dot<0.0f){current.v.x=-current.v.x;current.v.y=-current.v.y;current.v.z=-current.v.z;current.s=-current.s;}
+    float qx=(float)previous.v.x+((float)current.v.x-(float)previous.v.x)*alpha;
+    float qy=(float)previous.v.y+((float)current.v.y-(float)previous.v.y)*alpha;
+    float qz=(float)previous.v.z+((float)current.v.z-(float)previous.v.z)*alpha;
+    float qw=(float)previous.s+((float)current.s-(float)previous.s)*alpha;
+    float qn=sqrtf(qx*qx+qy*qy+qz*qz+qw*qw);
+    if(qn>1.0e-6f){qx/=qn;qy/=qn;qz/=qn;qw/=qn;}else{qx=0.0f;qy=0.0f;qz=0.0f;qw=1.0f;}
+    o[3]=qx;o[4]=qy;o[5]=qz;o[6]=qw;
+    b3Vec3 velocity=b3Body_GetLinearVelocity(body->id),angular=b3Body_GetAngularVelocity(body->id);
+    o[7]=(float)velocity.x;o[8]=(float)velocity.y;o[9]=(float)velocity.z;
+    o[10]=(float)angular.x;o[11]=(float)angular.y;o[12]=(float)angular.z;
+    o[13]=(float)b3Body_GetMass(body->id);return 1;
 }
 int ow_physics_step_world(uint32_t wh,float dt){return ow_advance(ow_get_world(wh),dt,NULL,0,0,0,1);}
 int ow_physics_step_body_forces(uint32_t wh,uint32_t bh,float dt,
@@ -199,6 +273,7 @@ int ow_physics_step_body_forces(uint32_t wh,uint32_t bh,float dt,
     while(w->accumulator+1.0e-7f>=OW_FIXED_STEP){
         b3Body_ApplyForceToCenter(b->id,(b3Vec3){fx,fy,fz},true);
         b3Body_ApplyTorque(b->id,(b3Vec3){tx,ty,tz},true);
+        ow_capture_previous_states(w);
         b3World_Step(w->id,OW_FIXED_STEP,OW_SUB_STEPS);
         w->accumulator-=OW_FIXED_STEP;++steps;
     }

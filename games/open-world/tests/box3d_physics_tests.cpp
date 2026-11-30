@@ -29,8 +29,17 @@ int main(){
     check(ray[0]>.5f,"ray should hit the body or the ground");
     check(physics.stepFrame(-.1f)<0,"negative frame time should be rejected");
     check(physics.setTransform(body,2,4,3,.25f),"body transform should be set");
-    check(physics.setVelocity(body,0,0,0),"body velocity should be set");
+    check(physics.setVelocity(body,12,0,0),"body should accept a render interpolation velocity");
     check(physics.getBodyState(body,state)&&std::abs(state.x-2)<.001f,"teleport should update body position");
+    check(physics.stepFrame(1.0f/60.0f,0)==1,"render interpolation should advance one fixed step");
+    check(physics.stepFrame(1.0f/120.0f,0)==0,"half frame should remain in the fixed step accumulator");
+    open_world::Box3DBodyState interpolated;
+    check(physics.getInterpolatedBodyState(body,interpolated),"interpolated body pose should be readable");
+    check(physics.getBodyState(body,state),"authoritative body state should remain readable");
+    check(interpolated.x<state.x&&interpolated.x>2.0f,
+          "render pose should be between previous and current physics positions");
+    check(interpolated.y<=4.0f&&interpolated.y>=state.y-.001f,
+          "render height should interpolate across the fixed step");
     check(physics.setGearContactShape(body,0,true,0.7f,-.7f,0.0f,.18f),
           "landing gear contact shape should deploy onto the rigid body");
     float gearRay[OW_PHYSICS_RAY_RESULT_FLOATS]{};
