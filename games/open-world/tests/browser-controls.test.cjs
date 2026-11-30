@@ -210,7 +210,7 @@ async function main() {
   assert.match(source, /currentVehicle\?\.kind==='plane'.*KeyV/s);
   assert.match(source, /vehicleSystems:/);
   assert.match(source, /version:5/);
-  assert.match(source, /engineRunning=v\.engineRunning/);
+  assert.match(source, /engineRunning:v\.engineRunning/);
 
   console.log('Browser controls: on-foot, road, boat, aircraft, helicopter and camera screen directions passed.');
 }
