@@ -14,6 +14,8 @@ void ow_physics_destroy_world(uint32_t world_handle);
 uint32_t ow_physics_create_box_body(uint32_t world_handle,float x,float y,float z,float yaw,float half_x,float half_y,float half_z,float density,float friction,float restitution,int dynamic_body);
 uint32_t ow_physics_create_sphere_body(uint32_t world_handle,float x,float y,float z,float radius,float density,float friction,float restitution,int dynamic_body);
 int ow_physics_add_sphere_shape(uint32_t world_handle,uint32_t body_handle,float local_x,float local_y,float local_z,float radius,float density,float friction,float restitution);
+int ow_physics_set_gear_contact_shape(uint32_t world_handle,uint32_t body_handle,int gear_index,int enabled,
+    float local_x,float local_y,float local_z,float radius,float friction,float restitution);
 int ow_physics_destroy_body(uint32_t world_handle,uint32_t body_handle);
 int ow_physics_apply_force(uint32_t world_handle,uint32_t body_handle,float force_x,float force_y,float force_z);
 int ow_physics_apply_torque(uint32_t world_handle,uint32_t body_handle,float torque_x,float torque_y,float torque_z);
