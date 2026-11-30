@@ -31,6 +31,12 @@ int main(){
     check(physics.setTransform(body,2,4,3,.25f),"body transform should be set");
     check(physics.setVelocity(body,0,0,0),"body velocity should be set");
     check(physics.getBodyState(body,state)&&std::abs(state.x-2)<.001f,"teleport should update body position");
+    check(physics.setGearContactShape(body,0,true,0.7f,-.7f,0.0f,.18f),
+          "landing gear contact shape should deploy onto the rigid body");
+    check(physics.setGearContactShape(body,0,false,0.7f,-.7f,0.0f,.18f),
+          "landing gear collision shape should retract from the rigid body");
+    check(physics.setGearContactShape(body,0,false,0.7f,-.7f,0.0f,.18f),
+          "retracting already-retracted gear should be safe");
     if(failures){std::cerr<<failures<<" Box3D integration test(s) failed.\n";return 1;}
     std::cout<<"Open world Box3D integration tests passed.\n";return 0;
 }
