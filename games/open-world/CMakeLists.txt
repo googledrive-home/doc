@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
-project(OpenWorld LANGUAGES CXX)
+project(OpenWorld LANGUAGES C CXX)
+
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,12 +19,29 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(raylib)
 
-add_executable(OpenWorld src/main.cpp)
-target_include_directories(OpenWorld PRIVATE src)
-target_link_libraries(OpenWorld PRIVATE raylib)
+# Box3D is the shared rigid-body foundation for native and browser physics.
+# Pin the fork to an immutable commit so API and simulation behaviour cannot drift.
+FetchContent_Declare(
+    box3d
+    GIT_REPOSITORY https://github.com/googledrive-home/physicsengine.git
+    GIT_TAG 01a978521ee999f59c946bfd90878d639e040ace
+    GIT_SHALLOW FALSE
+    GIT_PROGRESS TRUE
+)
+FetchContent_MakeAvailable(box3d)
+
+add_library(open_world_box3d_bridge STATIC src/box3d_game_physics.c)
+target_include_directories(open_world_box3d_bridge PUBLIC src)
+target_link_libraries(open_world_box3d_bridge PUBLIC box3d::box3d)
+
+if(NOT EMSCRIPTEN)
+    add_executable(OpenWorld src/main.cpp)
+    target_include_directories(OpenWorld PRIVATE src)
+    target_link_libraries(OpenWorld PRIVATE raylib open_world_box3d_bridge)
+endif()
 
 include(CTest)
-if(BUILD_TESTING)
+if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_executable(OpenWorldTests tests/world_layout_tests.cpp)
     target_include_directories(OpenWorldTests PRIVATE src)
     add_test(NAME world_layout_tests COMMAND OpenWorldTests)
@@ -52,6 +73,11 @@ if(BUILD_TESTING)
     add_executable(OpenWorldVehiclePhysicsTests tests/vehicle_physics_tests.cpp)
     target_include_directories(OpenWorldVehiclePhysicsTests PRIVATE src)
     add_test(NAME vehicle_physics_tests COMMAND OpenWorldVehiclePhysicsTests)
+
+    add_executable(OpenWorldBox3DTests tests/box3d_physics_tests.cpp)
+    target_include_directories(OpenWorldBox3DTests PRIVATE src)
+    target_link_libraries(OpenWorldBox3DTests PRIVATE open_world_box3d_bridge)
+    add_test(NAME box3d_physics_tests COMMAND OpenWorldBox3DTests)
 
     add_executable(OpenWorldEconomyTests tests/economy_system_tests.cpp)
     target_include_directories(OpenWorldEconomyTests PRIVATE src)
@@ -88,4 +114,27 @@ if(BUILD_TESTING)
     add_executable(OpenWorldWorldEditorTests tests/world_editor_tests.cpp)
     target_include_directories(OpenWorldWorldEditorTests PRIVATE src)
     add_test(NAME world_editor_tests COMMAND OpenWorldWorldEditorTests)
+endif()
+
+if(EMSCRIPTEN)
+    # Build a modularized ES-module loader and .wasm binary for the Three.js preview.
+    add_executable(OpenWorldPhysicsWasm src/box3d_game_physics.c)
+    target_include_directories(OpenWorldPhysicsWasm PRIVATE src)
+    target_link_libraries(OpenWorldPhysicsWasm PRIVATE box3d::box3d)
+    target_compile_options(OpenWorldPhysicsWasm PRIVATE -O3)
+    target_link_options(OpenWorldPhysicsWasm PRIVATE
+        "-sMODULARIZE=1"
+        "-sEXPORT_ES6=1"
+        "-sEXPORT_NAME=createBox3DPhysicsWasm"
+        "-sALLOW_MEMORY_GROWTH=1"
+        "-sENVIRONMENT=web,worker"
+        "-sFILESYSTEM=0"
+        "-sEXPORTED_FUNCTIONS=['_malloc','_free','_ow_physics_create_world','_ow_physics_destroy_world','_ow_physics_create_box_body','_ow_physics_create_sphere_body','_ow_physics_add_sphere_shape','_ow_physics_destroy_body','_ow_physics_apply_force','_ow_physics_apply_torque','_ow_physics_set_body_velocity','_ow_physics_set_body_transform','_ow_physics_get_body_state','_ow_physics_step_world','_ow_physics_step_car','_ow_physics_cast_ray','_ow_physics_get_contact_counts']"
+        "-sEXPORTED_RUNTIME_METHODS=['cwrap']"
+    )
+    set_target_properties(OpenWorldPhysicsWasm PROPERTIES
+        OUTPUT_NAME "box3d-physics-wasm"
+        SUFFIX ".mjs"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
 endif()
