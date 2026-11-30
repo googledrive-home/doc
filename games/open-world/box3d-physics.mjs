@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Browser-facing typed-array facade for the Box3D WebAssembly build.
 // Keep gameplay units in metres, m/s, kilograms and newtons.
-import createBox3DPhysicsWasm from './box3d-physics-wasm.mjs';
-
 const STATE_FLOATS = 14;
 const RAY_FLOATS = 8;
 
 export async function loadBox3DPhysics(options = {}) {
   const locateFile = options.locateFile || ((file) => new URL(file, import.meta.url).href);
-  const Module = await createBox3DPhysicsWasm({ locateFile });
+  const wasmLoader = await import('./box3d-physics-wasm.mjs');
+  const Module = await wasmLoader.default({ locateFile });
   const bind = (name, args, result = 'number') => Module.cwrap(name, result, args);
 
   const createWorldNative = bind('ow_physics_create_world', ['number', 'number', 'number']);
