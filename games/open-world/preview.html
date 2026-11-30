@@ -4393,6 +4393,16 @@ addEventListener('keydown',e=>{
   return;
  }
  if(e.code==='KeyV'&&!e.repeat&&currentVehicle?.kind==='plane'){currentVehicle.flapsTarget=currentVehicle.flapsTarget>=.99?0:1;$('prompt').textContent=currentVehicle.flapsTarget?'Flaps extending':'Flaps retracting';return;}
+ if(e.code==='KeyU'&&!e.repeat&&currentVehicle&&['plane','helicopter'].includes(currentVehicle.kind)){
+  const v=currentVehicle,p=v.group.position;
+  const atAirport=p.y<5.5&&((p.x>1320&&p.x<2380&&p.z>1570&&p.z<2145)||
+   (p.x>1320&&p.x<2420&&p.z>-2300&&p.z< -1760));
+  if(atAirport){
+   v.fuel=v.fuelCapacity;v.engineFailed=false;v.engineRunning=false;v.throttle=0;
+   $('prompt').textContent='Aircraft refuelled · '+Math.round(v.fuel)+' L · press I to start the engine';
+  }else $('prompt').textContent='Refuelling is available at an airport fuel stand when landed.';
+  return;
+ }
  if(e.code==='KeyB'&&!e.repeat&&currentVehicle?.kind==='plane'){
   const v=currentVehicle;
   if(!['boeing737','f16'].includes(v.planeType)){$('prompt').textContent='This aircraft has fixed landing gear.';return;}
