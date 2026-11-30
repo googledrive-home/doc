@@ -164,6 +164,20 @@ static int ow_advance(OwWorldSlot* w,float frame_dt,OwBodySlot* controlled,
     }return steps;
 }
 int ow_physics_step_world(uint32_t wh,float dt){return ow_advance(ow_get_world(wh),dt,NULL,0,0,0,1);}
+int ow_physics_step_body_forces(uint32_t wh,uint32_t bh,float dt,
+    float fx,float fy,float fz,float tx,float ty,float tz){
+    OwWorldSlot* w=ow_get_world(wh);OwBodySlot* b=ow_get_body(w,bh);
+    if(!b||!ow_finite(fx)||!ow_finite(fy)||!ow_finite(fz)||
+       !ow_finite(tx)||!ow_finite(ty)||!ow_finite(tz)||!ow_finite(dt)||dt<0.0f)return -1;
+    w->accumulator+=fminf(dt,OW_MAX_FRAME_DELTA);int steps=0;
+    while(w->accumulator+1.0e-7f>=OW_FIXED_STEP){
+        b3Body_ApplyForceToCenter(b->id,(b3Vec3){fx,fy,fz},true);
+        b3Body_ApplyTorque(b->id,(b3Vec3){tx,ty,tz},true);
+        b3World_Step(w->id,OW_FIXED_STEP,OW_SUB_STEPS);
+        w->accumulator-=OW_FIXED_STEP;++steps;
+    }
+    return steps;
+}
 int ow_physics_step_car(uint32_t wh,uint32_t bh,float dt,float throttle,float steering,float brake,float grip){
     OwWorldSlot* w=ow_get_world(wh);OwBodySlot* b=bh==0?NULL:ow_get_body(w,bh);
     if(!ow_finite(throttle)||!ow_finite(steering)||!ow_finite(brake)||!ow_finite(grip))return -1;
