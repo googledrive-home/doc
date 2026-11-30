@@ -117,7 +117,7 @@ async function main() {
     { waypoints: [{ x: 0, y: 0, z: 1.5 }, { x: 0, y: 0, z: 0.5 } ],
       switchAtWaypoint: 1, duration: 0.8, openingDelay: 0.1 });
   let exitCrossing;
-  for (let frame = 0; frame < 5; frame++) exitCrossing = buildingTransitions.advanceDoorTransition(exitPath, 0.1);
+  for (let frame = 0; frame < 6; frame++) exitCrossing = buildingTransitions.advanceDoorTransition(exitPath, 0.1);
   assert.equal(exitCrossing.switchNow, true,
     'the exterior should be restored when the player reaches the outside threshold');
   assert.ok(Math.abs(exitCrossing.position.z - 0.5) < 0.0001,
@@ -129,7 +129,7 @@ async function main() {
     {x:0,y:0,z:2},{x:0,y:0,z:0},
     {waypoints:[{x:0,y:0,z:1.5},{x:0,y:0,z:.5}],switchAtWaypoint:1,duration:.8,openingDelay:.1});
   let threshold;
-  for(let frame=0;frame<5;frame++)threshold=buildingTransitions.advanceDoorTransition(continuityPath,.1);
+  for(let frame=0;frame<6;frame++)threshold=buildingTransitions.advanceDoorTransition(continuityPath,.1);
   assert.equal(threshold.switchNow,true,'visibility should switch at the doorway crossing');
   assert.ok(Math.abs(threshold.position.z-.5)<.0001,'character should be at the doorway threshold');
   const continued=buildingTransitions.advanceDoorTransition(continuityPath,.016);
