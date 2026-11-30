@@ -85,6 +85,16 @@ jobs:
           test -s games/open-world/box3d-physics-wasm.wasm
           node --check games/open-world/box3d-physics-wasm.mjs
 
+      - name: Upload generated WebAssembly runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-world-box3d-wasm
+          path: |
+            games/open-world/box3d-physics-wasm.mjs
+            games/open-world/box3d-physics-wasm.wasm
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Commit generated browser physics runtime to the PR branch
         env:
           TARGET_BRANCH: ${{ github.event.pull_request.head.ref }}
@@ -96,5 +106,6 @@ jobs:
             echo "Generated Box3D WebAssembly runtime is already up to date."
           else
             git commit -m "Build Box3D WebAssembly browser runtime"
+            git pull --rebase origin "${TARGET_BRANCH}"
             git push origin "HEAD:${TARGET_BRANCH}"
           fi
