@@ -1,3 +1,4 @@
+#include "box3d_vehicle_simulation.hpp"
 #include "world_layout.hpp"
 #include "save_system.hpp"
 #include "environment_system.hpp"
@@ -54,6 +55,8 @@ struct Vehicle {
     int paintId=0,engineUpgrade=0,tyreUpgrade=0,suspensionUpgrade=0;
     float aircraftPitch=0.0f,aircraftRoll=0.0f,aircraftVerticalSpeed=0.0f;
     float aircraftThrottle=0.0f,aircraftEngineRpm=0.0f;
+    std::uint32_t box3dBody=0;
+    float bodyPitch=0.0f,bodyRoll=0.0f;
     bool aircraftEngineOn=false,landingGearDown=true,flapsExtended=false;
 };
 struct Walker {
@@ -118,6 +121,8 @@ void drawCar(const Vehicle& v,Color base){
     rlPushMatrix();
     rlTranslatef(v.position.x,v.position.y,v.position.z);
     rlRotatef(v.yaw*RAD2DEG,0,1,0);
+    rlRotatef(v.bodyRoll*RAD2DEG,0,0,1);
+    rlRotatef(-v.bodyPitch*RAD2DEG,1,0,0);
     DrawCube({0,.70f,0},4.55f,.68f,2.05f,paint);
     // Hood and boot compress progressively as collision damage accumulates.
     DrawCube({-damage.bodyDent*.13f,1.10f-damage.hoodSag*.45f,.75f},
@@ -765,6 +770,24 @@ int main(){
     starterBoat.usable=true;
     vehicles.push_back(starterBoat);
 
+    // Box3D owns collision and rigid-body motion for the player car.
+    // Static collision is kept coarse: a ground slab and building hulls.
+    open_world::Box3DVehicleSimulation box3d;
+    bool box3dReady=box3d.initialize();
+    if(box3dReady){
+        box3d.createBox(0.0f,-0.5f,0.0f,0.0f,2500.0f,0.5f,2500.0f,0.0f,0.9f,0.0f,false);
+        std::size_t staticBodyCount=0;
+        for(const Building& building:gBuildings){
+            if(staticBodyCount>=1800)break;
+            box3d.createBox(building.x,building.h*0.5f,building.z,0.0f,
+                building.w*0.5f,building.h*0.5f,building.d*0.5f,0.0f,0.8f,0.0f,false);
+            ++staticBodyCount;
+        }
+        vehicles[0].box3dBody=box3d.createCar(vehicles[0].position.x,vehicles[0].position.y,
+            vehicles[0].position.z,vehicles[0].yaw);
+        if(vehicles[0].box3dBody==0)box3dReady=false;
+    }
+
     std::vector<Walker> walkers;
     for(int i=0;i<40;++i){
         Walker w{};
@@ -923,6 +946,12 @@ int main(){
             v.aircraftVerticalSpeed=saved.aircraftVerticalSpeed;v.aircraftThrottle=saved.aircraftThrottle;
             v.aircraftEngineRpm=saved.aircraftEngineRpm;v.aircraftEngineOn=saved.aircraftEngineOn;
             v.landingGearDown=saved.landingGearDown;v.flapsExtended=saved.flapsExtended;
+        }
+        if(box3dReady&&vehicles[0].box3dBody){
+            const Vehicle& car=vehicles[0];
+            box3d.setTransform(car.box3dBody,car.position.x,car.position.y+1.0f,car.position.z,car.yaw);
+            const float fx=std::sin(car.yaw),fz=std::cos(car.yaw);
+            box3d.setVelocity(car.box3dBody,fx*car.speed,0.0f,fz*car.speed);
         }
         for(std::size_t i=0;i<gBuildings.size();++i){
             gBuildings[i].health=data.buildings[i].health;
@@ -1288,6 +1317,40 @@ int main(){
         // Requested reversed horizontal mapping: A is right, D is left.
         const float steering=(IsKeyDown(KEY_A)?1.0f:0.0f)-(IsKeyDown(KEY_D)?1.0f:0.0f);
 
+        // Box3D is stepped at 60 Hz (four solver substeps) independently of rendering.
+        // Only the player-owned starter car is migrated here; distant traffic retains its
+        // existing lightweight path and does not share the player body's state.
+        if(box3dReady&&vehicles[0].box3dBody){
+            const bool drivePlayerCar=activeVehicle==0&&!mounting&&!settingsOpen&&!businessMenuOpen&&
+                !tuningMenuOpen&&!propertyMenuOpen&&!worldEditorOpen&&!missionMenuOpen&&!emergencyMenuOpen;
+            const open_world::VehicleCustomization custom{vehicles[0].paintId,vehicles[0].engineUpgrade,
+                vehicles[0].tyreUpgrade,vehicles[0].suspensionUpgrade};
+            const float grip=open_world::roadGrip(season,weather,wetness,snowCover)*
+                open_world::tyreGripMultiplier(custom);
+            box3d.stepFrame(dt,vehicles[0].box3dBody,drivePlayerCar?throttle:0.0f,
+                drivePlayerCar?steering:0.0f,drivePlayerCar&&IsKeyDown(KEY_SPACE)?1.0f:0.0f,grip);
+            open_world::Box3DBodyState state;
+            Vehicle& car=vehicles[0];
+            if(box3d.getBodyState(car.box3dBody,state)){
+                car.position={state.x,state.y-1.0f,state.z};
+                const float sinPitch=Clamp(2.0f*(state.qw*state.qx-state.qy*state.qz),-1.0f,1.0f);
+                car.bodyPitch=std::asin(sinPitch);
+                car.bodyRoll=std::atan2(2.0f*(state.qw*state.qz+state.qx*state.qy),
+                    1.0f-2.0f*(state.qx*state.qx+state.qz*state.qz));
+                car.yaw=std::atan2(2.0f*(state.qw*state.qy+state.qx*state.qz),
+                    1.0f-2.0f*(state.qy*state.qy+state.qz*state.qz));
+                const float fx=std::sin(car.yaw),fz=std::cos(car.yaw);
+                car.speed=state.vx*fx+state.vz*fz;
+                car.lateralSpeed=state.vx*fz-state.vz*fx;
+                car.wheelRotation+=std::abs(car.speed)*dt/.43f;
+                car.engineRpm=Clamp(850.0f+std::abs(car.speed)*115.0f+
+                    (drivePlayerCar?std::abs(throttle)*900.0f:0.0f),850.0f,6200.0f);
+                car.gear=Clamp(1+static_cast<int>(std::abs(car.speed)/8.0f),1,6);
+                car.steeringAngle=drivePlayerCar?steering*.38f:0.0f;
+                if(activeVehicle==0)player=car.position;
+            }
+        }
+
         if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&!worldEditorOpen&&IsKeyPressed(KEY_E)&&propertyMenuOpen){
             propertyMenuOpen=false;selectedPropertyHouse=-1;
         }else if(!settingsOpen&&!missionMenuOpen&&!emergencyMenuOpen&&!worldEditorOpen&&IsKeyPressed(KEY_E)&&tuningMenuOpen){
@@ -1416,20 +1479,24 @@ int main(){
                 v.yaw+=steering*dt*open_world::boatTurnRate(weather,windStrength)*
                     Clamp(std::abs(v.speed)/4.0f,0.0f,1.0f)*(v.speed<0?-1.0f:1.0f);
             }else if(v.kind==VehicleKind::Car){
-                open_world::CarDynamicsState dynamics{v.speed,v.yaw,v.lateralSpeed,
-                    v.engineRpm,v.wheelRotation,v.steeringAngle,v.gear};
-                const open_world::CarControls controls{throttle,steering,IsKeyDown(KEY_SPACE)?1.0f:0.0f};
-                open_world::VehicleCustomization custom{v.paintId,v.engineUpgrade,v.tyreUpgrade,v.suspensionUpgrade};
-                open_world::CarTuning tuning{};
-                tuning.peakPowerWatts*=open_world::enginePowerMultiplier(custom);
-                tuning.maxForwardSpeed+=static_cast<float>(v.engineUpgrade)*2.5f;
-                tuning.maxBrakeDeceleration*=open_world::suspensionStabilityMultiplier(custom);
-                const float tyreGrip=open_world::roadGrip(season,weather,wetness,snowCover)*
-                    open_world::tyreGripMultiplier(custom);
-                if(open_world::stepCarDynamics(dynamics,controls,tuning,dt,tyreGrip)){
-                    v.speed=dynamics.speed;v.yaw=dynamics.yaw;v.lateralSpeed=dynamics.lateralSpeed;
-                    v.engineRpm=dynamics.engineRpm;v.gear=dynamics.gear;
-                    v.wheelRotation=dynamics.wheelRotation;v.steeringAngle=dynamics.steeringAngle;
+                // The player-owned car was advanced by Box3D above. Keep the legacy
+                // dynamics only for cars that have not yet been migrated.
+                if(v.box3dBody==0){
+                    open_world::CarDynamicsState dynamics{v.speed,v.yaw,v.lateralSpeed,
+                        v.engineRpm,v.wheelRotation,v.steeringAngle,v.gear};
+                    const open_world::CarControls controls{throttle,steering,IsKeyDown(KEY_SPACE)?1.0f:0.0f};
+                    open_world::VehicleCustomization custom{v.paintId,v.engineUpgrade,v.tyreUpgrade,v.suspensionUpgrade};
+                    open_world::CarTuning tuning{};
+                    tuning.peakPowerWatts*=open_world::enginePowerMultiplier(custom);
+                    tuning.maxForwardSpeed+=static_cast<float>(v.engineUpgrade)*2.5f;
+                    tuning.maxBrakeDeceleration*=open_world::suspensionStabilityMultiplier(custom);
+                    const float tyreGrip=open_world::roadGrip(season,weather,wetness,snowCover)*
+                        open_world::tyreGripMultiplier(custom);
+                    if(open_world::stepCarDynamics(dynamics,controls,tuning,dt,tyreGrip)){
+                        v.speed=dynamics.speed;v.yaw=dynamics.yaw;v.lateralSpeed=dynamics.lateralSpeed;
+                        v.engineRpm=dynamics.engineRpm;v.gear=dynamics.gear;
+                        v.wheelRotation=dynamics.wheelRotation;v.steeringAngle=dynamics.steeringAngle;
+                    }
                 }
             }else{
                 const float top=23.0f;
@@ -1442,22 +1509,27 @@ int main(){
                 v.lean=Lerp(v.lean,-steering*Clamp(std::abs(v.speed)/8.0f,0.0f,1.0f)*.38f,dt*6.0f);
                 v.pedalPhase+=std::abs(v.speed)*dt*1.8f;
             }
-            const Vector3 f=forward(v.yaw);
-            Vector3 next=v.position;
-            const Vector3 right{f.z,0.0f,-f.x};
-            const float forwardSpeed=v.kind==VehicleKind::Plane?
-                v.speed*std::cos(v.aircraftPitch):v.speed;
-            next.x+=(f.x*forwardSpeed+right.x*v.lateralSpeed)*dt;
-            next.z+=(f.z*forwardSpeed+right.z*v.lateralSpeed)*dt;
-            if(v.kind==VehicleKind::Plane){
-                next.x=Clamp(next.x,-2490,2490);next.z=Clamp(next.z,-2490,2490);v.position=next;
-            }else if(v.kind==VehicleKind::Boat){
-                if(open_world::isInWater({next.x,next.z})){v.position=next;}
-                else{v.speed=0.0f;}
-            }else if(!open_world::isInWater({next.x,next.z})&&!blocked(next,v.kind==VehicleKind::Car?2.3f:.9f,&v)){v.position=next;}
-            else{v.speed=-v.speed*.12f;v.yaw+=steering*.10f;}
-            if(v.kind==VehicleKind::Bicycle&&v.speed<.8f)v.lean=Lerp(v.lean,0.0f,dt*4.0f);
-            player=v.position;
+            if(v.kind==VehicleKind::Car&&v.box3dBody!=0&&activeVehicle==0){
+                // Box3D is authoritative for this car's transform and collision response.
+                player=v.position;
+            }else{
+                const Vector3 f=forward(v.yaw);
+                Vector3 next=v.position;
+                const Vector3 right{f.z,0.0f,-f.x};
+                const float forwardSpeed=v.kind==VehicleKind::Plane?
+                    v.speed*std::cos(v.aircraftPitch):v.speed;
+                next.x+=(f.x*forwardSpeed+right.x*v.lateralSpeed)*dt;
+                next.z+=(f.z*forwardSpeed+right.z*v.lateralSpeed)*dt;
+                if(v.kind==VehicleKind::Plane){
+                    next.x=Clamp(next.x,-2490,2490);next.z=Clamp(next.z,-2490,2490);v.position=next;
+                }else if(v.kind==VehicleKind::Boat){
+                    if(open_world::isInWater({next.x,next.z})){v.position=next;}
+                    else{v.speed=0.0f;}
+                }else if(!open_world::isInWater({next.x,next.z})&&!blocked(next,v.kind==VehicleKind::Car?2.3f:.9f,&v)){v.position=next;}
+                else{v.speed=-v.speed*.12f;v.yaw+=steering*.10f;}
+                if(v.kind==VehicleKind::Bicycle&&v.speed<.8f)v.lean=Lerp(v.lean,0.0f,dt*4.0f);
+                player=v.position;
+            }
         }
         if(mounting){
             ++mountTicks;

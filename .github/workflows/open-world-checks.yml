@@ -1,5 +1,8 @@
 name: Open world checks
 
+permissions:
+  contents: write
+
 on:
   push:
     paths:
@@ -31,6 +34,13 @@ jobs:
       - name: Run all native tests
         run: ctest --test-dir build/open-world --output-on-failure
 
+      - name: Check simulation modules JavaScript syntax
+        run: |
+          node --check games/open-world/camera-rig.mjs
+          node --check games/open-world/flight-physics.mjs
+          node --check games/open-world/box3d-physics.mjs
+          node --check games/open-world/building-transition.mjs
+
       - name: Check browser preview JavaScript syntax
         run: |
           python3 - <<'PY'
@@ -44,5 +54,63 @@ jobs:
           PY
           node --check /tmp/open-world-preview.mjs
 
+      - name: Check Box3D JavaScript facade syntax
+        run: node --check games/open-world/box3d-physics.mjs
+
       - name: Test browser vehicle and camera control directions
         run: node games/open-world/tests/browser-controls.test.cjs
+
+  build-webassembly:
+    if: >
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/codex/open-world-simulation-overhaul')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pull request branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+
+      - name: Install Emscripten SDK
+        uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: latest
+
+      - name: Configure Box3D WebAssembly target
+        run: emcmake cmake -S games/open-world -B build/open-world-wasm -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+
+      - name: Build Box3D WebAssembly module
+        run: cmake --build build/open-world-wasm --target OpenWorldPhysicsWasm --parallel 2
+
+      - name: Verify generated WebAssembly loader
+        run: |
+          test -s games/open-world/box3d-physics-wasm.mjs
+          test -s games/open-world/box3d-physics-wasm.wasm
+          node --check games/open-world/box3d-physics-wasm.mjs
+          grep -Fq 'Module["HEAPF32"]' games/open-world/box3d-physics-wasm.mjs
+          grep -Fq 'Module["HEAP32"]' games/open-world/box3d-physics-wasm.mjs
+
+      - name: Upload generated WebAssembly runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-world-box3d-wasm
+          path: |
+            games/open-world/box3d-physics-wasm.mjs
+            games/open-world/box3d-physics-wasm.wasm
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Commit generated browser physics runtime to the PR branch
+        env:
+          TARGET_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add games/open-world/box3d-physics-wasm.mjs games/open-world/box3d-physics-wasm.wasm
+          if git diff --cached --quiet; then
+            echo "Generated Box3D WebAssembly runtime is already up to date."
+          else
+            git commit -m "Build Box3D WebAssembly browser runtime"
+            git pull --rebase origin "${TARGET_BRANCH}"
+            git push origin "HEAD:${TARGET_BRANCH}"
+          fi
