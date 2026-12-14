@@ -1221,6 +1221,334 @@
       if (map && !airportsLoaded) loadAirports();
     }
 
+    async function openAircraftPanel() {
+      $("aircraftPanel").hidden = false;
+      $("aircraftStatus").textContent = "Loading the lightweight aircraft renderer…";
+      try {
+        await ensureAircraft();
+        startAircraftLoop();
+        scheduleMiniMapDraw();
+      } catch (error) {
+        console.error("Aircraft renderer failed:", error);
+        $("aircraftStatus").textContent = "The 3D aircraft could not initialise in this browser. The world map remains available.";
+      }
+    }
+
+    function closeAircraftPanel() {
+      $("aircraftPanel").hidden = true;
+      if (aircraftFrame) cancelAnimationFrame(aircraftFrame);
+      aircraftFrame = 0;
+      aircraftLastFrame = 0;
+    }
+
+    function setAircraftMode(mode) {
+      const valid = ["orbit", "cockpit", "free", "close", "far"];
+      aircraftMode = valid.includes(mode) ? mode : "orbit";
+      $("cameraMode").value = aircraftMode;
+      aircraftYaw = 0.65;
+      aircraftPitch = 0.28;
+      aircraftDistance = aircraftMode === "close" ? 7.2 : aircraftMode === "far" ? 18 : 11;
+      if (aircraftTarget) aircraftTarget.set(0, 0, 0);
+      $("aircraftStatus").textContent = aircraftMode === "cockpit"
+        ? "Pilot eye point · drag is disabled in cockpit view."
+        : aircraftMode === "free"
+          ? "Drag to look around. Focus the view and use WASD / Q / E to move the camera target."
+          : aircraftMode === "orbit"
+            ? "Automatic orbit · drag to adjust the orbit and scroll to change distance."
+            : aircraftMode === "close"
+              ? "Close exterior inspection view."
+              : "Wide exterior view of the complete aircraft.";
+      aircraftLastFrame = 0;
+      startAircraftLoop();
+    }
+
+    async function ensureAircraft() {
+      if (aircraftRenderer) {
+        resizeAircraftRenderer();
+        return;
+      }
+      const THREE = await import("https://unpkg.com/three@0.180.0/build/three.module.js");
+      aircraftThree = THREE;
+      const canvas = $("planeCanvas");
+      const rect = canvas.getBoundingClientRect();
+      aircraftRenderer = new THREE.WebGLRenderer({
+        canvas,
+        alpha: true,
+        antialias: false,
+        powerPreference: "low-power"
+      });
+      aircraftRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+      aircraftRenderer.setSize(Math.max(1, rect.width), Math.max(1, rect.height), false);
+      aircraftRenderer.setClearColor(0x000000, 0);
+      aircraftRenderer.outputColorSpace = THREE.SRGBColorSpace;
+      aircraftRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+      aircraftRenderer.toneMappingExposure = 1.05;
+      aircraftRenderer.shadowMap.enabled = false;
+
+      aircraftScene = new THREE.Scene();
+      aircraftCamera = new THREE.PerspectiveCamera(42, Math.max(1, rect.width) / Math.max(1, rect.height), 0.1, 140);
+      aircraftTarget = new THREE.Vector3(0, 0, 0);
+
+      const hemi = new THREE.HemisphereLight(0xd8f2ff, 0x29343d, 1.9);
+      aircraftScene.add(hemi);
+      const key = new THREE.DirectionalLight(0xfff1d7, 2.4);
+      key.position.set(-5, 9, 8);
+      aircraftScene.add(key);
+      const rim = new THREE.DirectionalLight(0x70cfff, 1.5);
+      rim.position.set(7, 4, -7);
+      aircraftScene.add(rim);
+      const fill = new THREE.DirectionalLight(0xffffff, 0.55);
+      fill.position.set(1, -2, 6);
+      aircraftScene.add(fill);
+
+      aircraftModel = buildAircraftModel(THREE);
+      aircraftScene.add(aircraftModel);
+      installAircraftControls(canvas, THREE);
+      if ("ResizeObserver" in window) {
+        aircraftResizeObserver = new ResizeObserver(resizeAircraftRenderer);
+        aircraftResizeObserver.observe($("aircraftPanel"));
+      }
+      resizeAircraftRenderer();
+      $("aircraftStatus").textContent = "Aircraft ready · procedural low-polygon model, no external model or texture downloads.";
+    }
+
+    function buildAircraftModel(THREE) {
+      const plane = new THREE.Group();
+      const bodyMat = new THREE.MeshPhysicalMaterial({
+        color: 0xe8edf0, metalness: 0.38, roughness: 0.3, clearcoat: 0.68, clearcoatRoughness: 0.25
+      });
+      const wingMat = new THREE.MeshStandardMaterial({ color: 0xdce4e8, metalness: 0.28, roughness: 0.38 });
+      const accentMat = new THREE.MeshStandardMaterial({ color: 0xb93636, metalness: 0.35, roughness: 0.32 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x202e37, metalness: 0.55, roughness: 0.36 });
+      const rubberMat = new THREE.MeshStandardMaterial({ color: 0x15191d, roughness: 0.82 });
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0x66b8d2, metalness: 0.18, roughness: 0.12, transparent: true,
+        opacity: 0.38, depthWrite: false, side: THREE.DoubleSide, clearcoat: 1
+      });
+      const cockpitMat = new THREE.MeshStandardMaterial({ color: 0x17232b, metalness: 0.2, roughness: 0.72 });
+      const instrumentMat = new THREE.MeshStandardMaterial({ color: 0x8bd9e9, metalness: 0.35, roughness: 0.3 });
+      const addMesh = (geometry, material, position, parent = plane) => {
+        const mesh = new THREE.Mesh(geometry, material);
+        if (position) mesh.position.set(position[0], position[1], position[2]);
+        parent.add(mesh);
+        return mesh;
+      };
+
+      // Smooth, tapered fuselage built from a small number of elliptical rings.
+      const rings = [
+        [-4.35, 0.08, 0.09], [-4.0, 0.17, 0.16], [-3.3, 0.25, 0.23],
+        [-2.2, 0.32, 0.29], [-1.0, 0.36, 0.33], [0.55, 0.37, 0.34],
+        [1.65, 0.32, 0.29], [2.55, 0.24, 0.22], [3.25, 0.15, 0.14],
+        [3.62, 0.045, 0.05]
+      ];
+      const segments = 20;
+      const positions = [];
+      const indices = [];
+      for (const [z, rx, ry] of rings) {
+        for (let i = 0; i < segments; i++) {
+          const angle = i / segments * Math.PI * 2;
+          positions.push(Math.cos(angle) * rx, 0.06 + Math.sin(angle) * ry, z);
+        }
+      }
+      for (let r = 0; r < rings.length - 1; r++) {
+        for (let i = 0; i < segments; i++) {
+          const a = r * segments + i;
+          const b = r * segments + (i + 1) % segments;
+          const c = (r + 1) * segments + (i + 1) % segments;
+          const d = (r + 1) * segments + i;
+          indices.push(a, b, d, b, c, d);
+        }
+      }
+      const fuselageGeometry = new THREE.BufferGeometry();
+      fuselageGeometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      fuselageGeometry.setIndex(indices);
+      fuselageGeometry.computeVertexNormals();
+      addMesh(fuselageGeometry, bodyMat, null);
+
+      function addExtrudedSurface(points, thickness, y, material) {
+        const shape = new THREE.Shape();
+        shape.moveTo(points[0][0], points[0][1]);
+        for (let i = 1; i < points.length; i++) shape.lineTo(points[i][0], points[i][1]);
+        shape.closePath();
+        const geometry = new THREE.ExtrudeGeometry(shape, {
+          depth: thickness, bevelEnabled: true, bevelSegments: 2,
+          steps: 1, bevelSize: 0.025, bevelThickness: 0.025, curveSegments: 2
+        });
+        geometry.rotateX(Math.PI / 2);
+        const mesh = addMesh(geometry, material, [0, y + thickness / 2, 0]);
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        return mesh;
+      }
+
+      // High-wing planform, tapered tips and tailplanes.
+      addExtrudedSurface([
+        [-5.25, -0.78], [-5.05, 0.28], [-1.25, 0.72],
+        [1.25, 0.72], [5.05, 0.28], [5.25, -0.78],
+        [1.2, -0.48], [-1.2, -0.48]
+      ], 0.14, 0.02, wingMat);
+      addExtrudedSurface([
+        [-1.72, -3.82], [-1.6, -3.02], [-0.42, -2.78],
+        [0.42, -2.78], [1.6, -3.02], [1.72, -3.82],
+        [0.42, -3.52], [-0.42, -3.52]
+      ], 0.105, 0.25, wingMat);
+
+      // Vertical tail and coloured rudder.
+      addMesh(new THREE.BoxGeometry(0.16, 0.95, 0.9), bodyMat, [0, 0.62, -3.72]);
+      addMesh(new THREE.BoxGeometry(0.025, 0.68, 0.66), accentMat, [0.095, 0.66, -3.79]);
+      addMesh(new THREE.BoxGeometry(0.045, 0.045, 3.25), accentMat, [0.0, 0.365, -0.1]);
+
+      // Windscreen / cabin bubble, seats and simple instrument panel.
+      const canopy = new THREE.Mesh(
+        new THREE.SphereGeometry(1, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+        glassMat
+      );
+      canopy.position.set(0, 0.39, 0.72);
+      canopy.scale.set(0.64, 0.58, 1.12);
+      plane.add(canopy);
+      addMesh(new THREE.BoxGeometry(0.98, 0.13, 0.14), cockpitMat, [0, 0.12, 1.34]);
+      addMesh(new THREE.BoxGeometry(0.53, 0.67, 0.42), cockpitMat, [0, 0.23, -0.18]);
+      addMesh(new THREE.BoxGeometry(0.55, 0.18, 0.38), darkMat, [0, 0.56, -0.26]);
+      addMesh(new THREE.BoxGeometry(0.84, 0.11, 0.09), darkMat, [0, 0.41, 1.18]);
+      for (let i = 0; i < 5; i++) {
+        const x = (i - 2) * 0.145;
+        const dial = addMesh(new THREE.CylinderGeometry(0.055, 0.055, 0.018, 14), instrumentMat, [x, 0.425, 1.235]);
+        dial.rotation.x = Math.PI / 2;
+      }
+
+      // Engine cowling, spinner and a two-blade animated propeller.
+      const cowling = addMesh(new THREE.CylinderGeometry(0.245, 0.28, 0.72, 20), bodyMat, [0, 0.06, 3.15]);
+      cowling.rotation.x = Math.PI / 2;
+      const spinner = addMesh(new THREE.ConeGeometry(0.245, 0.43, 18), accentMat, [0, 0.06, 3.7]);
+      spinner.rotation.x = Math.PI / 2;
+      const propellerGroup = new THREE.Group();
+      propellerGroup.position.set(0, 0.06, 3.86);
+      plane.add(propellerGroup);
+      addMesh(new THREE.BoxGeometry(0.12, 1.72, 0.055), darkMat, [0, 0, 0], propellerGroup).rotation.z = 0.34;
+      addMesh(new THREE.BoxGeometry(0.12, 1.72, 0.055), darkMat, [0, 0, 0], propellerGroup).rotation.z = 0.34 + Math.PI;
+      const hub = addMesh(new THREE.CylinderGeometry(0.13, 0.13, 0.2, 16), bodyMat, [0, 0, 0], propellerGroup);
+      hub.rotation.x = Math.PI / 2;
+      aircraftPropeller = propellerGroup;
+
+      // Main gear, nose wheel and fine wing struts.
+      function addWheel(x, z, radius) {
+        const strut = addMesh(new THREE.CylinderGeometry(0.035, 0.045, 0.78, 8), darkMat, [x * 0.52, -0.38, z]);
+        strut.rotation.z = x < 0 ? -0.18 : 0.18;
+        const wheel = addMesh(new THREE.CylinderGeometry(radius, radius, 0.16, 16), rubberMat, [x, -0.78, z]);
+        wheel.rotation.z = Math.PI / 2;
+        const hubCap = addMesh(new THREE.CylinderGeometry(radius * 0.36, radius * 0.36, 0.17, 12), accentMat, [x, -0.78, z]);
+        hubCap.rotation.z = Math.PI / 2;
+      }
+      addWheel(-0.86, -0.4, 0.245);
+      addWheel(0.86, -0.4, 0.245);
+      addWheel(0, 2.12, 0.18);
+      const strutGeometry = new THREE.CylinderGeometry(0.024, 0.024, 1.85, 6);
+      const leftStrut = addMesh(strutGeometry, darkMat, [-2.0, -0.45, -0.02]);
+      leftStrut.rotation.z = -0.95;
+      const rightStrut = addMesh(strutGeometry, darkMat, [2.0, -0.45, -0.02]);
+      rightStrut.rotation.z = 0.95;
+
+      return plane;
+    }
+
+    function installAircraftControls(canvas, THREE) {
+      let dragging = false;
+      let lastX = 0;
+      let lastY = 0;
+      canvas.addEventListener("pointerdown", event => {
+        if (aircraftMode === "cockpit") return;
+        dragging = true;
+        lastX = event.clientX;
+        lastY = event.clientY;
+        canvas.setPointerCapture(event.pointerId);
+      });
+      canvas.addEventListener("pointermove", event => {
+        if (!dragging || (aircraftMode !== "free" && aircraftMode !== "orbit")) return;
+        const dx = event.clientX - lastX;
+        const dy = event.clientY - lastY;
+        lastX = event.clientX;
+        lastY = event.clientY;
+        aircraftYaw -= dx * 0.008;
+        aircraftPitch = Math.max(-0.12, Math.min(1.05, aircraftPitch + dy * 0.006));
+      });
+      const stopDrag = () => { dragging = false; };
+      canvas.addEventListener("pointerup", stopDrag);
+      canvas.addEventListener("pointercancel", stopDrag);
+      canvas.addEventListener("wheel", event => {
+        if (aircraftMode === "cockpit") return;
+        event.preventDefault();
+        aircraftDistance = Math.max(5.2, Math.min(26, aircraftDistance + Math.sign(event.deltaY) * 0.8));
+      }, { passive: false });
+      canvas.addEventListener("keydown", event => {
+        if (aircraftMode !== "free" || !aircraftTarget) return;
+        const key = event.key.toLowerCase();
+        const step = 0.22;
+        if (["w", "a", "s", "d", "q", "e"].includes(key)) event.preventDefault();
+        if (key === "w") aircraftTarget.z += step;
+        if (key === "s") aircraftTarget.z -= step;
+        if (key === "a") aircraftTarget.x -= step;
+        if (key === "d") aircraftTarget.x += step;
+        if (key === "q") aircraftTarget.y += step;
+        if (key === "e") aircraftTarget.y -= step;
+      });
+    }
+
+    function resizeAircraftRenderer() {
+      if (!aircraftRenderer || !aircraftCamera) return;
+      const rect = $("planeCanvas").getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) return;
+      aircraftRenderer.setSize(rect.width, rect.height, false);
+      aircraftCamera.aspect = rect.width / rect.height;
+      aircraftCamera.updateProjectionMatrix();
+    }
+
+    function updateAircraftCamera(delta) {
+      if (!aircraftCamera || !aircraftThree) return;
+      if (aircraftMode === "cockpit") {
+        aircraftCamera.fov = 78;
+        aircraftCamera.position.set(0, 0.47, 0.08);
+        aircraftCamera.lookAt(0, 0.48, 18);
+      } else {
+        aircraftCamera.fov = aircraftMode === "close" ? 38 : 42;
+        if (aircraftMode === "orbit") aircraftYaw += delta * 0.17;
+        let distance = aircraftDistance;
+        let pitch = aircraftPitch;
+        if (aircraftMode === "close") { distance = 7.2; pitch = 0.22; }
+        if (aircraftMode === "far") { distance = 18; pitch = 0.38; }
+        const target = aircraftTarget || new aircraftThree.Vector3(0, 0, 0);
+        const horizontal = Math.cos(pitch) * distance;
+        aircraftCamera.position.set(
+          target.x + Math.sin(aircraftYaw) * horizontal,
+          target.y + Math.sin(pitch) * distance + 0.15,
+          target.z + Math.cos(aircraftYaw) * horizontal
+        );
+        aircraftCamera.lookAt(target);
+      }
+      aircraftCamera.updateProjectionMatrix();
+    }
+
+    function startAircraftLoop() {
+      if (!aircraftRenderer || $("aircraftPanel").hidden || aircraftFrame) return;
+      aircraftLastFrame = 0;
+      aircraftFrame = requestAnimationFrame(renderAircraftFrame);
+    }
+
+    function renderAircraftFrame(time) {
+      aircraftFrame = 0;
+      if (!aircraftRenderer || $("aircraftPanel").hidden) return;
+      aircraftFrame = requestAnimationFrame(renderAircraftFrame);
+      if (time - aircraftLastFrame < 33) return;
+      const delta = aircraftLastFrame ? Math.min(0.08, (time - aircraftLastFrame) / 1000) : 0.033;
+      aircraftLastFrame = time;
+      if (aircraftPropeller) aircraftPropeller.rotation.z += delta * 18;
+      if (aircraftModel && aircraftMode !== "cockpit") {
+        aircraftModel.rotation.y = Math.sin(time * 0.00019) * 0.025;
+        aircraftModel.rotation.x = Math.sin(time * 0.00013) * 0.012;
+      }
+      updateAircraftCamera(delta);
+      aircraftRenderer.render(aircraftScene, aircraftCamera);
+    }
+
     function attachMapEvents() {
       map.on("zoom", () => {
         setProjectionAndTerrain();
