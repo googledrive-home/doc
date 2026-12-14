@@ -1,0 +1,79 @@
+name: Flight Sim checks
+
+on:
+  pull_request:
+    paths:
+      - "flight-sim.html"
+      - ".github/workflows/flight-sim-check.yml"
+  push:
+    branches: [main]
+    paths:
+      - "flight-sim.html"
+      - ".github/workflows/flight-sim-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  browser-sim:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Extract the Flight Sim module
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          html = Path("flight-sim.html").read_text(encoding="utf-8")
+          scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
+          if len(scripts) != 1:
+              raise SystemExit(f"Expected exactly one Flight Sim module, found {len(scripts)}")
+          Path("/tmp/flight-sim.mjs").write_text(scripts[0], encoding="utf-8")
+          PY
+
+      - name: Check Flight Sim JavaScript syntax
+        run: node --check /tmp/flight-sim.mjs
+
+      - name: Check navigation, airports, aircraft and browser budgets
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          source = Path("flight-sim.html").read_text(encoding="utf-8")
+          required = [
+              'id="worldMiniMap"',
+              'id="expandMiniMap"',
+              'function onMiniMapClick',
+              'function setMiniMapExpanded',
+              'cluster: true',
+              'large_airport',
+              'medium_airport',
+              'small_airport',
+              'heliport',
+              'seaplane_base',
+              'function buildAircraftModel',
+              'option value="cockpit"',
+              'option value="free"',
+              'option value="close"',
+              'option value="far"',
+              'option value="orbit"',
+              'maxTileCacheSize:',
+              'powerPreference: "low-power"',
+          ]
+          missing = [item for item in required if item not in source]
+          if missing:
+              raise SystemExit("Missing Flight Sim features: " + ", ".join(missing))
+          forbidden = ['id="teleportForm"', "WORLD TELEPORT"]
+          present = [item for item in forbidden if item in source]
+          if present:
+              raise SystemExit("Old teleport UI remains: " + ", ".join(present))
+          print("Flight Sim feature checks passed.")
+          PY
