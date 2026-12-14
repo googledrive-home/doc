@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#081521">
-  <meta name="description" content="Explore the whole Earth with on-demand satellite imagery, distance-based tile detail and optional 3D terrain.">
-  <title>Flight Sim · Global World Explorer</title>
+  <meta name="description" content="Fly directly over the original 3D Earth with scale-based aircraft models and smooth browser flight controls.">
+  <title>Flight Sim · Earth Flight</title>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.css">
   <style>
     :root{color-scheme:dark;--ink:#eef7ff;--muted:#9eb5c8;--panel:#071722ef;--line:#9ac9df35;--cyan:#64def8;--gold:#f1ce85}
@@ -211,8 +211,8 @@
           <div class="toggle-line"><span>Soft drifting clouds over distant views</span><span>☁</span></div>
         </div>
         <div class="tune">
-          <div class="tune-head"><label for="detailRadiusRange">3D detail radius</label><output id="detailRadiusValue">100 m</output></div>
-          <input id="detailRadiusRange" type="range" min="0.1" max="10" step="0.1" value="0.1">
+          <div class="tune-head"><label for="detailRadiusRange">3D detail radius</label><output id="detailRadiusValue">1.5 km</output></div>
+          <input id="detailRadiusRange" type="range" min="0.1" max="10" step="0.1" value="1.5">
           <div class="toggle-line"><span>Full terrain relief near map centre</span><span>⛰</span></div>
         </div>
       </div>
@@ -229,8 +229,9 @@
 
   <script type="module">
     import * as maplibregl from "https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.mjs";
+    import { installFlightSimulator } from "./flight-sim-runtime.mjs";
 
-    const START = { lat: 46.8523, lon: -121.7603 };
+    const START = { lat: 47.4438, lon: -122.3088 };
     const SKY = "#9bbbd0";
     const LOCAL_ZOOM_ON = 4.6;
     const LOCAL_ZOOM_OFF = 3.7;
@@ -250,6 +251,7 @@
     const mapLoading = $("mapLoading");
     const statusNode = $("status");
     const coordinatesInput = $("coordinates");
+    let flightSimulator = null;
     const cloudVeil = $("cloudVeil");
     let settings = readSavedSettings();
     let map = null;
@@ -268,7 +270,7 @@
     let airportCount = 0;
 
     function readSavedSettings() {
-      const fallback = { quality: "saver", fog: 60, clouds: 35, detailRadiusKm: 0.1, terrain: true, cloudLayer: true };
+      const fallback = { quality: "saver", fog: 60, clouds: 35, detailRadiusKm: 1.5, terrain: true, cloudLayer: true };
       try {
         const saved = JSON.parse(localStorage.getItem("flightSimWorldSettings") || "null");
         if (!saved || typeof saved !== "object") return fallback;
@@ -276,7 +278,7 @@
           quality: PRESETS[saved.quality] ? saved.quality : fallback.quality,
           fog: Number.isFinite(saved.fog) ? Math.max(0, Math.min(100, saved.fog)) : fallback.fog,
           clouds: Number.isFinite(saved.clouds) ? Math.max(0, Math.min(100, saved.clouds)) : fallback.clouds,
-          detailRadiusKm: Number.isFinite(saved.detailRadiusKm) ? Math.max(0.1, Math.min(10, saved.detailRadiusKm)) : fallback.detailRadiusKm,
+          detailRadiusKm: Number.isFinite(saved.detailRadiusKm) ? Math.max(0.1, Math.min(10, saved.detailRadiusKm === 0.1 ? fallback.detailRadiusKm : saved.detailRadiusKm)) : fallback.detailRadiusKm,
           terrain: saved.terrain !== false,
           cloudLayer: saved.cloudLayer !== false
         };
@@ -758,7 +760,7 @@
       const safeLat = Math.max(-85.0511, Math.min(85.0511, lat));
       const safeLon = wrapLongitude(lon);
       coordinatesInput.value = fmt(safeLat) + ", " + fmt(safeLon);
-      map.flyTo({ center: [safeLon, safeLat], zoom: 10.2, pitch: 48, bearing: map.getBearing(), duration: 1900, essential: true });
+      map.flyTo({ center: [safeLon, safeLat], zoom: Math.max(map.getZoom(), 10.2), pitch: Math.min(58, PRESETS[settings.quality].maxPitch), bearing: map.getBearing(), duration: 1400, essential: true });
       if (marker) marker.setLngLat([safeLon, safeLat]);
       setStatus("Flying to " + label + ". Local terrain and sharper tiles load as the camera arrives.", false);
     }
@@ -995,18 +997,20 @@
         map = new maplibregl.Map({
           container: "map",
           center: [START.lon, START.lat],
-          zoom: 1.55,
+          zoom: 15.7,
           minZoom: 0,
           maxZoom: PRESETS[settings.quality].mapMaxZoom,
           maxPitch: PRESETS[settings.quality].maxPitch,
-          pitch: 0,
-          bearing: 0,
+          pitch: 54,
+          bearing: 160,
           renderWorldCopies: false,
           attributionControl: { compact: true },
           fadeDuration: PRESETS[settings.quality].fade,
+          pixelRatio: Math.min(window.devicePixelRatio || 1, 1.35),
+          maxTileCacheSize: settings.quality === "saver" ? 64 : settings.quality === "balanced" ? 120 : 180,
           refreshExpiredTiles: false,
           antialias: false,
-          canvasContextAttributes: { antialias: false, preserveDrawingBuffer: false },
+          canvasContextAttributes: { antialias: false, preserveDrawingBuffer: false, powerPreference: "high-performance" },
           style: {
             version: 8,
             glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
