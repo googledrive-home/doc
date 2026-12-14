@@ -267,14 +267,14 @@
           <div class="toggle-line"><span>Soft drifting clouds over distant views</span><span>☁</span></div>
         </div>
         <div class="tune">
-          <div class="tune-head"><label for="detailRadiusRange">3D detail radius</label><output id="detailRadiusValue">100 m</output></div>
-          <input id="detailRadiusRange" type="range" min="0.1" max="10" step="0.1" value="0.1">
+          <div class="tune-head"><label for="detailRadiusRange">3D detail radius</label><output id="detailRadiusValue">1.5 km</output></div>
+          <input id="detailRadiusRange" type="range" min="0.1" max="10" step="0.1" value="1.5">
           <div class="toggle-line"><span>Full terrain relief near map centre</span><span>⛰</span></div>
         </div>
       </div>
       <div class="toggle-line"><label for="terrainToggle">Enable 3D terrain near the map centre</label><input id="terrainToggle" type="checkbox" checked></div>
       <div class="toggle-line"><label for="cloudToggle">Show atmospheric cloud layer</label><input id="cloudToggle" type="checkbox" checked></div>
-      <p class="guard-note"><strong>Performance guard:</strong> the 3D terrain radius starts at 100 metres and can be expanded to 10 km. DEM pixels outside the radius are flattened to a local reference height, with a soft transition. Airport locations load separately only after you zoom into a continent. The radius follows the map focus for now; the aircraft position can become its anchor when we add flying.</p>
+      <p class="guard-note"><strong>Performance guard:</strong> the 3D terrain detail radius starts at 1.5 km and can be expanded to 10 km. DEM pixels outside the radius are flattened to a local reference height, with a soft transition. Airport locations load separately only after you zoom into a continent. The radius follows the map focus for now; the aircraft position can become its anchor when we add flying.</p>
 
       <div class="launch-actions">
         <button class="secondary" id="cancelSettings" hidden>BACK TO MAP</button>
@@ -294,9 +294,9 @@
     const WORLD_METRES = 2 * Math.PI * EARTH_RADIUS;
     const AIRPORTS_CSV = "https://davidmegginson.github.io/ourairports-data/airports.csv";
     const PRESETS = {
-      saver:    { label: "SAVER",    maxZoom: 10, imageryMaxZoom: 13, demMaxZoom: 13, mapMaxZoom: 16, lodLevels: 1.8, tileRatio: 1.45, maxPitch: 48, exaggeration: 1.15, fade: 0 },
-      balanced: { label: "BALANCED", maxZoom: 12, imageryMaxZoom: 16, demMaxZoom: 14, mapMaxZoom: 18, lodLevels: 2.5, tileRatio: 1.8, maxPitch: 62, exaggeration: 1.3, fade: 100 },
-      high:     { label: "HIGH",     maxZoom: 13, imageryMaxZoom: 18, demMaxZoom: 15, mapMaxZoom: 19, lodLevels: 3.5, tileRatio: 2.5, maxPitch: 75, exaggeration: 1.3, fade: 150 }
+      saver:    { label: "SAVER",    maxZoom: 10, imageryMaxZoom: 13, demMaxZoom: 13, mapMaxZoom: 16, lodLevels: 1.8, tileRatio: 1.45, maxPitch: 48, exaggeration: 1.28, fade: 0 },
+      balanced: { label: "BALANCED", maxZoom: 12, imageryMaxZoom: 16, demMaxZoom: 14, mapMaxZoom: 18, lodLevels: 2.5, tileRatio: 1.8, maxPitch: 62, exaggeration: 1.38, fade: 100 },
+      high:     { label: "HIGH",     maxZoom: 13, imageryMaxZoom: 18, demMaxZoom: 15, mapMaxZoom: 19, lodLevels: 3.5, tileRatio: 2.5, maxPitch: 75, exaggeration: 1.44, fade: 150 }
     };
 
     const $ = (id) => document.getElementById(id);
@@ -339,7 +339,7 @@
     let aircraftTarget = null;
 
     function readSavedSettings() {
-      const fallback = { quality: "saver", fog: 60, clouds: 35, detailRadiusKm: 0.1, terrain: true, cloudLayer: true };
+      const fallback = { quality: "saver", fog: 60, clouds: 35, detailRadiusKm: 1.5, terrain: true, cloudLayer: true };
       try {
         const saved = JSON.parse(localStorage.getItem("flightSimWorldSettings") || "null");
         if (!saved || typeof saved !== "object") return fallback;
@@ -347,7 +347,7 @@
           quality: PRESETS[saved.quality] ? saved.quality : fallback.quality,
           fog: Number.isFinite(saved.fog) ? Math.max(0, Math.min(100, saved.fog)) : fallback.fog,
           clouds: Number.isFinite(saved.clouds) ? Math.max(0, Math.min(100, saved.clouds)) : fallback.clouds,
-          detailRadiusKm: Number.isFinite(saved.detailRadiusKm) ? Math.max(0.1, Math.min(10, saved.detailRadiusKm)) : fallback.detailRadiusKm,
+          detailRadiusKm: Number.isFinite(saved.detailRadiusKm) ? Math.max(0.1, Math.min(10, saved.detailRadiusKm === 0.1 ? fallback.detailRadiusKm : saved.detailRadiusKm)) : fallback.detailRadiusKm,
           terrain: saved.terrain !== false,
           cloudLayer: saved.cloudLayer !== false
         };
@@ -718,7 +718,7 @@
           type: "hillshade",
           source: "elevation",
           paint: {
-            "hillshade-exaggeration": 0.13,
+            "hillshade-exaggeration": 0.2,
             "hillshade-shadow-color": "#172c32",
             "hillshade-highlight-color": "#f5f1df",
             "hillshade-accent-color": "#526b70"
@@ -1458,6 +1458,7 @@
       canvas.addEventListener("pointerdown", event => {
         if (aircraftMode === "cockpit") return;
         dragging = true;
+        canvas.focus({ preventScroll: true });
         lastX = event.clientX;
         lastY = event.clientY;
         canvas.setPointerCapture(event.pointerId);
