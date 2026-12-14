@@ -1,5 +1,6 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 import { createAircraft, aircraftCatalog } from "./flight-aircraft.mjs";
+import { loadCessna152 } from "./flight-cessna152.mjs";
 import { computeAircraftForces } from "./games/open-world/flight-physics.mjs";
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
@@ -9,25 +10,27 @@ const approach=(current,target,rate,dt)=>current+(target-current)*(1-Math.exp(-r
 const $=id=>document.getElementById(id);
 
 const AIRCRAFT=[
-  {id:"cessna172",name:"Cessna 172 Skyhawk",role:"Light trainer",detail:"Single-engine · high wing · fixed landing gear"},
+  {id:"cessna152",name:"Cessna 152",role:"Two-seat trainer",detail:"Supplied 3D model · high wing · interactive cockpit"},
   {id:"boeing737",name:"Boeing 737-800",role:"Passenger jet",detail:"Twin-engine · swept wing · retractable landing gear"},
   {id:"airbusA320",name:"Airbus A320",role:"Passenger jet",detail:"Twin-engine · fly-by-wire · retractable landing gear"}
 ];
 
 export function installFlightSimulator(map,maplibregl){
   const state={
-    latitude:47.4438,longitude:-122.3088,altitude:130.25,groundAltitude:130,
+    latitude:47.4438,longitude:-122.3088,altitude:130.6,groundAltitude:130,
     east:0,up:0,north:0,heading:radians(160),pitch:0,bank:0,
     yawRate:0,pitchRate:0,bankRate:0,
-    throttle:0,throttleTarget:0,enginePower:0.08,engineRunning:true,
+    throttle:0,throttleTarget:0,mixture:1,enginePower:0,engineRunning:false,
+    batteryOn:false,masterOn:false,magnetos:0,fuelValve:true,starter:false,carbHeat:false,
+    navLights:false,beaconLights:false,strobeLights:false,landingLights:false,doorOpen:false,
     parkingBrake:true,gearDown:true,flaps:0,onGround:true,stall:false,
     airspeed:0,rpm:900,verticalSpeed:0,
     pitchInput:0,rollInput:0,yawInput:0,
     targetPitch:0,targetRoll:0,targetYaw:0,
     mousePitch:0,mouseRoll:0,mouseActive:false,
     time:0,lastTerrainSample:0,lastCameraUpdate:0,
-    aircraftType:"cessna172",parts:null,layer:null,renderer:null,scene:null,camera:null,
-    cameraMode:"chase",wheelRotation:0
+    aircraftType:"cessna152",parts:null,layer:null,renderer:null,scene:null,camera:null,
+    cameraMode:"chase",cameraZoom:18.1,cameraLookYaw:0,cameraLookPitch:0,wheelRotation:0
   };
   const keys=new Set();
   const tempQ=new THREE.Quaternion();
@@ -65,47 +68,52 @@ export function installFlightSimulator(map,maplibregl){
   }
   function groundHeight(){
     try{
-      const height=map.queryTerrainElevation([state.longitude,state.latitude],{exaggerated:false});
+      const height=map.queryTerrainElevation([state.longitude,state.latitude],{exaggerated:true});
       if(Number.isFinite(height))return height;
     }catch(_){}
     return state.groundAltitude;
   }
 
-  function buildAircraft(type){
+  async function buildAircraft(type){
+    state.aircraftType=aircraftCatalog[type]?type:"cessna152";
+    let nextParts;
+    if(state.aircraftType==="cessna152"){
+      try{nextParts=await loadCessna152();}
+      catch(error){
+        console.warn("Cessna 152 model assets are not yet installed.",error);
+        nextParts=createAircraft("cessna152");
+        setStatus("Cessna 152 model files missing: add the four model.obj.gz.part files to assets/aircraft/cessna-152.");
+      }
+    }else nextParts=createAircraft(state.aircraftType);
     if(state.parts?.group){
       state.scene?.remove(state.parts.group);
       state.parts.group.traverse(object=>{
         if(object.geometry)object.geometry.dispose();
         if(object.material){
           const materials=Array.isArray(object.material)?object.material:[object.material];
-          for(const material of materials){
-            if(material.map)material.map.dispose();
-            material.dispose();
-          }
+          for(const material of materials){if(material.map)material.map.dispose();material.dispose();}
         }
       });
     }
-    state.aircraftType=aircraftCatalog[type]?type:"cessna172";
-    state.parts=createAircraft(state.aircraftType);
-    state.scene?.add(state.parts.group);
-    state.parts.group.position.set(0,0,0);
-    state.parts.group.rotation.set(0,0,0);
+    state.parts=nextParts;state.scene?.add(state.parts.group);
+    state.parts.group.position.set(0,0,0);state.parts.group.rotation.set(0,0,0);
     const spec=currentSpec();
     state.east=0;state.up=0;state.north=0;
     state.pitch=0;state.bank=0;state.heading=radians(160);
     state.pitchRate=0;state.bankRate=0;state.yawRate=0;
-    state.throttle=0;state.throttleTarget=0;state.enginePower=.08;
-    state.engineRunning=true;state.parkingBrake=true;
-    state.gearDown=true;state.flaps=0;state.onGround=true;
-    state.altitude=state.groundAltitude+(currentSpec().groundClearance||.25);
-    state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=900;
-    state.parts.update(0,{enginePower:state.enginePower,surfaces:{}});
-    drawAircraftCards();
-    updateHUD();
-    setStatus("Aircraft ready on the world surface · "+spec.name+". Release the parking brake, add throttle and rotate smoothly at takeoff speed.");
+    state.cameraLookYaw=0;state.cameraLookPitch=0;
+    state.throttle=0;state.throttleTarget=0;state.mixture=1;state.enginePower=0;
+    state.engineRunning=false;state.batteryOn=false;state.masterOn=false;state.magnetos=0;
+    state.fuelValve=true;state.starter=false;state.navLights=false;state.beaconLights=false;
+    state.strobeLights=false;state.landingLights=false;state.doorOpen=false;
+    state.parkingBrake=true;state.gearDown=true;state.flaps=0;state.onGround=true;
+    state.altitude=state.groundAltitude+(currentSpec().groundClearance||.42);
+    state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=0;
+    state.parts.update(0,{enginePower:0,engineRunning:false,surfaces:{}});
+    drawAircraftCards();updateHUD();
+    setStatus("Cessna 152 ready · battery, master, fuel and magnetos first; then hold START.");
     map.triggerRepaint();
   }
-
   function drawAircraftCards(){
     const root=$("aircraftCards");
     if(!root)return;
