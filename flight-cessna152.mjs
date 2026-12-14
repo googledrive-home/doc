@@ -1,0 +1,245 @@
+import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
+import { aircraftCatalog } from "./flight-aircraft.mjs";
+
+const MODEL_PARTS = [1,2,3,4].map(index =>
+  new URL("./assets/aircraft/cessna-152/model.obj.gz.part-" + index, import.meta.url)
+);
+
+let modelPromise = null;
+
+async function readCompressedObj() {
+  const responses = await Promise.all(MODEL_PARTS.map(url => fetch(url, { cache: "force-cache" })));
+  for (const response of responses) {
+    if (!response.ok) throw new Error("Cessna 152 model part could not be loaded (" + response.status + ").");
+  }
+  const chunks = await Promise.all(responses.map(response => response.arrayBuffer()));
+  const length = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
+  const packed = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    packed.set(new Uint8Array(chunk), offset);
+    offset += chunk.byteLength;
+  }
+  if (typeof DecompressionStream !== "function") {
+    throw new Error("This browser does not support gzip decompression for the Cessna model.");
+  }
+  const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return await new Response(stream).text();
+}
+
+function materialFor(name) {
+  const key = String(name || "").toLowerCase();
+  if (key.includes("rubber")) {
+    return new THREE.MeshPhysicalMaterial({ color: 0x171a1c, roughness: .88, metalness: .02 });
+  }
+  if (key.includes("steel") || key.includes("metal")) {
+    return new THREE.MeshPhysicalMaterial({ color: 0xb8c4c8, roughness: .3, metalness: .72, clearcoat: .35 });
+  }
+  if (key.includes("oil") || key.includes("paint")) {
+    return new THREE.MeshPhysicalMaterial({ color: 0xe7e9e4, roughness: .38, metalness: .12, clearcoat: .72, clearcoatRoughness: .22 });
+  }
+  return new THREE.MeshPhysicalMaterial({ color: 0xb8c3c6, roughness: .46, metalness: .24, clearcoat: .25 });
+}
+
+function parseObj(source) {
+  const positions = [[0,0,0]];
+  const uvs = [[0,0]];
+  const normals = [[0,1,0]];
+  const buckets = new Map();
+  let objectName = "Cessna 152";
+  let materialName = "Oil_Painting";
+  const getBucket = () => {
+    const key = objectName + "::" + materialName;
+    if (!buckets.has(key)) buckets.set(key, { name:key, positions:[], uvs:[], normals:[], hasNormals:true });
+    return buckets.get(key);
+  };
+  const resolveIndex = (value, length) => {
+    const index = Number(value);
+    return index < 0 ? length + index : index;
+  };
+  for (const rawLine of source.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const parts = line.split(/\s+/);
+    const command = parts.shift();
+    if (command === "v") positions.push(parts.slice(0,3).map(Number));
+    else if (command === "vt") uvs.push(parts.slice(0,2).map(Number));
+    else if (command === "vn") normals.push(parts.slice(0,3).map(Number));
+    else if (command === "o" || command === "g") objectName = parts.join(" ") || "Cessna 152";
+    else if (command === "usemtl") materialName = parts.join(" ") || "Oil_Painting";
+    else if (command === "f") {
+      const refs = parts.map(token => {
+        const [v,vt,vn] = token.split("/");
+        return {
+          p:positions[resolveIndex(v, positions.length)],
+          uv:vt ? uvs[resolveIndex(vt, uvs.length)] : null,
+          n:vn ? normals[resolveIndex(vn, normals.length)] : null
+        };
+      });
+      const bucket = getBucket();
+      for (let i=1; i<refs.length-1; i++) {
+        for (const vertex of [refs[0], refs[i], refs[i+1]]) {
+          bucket.positions.push(...vertex.p);
+          if (vertex.uv) bucket.uvs.push(...vertex.uv);
+          else bucket.uvs.push(0,0);
+          if (vertex.n) bucket.normals.push(...vertex.n);
+          else { bucket.hasNormals=false; bucket.normals.push(0,0,0); }
+        }
+      }
+    }
+  }
+  const root = new THREE.Group();
+  root.name = "Cessna 152 · supplied OBJ model";
+  for (const bucket of buckets.values()) {
+    if (!bucket.positions.length) continue;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(bucket.positions,3));
+    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(bucket.uvs,2));
+    if (bucket.hasNormals) geometry.setAttribute("normal", new THREE.Float32BufferAttribute(bucket.normals,3));
+    else geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geometry, materialFor(bucket.name.split("::")[1]));
+    mesh.name = bucket.name;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+  }
+  if (!root.children.length) throw new Error("Cessna 152 OBJ did not contain any mesh faces.");
+  return root;
+}
+
+function addCockpitGlazing(root) {
+  const glass = new THREE.MeshPhysicalMaterial({
+    color: 0x93c9dd, roughness: .09, metalness: .08, transparent: true,
+    opacity: .22, transmission: .68, thickness: .035, ior: 1.42,
+    clearcoat: 1, side: THREE.DoubleSide, depthWrite: false
+  });
+  const frame = new THREE.MeshStandardMaterial({ color: 0xd9ded9, roughness:.48, metalness:.18 });
+  const canopy = new THREE.Group();
+  canopy.name = "Cessna 152 windshield glazing";
+  // Forward windshield panes and a slim centre mullion. They sit above the
+  // source cockpit shell and remain transparent to preserve the outside view.
+  for (const side of [-1,1]) {
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(.145,.215), glass);
+    pane.position.set(side*.073,.205,.315);
+    pane.rotation.x = -.12;
+    canopy.add(pane);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(.012,.25,.018), frame);
+    post.position.set(side*.151,.205,.315);
+    post.rotation.x = -.12;
+    canopy.add(post);
+  }
+  const centre = new THREE.Mesh(new THREE.BoxGeometry(.012,.24,.02), frame);
+  centre.position.set(0,.205,.325);
+  canopy.add(centre);
+  root.add(canopy);
+}
+
+function addAnimatedHardware(root) {
+  root.traverse(object=>{
+    if(object.name.startsWith("Cube.001::"))object.visible=false;
+  });
+  const propeller = new THREE.Group();
+  propeller.name = "Cessna 152 animated propeller";
+  propeller.position.set(0,-.012,.79);
+  const bladeMaterial = new THREE.MeshPhysicalMaterial({ color:0x20262a, roughness:.32, metalness:.36, clearcoat:.55 });
+  const tipMaterial = new THREE.MeshStandardMaterial({ color:0xf0d57a, roughness:.38, metalness:.12 });
+  for (let i=0;i<2;i++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(.055,.58,.018), bladeMaterial);
+    blade.position.y = i===0?.30:-.30;
+    blade.rotation.z = i===0?-.085:Math.PI-.085;
+    propeller.add(blade);
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(.06,.055,.02),tipMaterial);
+    tip.position.y = i===0?.56:-.56;
+    propeller.add(tip);
+  }
+  const hub = new THREE.Mesh(new THREE.SphereGeometry(.052,16,12),new THREE.MeshStandardMaterial({color:0xbac5c8,metalness:.8,roughness:.22}));
+  propeller.add(hub);
+  root.add(propeller);
+
+  const doorPivot = new THREE.Group();
+  doorPivot.name = "Cessna 152 passenger door hinge";
+  doorPivot.position.set(-.17,.06,.04);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(.014,.23,.33),new THREE.MeshPhysicalMaterial({color:0xd8ded9,roughness:.42,metalness:.12}));
+  door.position.set(-.006,.025,-.015);
+  doorPivot.add(door);
+  root.add(doorPivot);
+
+  const navLights = [];
+  for (const side of [-1,1]) {
+    const light = new THREE.Mesh(new THREE.SphereGeometry(.025,12,8),new THREE.MeshBasicMaterial({color:side<0?0xff3344:0x36e58c}));
+    light.position.set(side*.5,.02,-.04);
+    root.add(light);
+    navLights.push(light);
+  }
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(.026,12,8),new THREE.MeshBasicMaterial({color:0xff3544}));
+  beacon.position.set(0,.42,-.25);
+  root.add(beacon);
+  const strobes=[];
+  for(const side of [-1,1]){
+    const strobe=new THREE.Mesh(new THREE.SphereGeometry(.023,10,8),new THREE.MeshBasicMaterial({color:0xffffff}));
+    strobe.position.set(side*.52,.045,-.055);
+    root.add(strobe);strobes.push(strobe);
+  }
+  const landing = new THREE.SpotLight(0xfff0c7,0,24,Math.PI/7,.45,1.2);
+  landing.position.set(0,-.08,.58);
+  landing.target.position.set(0,-.12,5);
+  root.add(landing);
+  root.add(landing.target);
+
+  return {
+    propeller, doorPivot, navLights, beacon, landing, strobes,
+    update(dt,state={}) {
+      const running = state.engineRunning !== false;
+      const rpm = running ? Math.max(0,Number(state.rpm)||0) : 0;
+      if (running && state.magnetos !== false && state.fuelValve !== false) {
+        propeller.rotation.z += dt * rpm * Math.PI * 2 / 60;
+      }
+      doorPivot.rotation.y = THREE.MathUtils.damp(doorPivot.rotation.y,state.doorOpen?-.95:0,7,dt);
+      for (const light of navLights) light.visible = Boolean(state.navLights);
+      beacon.visible = Boolean(state.beaconLights) && Math.sin((state.time||0)*9)>-.55;
+      for(const strobe of strobes)strobe.visible=Boolean(state.strobeLights)&&Math.sin((state.time||0)*19)>.93;
+      landing.intensity = state.landingLights ? 5 : 0;
+      landing.visible = Boolean(state.landingLights);
+    }
+  };
+}
+
+export async function loadCessna152() {
+  if (!modelPromise) {
+    modelPromise = readCompressedObj().then(parseObj);
+  }
+  const mesh = await modelPromise;
+  const root = new THREE.Group();
+  root.name = "Cessna 152";
+  root.add(mesh);
+  // Uploaded mesh span is 3.315 source units. A scale of 3.06 puts it near
+  // the published 10.1 m span; the source model itself remains unmodified.
+  mesh.scale.setScalar(3.06);
+  mesh.position.set(0,1.315,1.31);
+  addCockpitGlazing(mesh);
+  const hardware = addAnimatedHardware(mesh);
+  return {
+    group:root,
+    propeller:hardware.propeller,
+    engineFans:[],
+    wheels:[],
+    flaps:[],
+    ailerons:[],
+    elevator:null,
+    rudder:null,
+    gearParts:[],
+    spec:aircraftCatalog.cessna152,
+    type:"cessna152",
+    update(dt,state={}) {
+      hardware.update(dt,state);
+      const surfaces=state.surfaces||{};
+      // Animate the source model's control surfaces with small, smooth deflections.
+      for (const object of mesh.children) {
+        if (/aileron|elevator|rudder/i.test(object.name)) {
+          object.rotation.x = THREE.MathUtils.damp(object.rotation.x,(surfaces.pitch||0)*.08,5,dt);
+        }
+      }
+    }
+  };
+}

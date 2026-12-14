@@ -1,6 +1,16 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 
 export const aircraftCatalog = {
+  cessna152: {
+    name: "Cessna 152",
+    role: "Two-seat trainer",
+    length: 7.34, wingspan: 10.16, height: 2.59, groundClearance: 0.12,
+    mass: 757, stallSpeed: 22, cruiseSpeed: 55, maxSpeed: 65,
+    maxThrust: 1550, wingArea: 14.9, aspectRatio: 6.9, retractableGear: false,
+    cl0: 0.42, clSlope: 4.65, clMax: 1.82, criticalAoA: 0.28,
+    cd0: 0.034, pitchAcceleration: 0.78, rollAcceleration: 0.88, yawAcceleration: 0.17,
+    inertia: [5.1, 0.62, 4.1], propeller: true
+  },
   cessna172: {
     name: "Cessna 172 Skyhawk",
     role: "Light trainer",
@@ -482,7 +492,7 @@ function makeAirliner(type = "boeing737") {
 export function createAircraft(type = "cessna172") {
   const key = aircraftCatalog[type] ? type : "cessna172";
   let parts;
-  if (key === "cessna172") parts = makeCessna();
+  if (key === "cessna172" || key === "cessna152") parts = makeCessna();
   else if (key === "boeing737" || key === "airbusA320") parts = makeAirliner(key);
   else parts = makeAirliner("boeing737");
 
