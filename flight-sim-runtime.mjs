@@ -396,14 +396,16 @@ export function installFlightSimulator(map,maplibregl){
   }
 
   function openDock(tab){
+    $("searchPanel").hidden=true;
     $("gameDock").hidden=false;
     const active=tab||"aircraft";
-    for(const name of ["aircraft","map","flight"]){
+    for(const name of ["aircraft","flight"]){
       const button=$("dock-"+name);
       const content=$(name+"Content");
       if(button)button.classList.toggle("active",name===active);
       if(content)content.hidden=name!==active;
     }
+    if($("dockTitle"))$("dockTitle").textContent=active==="flight"?"FLIGHT SYSTEMS":"AIRCRAFT HANGAR";
   }
   function closeDock(){$("gameDock").hidden=true;}
   function toggleMiniMap(){
@@ -414,10 +416,14 @@ export function installFlightSimulator(map,maplibregl){
 
   function bindControls(){
     $("aircraftTab")?.addEventListener("click",()=>openDock("aircraft"));
-    $("mapTab")?.addEventListener("click",()=>openDock("map"));
+    $("mapTab")?.addEventListener("click",()=>{
+      closeDock();
+      $("searchPanel").hidden=!$("searchPanel").hidden;
+    });
     $("flightTab")?.addEventListener("click",()=>openDock("flight"));
     $("closeDock")?.addEventListener("click",closeDock);
     $("miniMapTab")?.addEventListener("click",toggleMiniMap);
+    $("closeMapPanel")?.addEventListener("click",()=>$("searchPanel").hidden=true);
     $("centerAircraft")?.addEventListener("click",()=>{
       map.easeTo({center:[state.longitude,state.latitude],zoom:Math.max(15.5,map.getZoom()),pitch:58,bearing:degrees(state.heading),duration:700});
     });
@@ -470,6 +476,7 @@ export function installFlightSimulator(map,maplibregl){
       keys.clear();state.mouseActive=false;state.mousePitch=0;state.mouseRoll=0;
       state.targetPitch=0;state.targetRoll=0;state.targetYaw=0;
     });
+    map.dragRotate.disable();
     const mapCanvas=map.getCanvas();
     mapCanvas.addEventListener("contextmenu",event=>event.preventDefault());
     mapCanvas.addEventListener("pointerdown",event=>{
