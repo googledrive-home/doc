@@ -330,6 +330,9 @@
       const zoom = map.getZoom();
       if (!localMode && zoom >= LOCAL_ZOOM_ON) {
         localMode = true;
+        terrainAnchor = [map.getCenter().lng, map.getCenter().lat];
+        terrainEpoch++;
+        centreDemPromises.clear();
         map.setProjection({ type: "mercator" });
         map.setMaxPitch(PRESETS[settings.quality].maxPitch);
         applyTerrain();
@@ -339,8 +342,7 @@
         map.easeTo({ pitch: Math.min(54, PRESETS[settings.quality].maxPitch), duration: 650 });
       } else if (localMode && zoom <= LOCAL_ZOOM_OFF) {
         localMode = false;
-        map.setTerrain(null);
-        removeHillshade();
+        removeElevationSource();
         map.setProjection({ type: "globe" });
         $("projectionBadge").textContent = "GLOBE";
         $("terrainReadout").textContent = "READY ON ZOOM";
@@ -695,7 +697,7 @@
       if (!map) return;
       const center = map.getCenter();
       $("activeCoords").textContent = fmt(center.lat) + "°, " + fmt(wrapLongitude(center.lng)) + "°";
-      $("zoomReadout").textContent = map.getZoom().toFixed(1) + " / 13";
+      $("zoomReadout").textContent = map.getZoom().toFixed(1) + " / " + PRESETS[settings.quality].mapMaxZoom;
       $("qualityReadout").textContent = PRESETS[settings.quality].label + " · DEM " + PRESETS[settings.quality].demMaxZoom;
       const radius = settings.detailRadiusKm;
       $("detailRadiusReadout").textContent = radius < 1 ? Math.round(radius * 1000) + " m" : radius.toFixed(1) + " km";
@@ -780,13 +782,185 @@
       );
     }
 
+
+    function csvRows(text, onRow) {
+      let row = [], field = "", quoted = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (quoted) {
+          if (ch === '"') {
+            if (text[i + 1] === '"') { field += '"'; i++; }
+            else quoted = false;
+          } else field += ch;
+        } else if (ch === '"' && field.length === 0) {
+          quoted = true;
+        } else if (ch === ",") {
+          row.push(field); field = "";
+        } else if (ch === "\n" || ch === "\r") {
+          row.push(field); field = "";
+          if (row.some(value => value.length)) onRow(row);
+          row = [];
+          if (ch === "\r" && text[i + 1] === "\n") i++;
+        } else field += ch;
+      }
+      if (field.length || row.length) { row.push(field); onRow(row); }
+    }
+
+    function escapeHtml(value) {
+      return String(value == null ? "" : value).replace(/[&<>"']/g, ch => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[ch]);
+    }
+
+    function addAirportLayers(features) {
+      if (!map || map.getSource("airports")) return;
+      map.addSource("airports", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features },
+        promoteId: "id"
+      });
+
+      const circleLayers = [
+        { id: "airport-large-points", type: "large_airport", minzoom: 1.7, color: "#ffd27c", radius: 4.4 },
+        { id: "airport-medium-points", type: "medium_airport", minzoom: 3.0, color: "#84dff4", radius: 3.5 },
+        { id: "airport-small-points", type: "small_airport", minzoom: 6.0, color: "#d4e2ed", radius: 2.6 }
+      ];
+
+      for (const item of circleLayers) {
+        map.addLayer({
+          id: item.id,
+          type: "circle",
+          source: "airports",
+          minzoom: item.minzoom,
+          filter: ["==", ["get", "t"], item.type],
+          paint: {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], item.minzoom, item.radius * 0.7, item.minzoom + 5, item.radius * 1.25],
+            "circle-color": item.color,
+            "circle-stroke-color": "#09202c",
+            "circle-stroke-width": 1.2,
+            "circle-opacity": 0.96
+          }
+        });
+
+        const labelMinZoom = item.type === "large_airport" ? 1.8 : item.type === "medium_airport" ? 3.6 : 6.8;
+        map.addLayer({
+          id: item.id + "-labels",
+          type: "symbol",
+          source: "airports",
+          minzoom: labelMinZoom,
+          filter: ["==", ["get", "t"], item.type],
+          layout: {
+            "text-field": ["coalesce", ["get", "i"], ["get", "c"]],
+            "text-font": ["Open Sans Semibold", "Arial Unicode MS Regular"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], labelMinZoom, 8, labelMinZoom + 5, 11],
+            "text-offset": [0, 1.05],
+            "text-anchor": "top",
+            "text-max-width": 10,
+            "text-allow-overlap": false,
+            "text-ignore-placement": false
+          },
+          paint: {
+            "text-color": "#f4fbff",
+            "text-halo-color": "#061824",
+            "text-halo-width": 1.2,
+            "text-halo-blur": 0.25
+          }
+        });
+      }
+
+      for (const layerId of circleLayers.map(item => item.id)) {
+        map.on("click", layerId, event => {
+          const feature = event.features && event.features[0];
+          if (!feature) return;
+          const p = feature.properties || {};
+          const code = p.i || p.c || "—";
+          const elevation = p.e === "" || p.e == null ? "Unknown" : Number(p.e).toLocaleString() + " ft";
+          const kind = String(p.t || "airport").replaceAll("_", " ");
+          const municipality = p.m ? "<br><span style='color:#9bb6c8'>" + escapeHtml(p.m) + "</span>" : "";
+          const popupHtml = "<div style='min-width:190px;color:#eef7ff;background:#071722;padding:5px'>" +
+            "<div style='font-size:9px;color:#64def8;font-weight:900;letter-spacing:.12em'>AIRPORT · " + escapeHtml(code) + "</div>" +
+            "<strong style='display:block;margin-top:6px;font-size:13px'>" + escapeHtml(p.n || "Airport") + "</strong>" +
+            municipality +
+            "<div style='margin-top:8px;color:#a9bdcd;font-size:10px;text-transform:capitalize'>" +
+            escapeHtml(kind) + " · " + escapeHtml(p.co || "—") + " · " + escapeHtml(elevation) + "</div></div>";
+          new maplibregl.Popup({ offset: 12, maxWidth: "280px" })
+            .setLngLat(feature.geometry.coordinates)
+            .setHTML(popupHtml)
+            .addTo(map);
+        });
+        map.on("mouseenter", layerId, () => { map.getCanvas().style.cursor = "pointer"; });
+        map.on("mouseleave", layerId, () => { map.getCanvas().style.cursor = ""; });
+      }
+    }
+
+    function parseAirportFeatures(csv) {
+      let headers = null;
+      const features = [];
+      const counts = { large_airport: 0, medium_airport: 0, small_airport: 0 };
+      csvRows(csv, row => {
+        if (!headers) {
+          headers = Object.fromEntries(row.map((value, index) => [value.replace(/^\uFEFF/, ""), index]));
+          return;
+        }
+        const get = key => row[headers[key]] || "";
+        const type = get("type");
+        if (!(type in counts)) return;
+        const lat = Number(get("latitude_deg"));
+        const lon = Number(get("longitude_deg"));
+        if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85.0511 || Math.abs(lon) > 180) return;
+        features.push({
+          type: "Feature",
+          id: Number(get("id")) || undefined,
+          properties: {
+            t: type, n: get("name"), c: get("ident"), i: get("iata_code"),
+            e: get("elevation_ft"), co: get("iso_country"), m: get("municipality")
+          },
+          geometry: { type: "Point", coordinates: [lon, lat] }
+        });
+        counts[type]++;
+      });
+      return { features, counts };
+    }
+
+    async function loadAirports() {
+      if (airportsLoaded || airportsLoading) return airportsLoading;
+      airportsLoading = (async () => {
+        try {
+          setStatus("Loading worldwide airport locations… this runs once after you zoom into a region.", false);
+          const response = await fetch(AIRPORTS_CSV, { mode: "cors", cache: "force-cache" });
+          if (!response.ok) throw new Error("Airport dataset request failed (" + response.status + ").");
+          const csv = await response.text();
+          const result = parseAirportFeatures(csv);
+          addAirportLayers(result.features);
+          airportCount = result.features.length;
+          airportsLoaded = true;
+          setStatus("Airports ready: " + airportCount.toLocaleString() + " locations. Large, medium and small airports appear as you zoom in; select a marker for details.", false);
+          return true;
+        } catch (error) {
+          setStatus("The airport overlay could not be loaded. Satellite and terrain viewing will still work.", true);
+          airportsLoading = null;
+          return false;
+        }
+      })();
+      return airportsLoading;
+    }
+
+    function maybeLoadAirports() {
+      if (map && map.getZoom() >= 2.3 && !airportsLoaded) loadAirports();
+    }
+
     function attachMapEvents() {
       map.on("zoom", () => {
         setProjectionAndTerrain();
+        maybeLoadAirports();
         updateReadouts();
       });
       map.on("pitch", updateClouds);
-      map.on("moveend", updateReadouts);
+      map.on("moveend", () => {
+        updateTerrainAnchor();
+        maybeLoadAirports();
+        updateReadouts();
+      });
       map.on("idle", () => mapLoading.classList.add("done"));
       map.on("error", (event) => {
         const now = Date.now();
@@ -856,7 +1030,7 @@
           mapLoading.classList.add("done");
           launchScreen.classList.add("hidden");
           hasStarted = true;
-          setStatus("World ready. The globe uses coarse visible tiles; zoom in anywhere to load regional detail.", false);
+          setStatus("World ready. Zoom into a continent to load airport labels; zoom closer to see smaller airfields.", false);
           startButton.disabled = false;
           startButton.textContent = "ENTER WORLD ↗";
         });
