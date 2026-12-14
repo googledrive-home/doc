@@ -179,19 +179,19 @@
           <input type="radio" name="quality" value="saver" checked>
           <strong>🛡 Saver</strong>
           <small>Lowest tile detail and fewer distance levels. Best starting point for older laptops or integrated graphics.</small>
-          <span class="option-cap">TILE CAP · 10</span>
+          <span class="option-cap">DEM 13 · MAP 16</span>
         </label>
         <label class="quality-option">
           <input type="radio" name="quality" value="balanced">
           <strong>✦ Balanced</strong>
           <small>Good clarity with a controlled tile budget. Recommended for most browsers.</small>
-          <span class="option-cap">TILE CAP · 12</span>
+          <span class="option-cap">DEM 14 · MAP 18</span>
         </label>
         <label class="quality-option">
           <input type="radio" name="quality" value="high">
           <strong>◈ High detail</strong>
           <small>Uses the maximum available tile detail and a wider distance LOD range. Choose only on capable devices.</small>
-          <span class="option-cap">TILE CAP · 13</span>
+          <span class="option-cap">DEM 15 · MAP 19</span>
         </label>
       </div>
 
@@ -560,22 +560,22 @@
       const x = Number(parts[1]);
       const y = Number(String(parts[2] || "").replace(/\.png.*$/, ""));
       if (!Number.isInteger(z) || !Number.isFinite(x) || !Number.isFinite(y) || z < 0 || z > 20) {
-        return { data: await makeFlatDemTile(0) };
+        return { data: (await makeFlatDemTile(0)).slice(0) };
       }
       try {
         const centreRecord = await getCentreDemRecord(z);
         if (!tileIntersectsDetailRadius(z, x, y)) {
-          return { data: await makeFlatDemTile(centreRecord.elevation) };
+          return { data: (await makeFlatDemTile(centreRecord.elevation)).slice(0) };
         }
         const normalizedX = ((x % (2 ** z)) + (2 ** z)) % (2 ** z);
         const bytes = normalizedX === centreRecord.tile.x && y === centreRecord.tile.y
-          ? centreRecord.bytes
+          ? centreRecord.bytes.slice(0)
           : await fetchDemTile(z, normalizedX, y);
         return { data: await flattenDemTile(bytes, z, normalizedX, y, centreRecord.elevation) };
       } catch (error) {
         if (error && error.name === "AbortError") throw error;
         setStatus("A local elevation tile was unavailable; nearby terrain is using a flat fallback.", true);
-        return { data: await makeFlatDemTile(0) };
+        return { data: (await makeFlatDemTile(0)).slice(0) };
       }
     });
 
@@ -934,7 +934,7 @@
           addAirportLayers(result.features);
           airportCount = result.features.length;
           airportsLoaded = true;
-          setStatus("Airports ready: " + airportCount.toLocaleString() + " locations. Large, medium and small airports appear as you zoom in; select a marker for details.", false);
+          setStatus("Airports ready: " + airportCount.toLocaleString() + " public-domain locations from OurAirports. Large, medium and small fields appear as you zoom in; select a marker for details.", false);
           return true;
         } catch (error) {
           setStatus("The airport overlay could not be loaded. Satellite and terrain viewing will still work.", true);
