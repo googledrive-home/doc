@@ -13,6 +13,7 @@ const NM_METRES = 1852;
 let renderer;
 let worldScene;
 let worldCamera;
+let miniGlobeCamera;
 let globeGroup;
 let globeMesh;
 let airportPointCloud;
@@ -199,10 +200,15 @@ async function loadAirportData() {
   const defaultAirport = airports.find(item => item.ident === "EGPD")
     || airports.find(item => item.ident === "EGPH")
     || airports.find(item => item.type === "large_airport");
-  if (defaultAirport) selectAirport(defaultAirport);
+  if (defaultAirport) {
+    selectAirport(defaultAirport);
+    setAirportMode(true);
+  }
   populateAirportResults("");
   $("enterAirportButton").disabled = !selectedAirport;
-  setStatus("World ready · " + airports.length.toLocaleString() + " listed active airports and landing facilities. Select one to enter its 3D environment.");
+  $("airportButton").disabled = !selectedAirport;
+  if (selectedAirport) setStatus("Started on the ground at " + selectedAirport.name + ". The 3D Earth minimap is in the top-right; expand it to choose another airport.");
+  else setStatus("World ready · " + airports.length.toLocaleString() + " listed active airports and landing facilities. Select one to enter its 3D environment.");
 }
 
 function buildWorldTexture() {
@@ -257,6 +263,8 @@ function initWorldScene() {
   worldScene.background = new THREE.Color(0x061521);
   worldCamera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
   worldCamera.position.set(0, 0.25, 9.3);
+  miniGlobeCamera = new THREE.PerspectiveCamera(42, 1.8, 0.1, 100);
+  miniGlobeCamera.position.copy(worldCamera.position);
 
   worldScene.add(new THREE.HemisphereLight(0xbce7ff, 0x132d3a, 1.65));
   const keyLight = new THREE.DirectionalLight(0xfff1d6, 2.15);
@@ -465,7 +473,56 @@ function worldWheel(event) {
   if (airportMode) return;
   event.preventDefault();
   worldCamera.position.z = clamp(worldCamera.position.z + Math.sign(event.deltaY) * 0.65, 4.25, 13.5);
+  miniGlobeCamera.position.z = worldCamera.position.z;
   worldCamera.updateProjectionMatrix();
+  miniGlobeCamera.updateProjectionMatrix();
+}
+
+function miniGlobePointerDown(event) {
+  event.preventDefault();
+  pointerStart = { x: event.clientX, y: event.clientY, time: performance.now() };
+  pointerMoved = false;
+  event.currentTarget.setPointerCapture(event.pointerId);
+}
+
+function miniGlobePointerMove(event) {
+  if (!pointerStart || !airportMode) return;
+  const dx = event.clientX - pointerStart.x;
+  const dy = event.clientY - pointerStart.y;
+  if (Math.abs(dx) + Math.abs(dy) > 4) pointerMoved = true;
+  if (!pointerMoved) return;
+  globeGroup.rotation.y += dx * 0.006;
+  globeGroup.rotation.x = clamp(globeGroup.rotation.x + dy * 0.0045, -1.1, 1.1);
+  pointerStart.x = event.clientX;
+  pointerStart.y = event.clientY;
+}
+
+function miniGlobePointerUp(event) {
+  if (!pointerStart) return;
+  const wasClick = !pointerMoved && performance.now() - pointerStart.time < 650;
+  pointerStart = null;
+  if (!wasClick || !airportMode) return;
+  const rect = $("miniGlobeArea").getBoundingClientRect();
+  raycaster.setFromCamera(new THREE.Vector2(
+    ((event.clientX - rect.left) / rect.width) * 2 - 1,
+    -((event.clientY - rect.top) / rect.height) * 2 + 1
+  ), miniGlobeCamera);
+  const hit = raycaster.intersectObject(globeMesh, false)[0];
+  if (!hit) return;
+  const local = globeGroup.worldToLocal(hit.point.clone()).normalize();
+  const lat = degrees(Math.asin(clamp(local.y, -1, 1)));
+  const lon = degrees(Math.atan2(local.x, local.z));
+  selectNearestAirport(lat, lon);
+}
+
+function miniGlobeWheel(event) {
+  if (!airportMode) return;
+  event.preventDefault();
+  const nextZoom = clamp(worldCamera.position.z + Math.sign(event.deltaY) * 0.65, 4.25, 13.5);
+  worldCamera.position.z = nextZoom;
+  miniGlobeCamera.position.z = nextZoom;
+  worldCamera.updateProjectionMatrix();
+  miniGlobeCamera.updateProjectionMatrix();
 }
 
 function runwayOptionsForAirport(airport) {
@@ -1064,6 +1121,7 @@ function setAirportMode(enabled) {
   $("flightHud").hidden = !airportMode;
   $("worldButton").hidden = !airportMode;
   $("airportButton").hidden = airportMode;
+  $("miniGlobePanel").hidden = !airportMode;
   $("resetFlightButton").hidden = !airportMode;
   $("worldHint").hidden = airportMode;
   $("airportHint").hidden = !airportMode;
@@ -1148,6 +1206,7 @@ function bindUI() {
   });
   $("airportButton").addEventListener("click", () => setAirportMode(true));
   $("worldButton").addEventListener("click", () => setAirportMode(false));
+  $("expandWorldButton").addEventListener("click", () => setAirportMode(false));
   $("resetFlightButton").addEventListener("click", resetFlight);
   $("resetPlane").addEventListener("click", resetFlight);
   $("runwaySelect").addEventListener("change", event => {
@@ -1197,6 +1256,13 @@ function bindUI() {
     controlInputs.rudder = 0;
   });
 
+  const miniArea = $("miniGlobeArea");
+  miniArea.addEventListener("pointerdown", miniGlobePointerDown);
+  miniArea.addEventListener("pointermove", miniGlobePointerMove);
+  miniArea.addEventListener("pointerup", miniGlobePointerUp);
+  miniArea.addEventListener("pointercancel", () => { pointerStart = null; });
+  miniArea.addEventListener("wheel", miniGlobeWheel, { passive: false });
+
   const canvas = $("sceneCanvas");
   canvas.addEventListener("pointerdown", event => airportMode ? handleAirportPointerDown(event) : worldPointerDown(event));
   canvas.addEventListener("pointermove", event => airportMode ? handleAirportPointerMove(event) : worldPointerMove(event));
@@ -1217,9 +1283,34 @@ function resizeRenderer() {
   renderer.setSize(width, height, false);
   worldCamera.aspect = width / height;
   worldCamera.updateProjectionMatrix();
+  if (miniGlobeCamera) {
+    const rect = $("miniGlobeArea").getBoundingClientRect();
+    miniGlobeCamera.aspect = Math.max(1, rect.width) / Math.max(1, rect.height);
+    miniGlobeCamera.position.z = worldCamera.position.z;
+    miniGlobeCamera.updateProjectionMatrix();
+  }
   if (airportCamera) {
     airportCamera.aspect = width / height;
     airportCamera.updateProjectionMatrix();
+  }
+}
+
+function renderAirportAndMiniGlobe() {
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+  renderer.render(airportScene, airportCamera);
+
+  const area = $("miniGlobeArea").getBoundingClientRect();
+  if (area.width > 2 && area.height > 2 && ! $("miniGlobePanel").hidden) {
+    miniGlobeCamera.aspect = area.width / area.height;
+    miniGlobeCamera.position.z = worldCamera.position.z;
+    miniGlobeCamera.updateProjectionMatrix();
+    renderer.setScissorTest(true);
+    renderer.setViewport(area.left, window.innerHeight - area.bottom, area.width, area.height);
+    renderer.setScissor(area.left, window.innerHeight - area.bottom, area.width, area.height);
+    renderer.render(worldScene, miniGlobeCamera);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
   }
 }
 
@@ -1229,12 +1320,12 @@ function animate(time) {
   lastFrameTime = time;
   if (airportMode) {
     updateFlightPhysics(delta);
-    renderer.render(airportScene, airportCamera);
+    if (!pointerStart && globeGroup) globeGroup.rotation.y += delta * 0.008;
+    renderAirportAndMiniGlobe();
   } else {
-    if (globeGroup) {
-      // Subtle drift when idle; the user can still drag to take full control.
-      if (!pointerStart) globeGroup.rotation.y += delta * 0.009;
-    }
+    if (globeGroup && !pointerStart) globeGroup.rotation.y += delta * 0.009;
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
     renderer.render(worldScene, worldCamera);
   }
 }
