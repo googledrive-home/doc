@@ -396,6 +396,7 @@ function selectAirport(airport) {
     "<br>" + escapeHtml(facilities) + " · " + escapeHtml(elevation) +
     "<br>" + runwayList.length + " published runway record(s)</span>";
   $("enterAirportButton").disabled = false;
+  $("airportButton").disabled = false;
   populateAirportResults($("airportSearch").value);
   if (airportMode) buildAirportScene();
   setStatus("Selected " + airport.name + " (" + airportCode(airport) + "). Enter the airport to begin on the ground.");
@@ -1052,6 +1053,10 @@ function updateFlightHud() {
 }
 
 function setAirportMode(enabled) {
+  if (enabled && !selectedAirport) {
+    setStatus("Wait for the worldwide airport register to load, then choose an airport first.");
+    return;
+  }
   airportMode = Boolean(enabled);
   document.body.classList.toggle("airport-mode", airportMode);
   $("worldPanel").hidden = airportMode;
