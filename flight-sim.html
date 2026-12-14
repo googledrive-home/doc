@@ -775,7 +775,7 @@
       $("qualityReadout").textContent = PRESETS[settings.quality].label + " · DEM " + PRESETS[settings.quality].demMaxZoom;
       const radius = settings.detailRadiusKm;
       $("detailRadiusReadout").textContent = radius < 1 ? Math.round(radius * 1000) + " m" : radius.toFixed(1) + " km";
-      if ($("airportReadout")) $("airportReadout").textContent = airportsLoaded ? airportCount.toLocaleString() : (airportsLoading ? "LOADING" : "ON ZOOM");
+      if ($("airportReadout")) $("airportReadout").textContent = airportsLoaded ? airportCount.toLocaleString() : (airportsLoading ? "LOADING" : "LOADING SOON");
       updateClouds();
     }
 
@@ -830,6 +830,164 @@
       if (marker) marker.setLngLat([safeLon, safeLat]);
       setStatus("Flying to " + label + ". Terrain and airport detail update around the new view.", false);
       scheduleMiniMapDraw();
+    }
+
+    const MINIMAP_LAND = [
+      [[-168,70],[-155,60],[-145,58],[-136,53],[-130,48],[-124,42],[-117,33],[-108,27],[-98,20],[-91,18],[-84,10],[-81,8],[-78,17],[-80,25],[-75,35],[-67,44],[-60,52],[-65,60],[-79,66],[-98,72],[-120,75],[-145,73]],
+      [[-81,12],[-72,10],[-65,5],[-59,-5],[-53,-12],[-48,-22],[-50,-30],[-55,-39],[-64,-50],[-72,-55],[-76,-42],[-78,-25],[-81,-8]],
+      [[-11,72],[2,70],[20,67],[35,60],[47,54],[39,47],[28,43],[17,37],[6,36],[-2,43],[-10,50],[-13,60]],
+      [[-17,36],[-5,37],[11,34],[25,30],[35,22],[43,10],[49,-1],[42,-14],[34,-26],[22,-35],[12,-34],[2,-25],[-7,-10],[-14,5]],
+      [[30,72],[50,70],[70,76],[92,73],[115,68],[137,58],[154,52],[168,60],[178,50],[160,43],[145,40],[133,33],[122,22],[111,9],[100,5],[90,20],[79,8],[68,22],[56,25],[45,35],[35,48]],
+      [[112,-11],[128,-11],[143,-15],[153,-25],[147,-39],[135,-43],[119,-35],[113,-24]],
+      [[-52,82],[-35,78],[-22,70],[-30,60],[-44,58],[-55,64]],
+      [[47,-13],[50,-16],[49,-25],[45,-25],[43,-17]]
+    ];
+
+    function scheduleMiniMapDraw() {
+      if (miniMapFrame) return;
+      miniMapFrame = requestAnimationFrame(() => {
+        miniMapFrame = 0;
+        drawMiniMap();
+      });
+    }
+
+    function drawMiniMap() {
+      const canvas = $("worldMiniMap");
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const pixelWidth = Math.max(1, Math.round(rect.width * dpr));
+      const pixelHeight = Math.max(1, Math.round(rect.height * dpr));
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const w = rect.width;
+      const h = rect.height;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const ocean = ctx.createLinearGradient(0, 0, 0, h);
+      ocean.addColorStop(0, "#173c52");
+      ocean.addColorStop(1, "#0a2232");
+      ctx.fillStyle = ocean;
+      ctx.fillRect(0, 0, w, h);
+      const project = (lon, lat) => [(lon + 180) / 360 * w, (90 - lat) / 180 * h];
+
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "#9ad9ee20";
+      ctx.setLineDash([3, 5]);
+      for (let lon = -180; lon <= 180; lon += 30) {
+        const x = project(lon, 0)[0];
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+      for (let lat = -60; lat <= 60; lat += 30) {
+        const y = project(0, lat)[1];
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      const land = ctx.createLinearGradient(0, 0, w, h);
+      land.addColorStop(0, "#729c8f");
+      land.addColorStop(1, "#3e756d");
+      ctx.fillStyle = land;
+      ctx.strokeStyle = "#b7d9be66";
+      ctx.lineWidth = 0.8;
+      for (const polygon of MINIMAP_LAND) {
+        ctx.beginPath();
+        polygon.forEach((point, index) => {
+          const p = project(point[0], point[1]);
+          if (index === 0) ctx.moveTo(p[0], p[1]);
+          else ctx.lineTo(p[0], p[1]);
+        });
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      if (airportFeatures.length) {
+        const stride = Math.max(1, Math.ceil(airportFeatures.length / (rect.width > 600 ? 9000 : 3600)));
+        ctx.fillStyle = "#f7d28b99";
+        for (let i = 0; i < airportFeatures.length; i += stride) {
+          const point = airportFeatures[i].geometry.coordinates;
+          const p = project(point[0], point[1]);
+          ctx.fillRect(p[0] - 0.7, p[1] - 0.7, 1.4, 1.4);
+        }
+      }
+
+      if (map) {
+        const centre = map.getCenter();
+        const bounds = map.getBounds();
+        const west = bounds.getWest();
+        const east = bounds.getEast();
+        const north = bounds.getNorth();
+        const south = bounds.getSouth();
+        const a = project(west, north);
+        const b = project(east, south);
+        ctx.strokeStyle = "#73e5ff";
+        ctx.lineWidth = 1.7;
+        ctx.shadowColor = "#37c9f5";
+        ctx.shadowBlur = 8;
+        if (east - west < 360 && b[0] >= a[0]) {
+          ctx.strokeRect(a[0], a[1], Math.max(2, b[0] - a[0]), Math.max(2, b[1] - a[1]));
+        }
+        const c = project(centre.lng, centre.lat);
+        ctx.beginPath();
+        ctx.arc(c[0], c[1], 5, 0, Math.PI * 2);
+        ctx.fillStyle = "#f8fcff";
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(c[0], c[1], 9, 0, Math.PI * 2);
+        ctx.strokeStyle = "#69e2fa";
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+
+      ctx.fillStyle = "#e7f6ff9c";
+      ctx.font = "800 8px system-ui,sans-serif";
+      ctx.fillText("N", 8, 12);
+      ctx.fillText("S", 8, h - 5);
+      ctx.fillText("WORLD OVERVIEW", w - 103, h - 7);
+    }
+
+    function onMiniMapClick(event) {
+      if (!map) return;
+      const rect = $("worldMiniMap").getBoundingClientRect();
+      const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
+      const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
+      const lon = x / rect.width * 360 - 180;
+      const lat = 90 - y / rect.height * 180;
+      const nextZoom = map.getZoom() < 6.5 ? Math.min(9.2, map.getZoom() + 4.7) : map.getZoom();
+      goTo(lat, lon, "map selection", nextZoom);
+    }
+
+    function changeMapZoom(amount) {
+      if (!map) return;
+      const nextZoom = Math.max(0, Math.min(PRESETS[settings.quality].mapMaxZoom, map.getZoom() + amount));
+      map.easeTo({ zoom: nextZoom, duration: 360 });
+    }
+
+    function onMiniMapWheel(event) {
+      if (!map) return;
+      event.preventDefault();
+      changeMapZoom(event.deltaY > 0 ? -0.8 : 0.8);
+    }
+
+    function setMiniMapExpanded(expanded) {
+      const panel = $("minimapPanel");
+      panel.classList.toggle("expanded", Boolean(expanded));
+      $("expandMiniMap").hidden = Boolean(expanded);
+      $("closeMiniMap").hidden = !expanded;
+      $("expandMiniMap").setAttribute("aria-expanded", String(Boolean(expanded)));
+      scheduleMiniMapDraw();
+      if (map) requestAnimationFrame(() => map.resize());
+    }
+
+    function scheduleAirportLoad() {
+      const load = () => { if (!airportsLoaded) loadAirports(); };
+      if ("requestIdleCallback" in window) window.requestIdleCallback(load, { timeout: 5500 });
+      else window.setTimeout(load, 1400);
     }
 
     async function requestMyLocation() {
@@ -1010,7 +1168,7 @@
       const counts = { large_airport: 0, medium_airport: 0, small_airport: 0, heliport: 0, seaplane_base: 0 };
       csvRows(csv, row => {
         if (!headers) {
-          headers = Object.fromEntries(row.map((value, index) => [value.replace(/^\\uFEFF/, ""), index]));
+          headers = Object.fromEntries(row.map((value, index) => [value.replace(/^﻿/, ""), index]));
           return;
         }
         const get = key => row[headers[key]] || "";
@@ -1068,8 +1226,10 @@
         setProjectionAndTerrain();
         maybeLoadAirports();
         updateReadouts();
+        scheduleMiniMapDraw();
       });
-      map.on("pitch", updateClouds);
+      map.on("pitch", () => { updateClouds(); scheduleMiniMapDraw(); });
+      map.on("move", scheduleMiniMapDraw);
       map.on("moveend", () => {
         updateTerrainAnchor();
         maybeLoadAirports();
@@ -1143,10 +1303,12 @@
           updateAtmosphere();
           updateReadouts();
           attachMapEvents();
+          scheduleMiniMapDraw();
+          scheduleAirportLoad();
           mapLoading.classList.add("done");
           launchScreen.classList.add("hidden");
           hasStarted = true;
-          setStatus("World ready. Zoom into a continent to load airport labels; zoom closer to see smaller airfields.", false);
+          setStatus("World ready. The airport register is loading in the background; click the minimap to fly to any region.", false);
           startButton.disabled = false;
           startButton.textContent = "ENTER WORLD ↗";
         });
@@ -1183,6 +1345,7 @@
 
     syncControls();
     mapLoading.classList.add("done");
+    scheduleMiniMapDraw();
   </script>
 </body>
 </html>
