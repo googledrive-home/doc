@@ -190,6 +190,7 @@
   <section class="search-panel" id="searchPanel" aria-label="World map navigation" hidden>
     <div class="search-head">
       <div><p class="eyebrow">WORLD MAP</p><div class="search-title">Move the world view</div></div>
+      <button class="dock-close" id="closeMapPanel" type="button" aria-label="Close map panel">✕</button>
     </div>
     <form id="teleportForm">
       <div class="search-row">
@@ -837,7 +838,7 @@
       launchScreen.classList.add("hidden");
       settingsMode = false;
       $("launchTitle").innerHTML = "The whole planet.<br>Detail only where you look.";
-      $("launchCopy").textContent = "Start with a lightweight 3D globe. Satellite and elevation tiles are requested around the current view only; zoom into a region to unlock local terrain detail. Pick a performance profile before entering.";
+      $("launchCopy").textContent = "Your original satellite Earth and 3D terrain are the world. Choose a browser performance profile before flying.";
       $("startButton").textContent = "ENTER WORLD ↗";
       cancelSettings.hidden = true;
     }
@@ -1125,18 +1126,21 @@
           localMode = false;
           $("projectionBadge").textContent = "GLOBE";
           $("terrainReadout").textContent = settings.terrain ? "READY ON ZOOM" : "OFF";
-          marker = new maplibregl.Marker({ color: "#39c8eb", scale: 0.75 }).setLngLat([START.lon, START.lat])
-            .setPopup(new maplibregl.Popup({ offset: 18 }).setText("Flight Sim start point · Mount Rainier"));
+          marker = new maplibregl.Marker({ color: "#39c8eb", scale: 0.55 }).setLngLat([START.lon, START.lat])
+            .setPopup(new maplibregl.Popup({ offset: 18 }).setText("Aircraft start · Seattle airport region"));
           marker.addTo(map);
           updateAtmosphere();
           updateReadouts();
           attachMapEvents();
+          if (map.getZoom() >= LOCAL_ZOOM_ON) setProjectionAndTerrain();
+          flightSimulator = installFlightSimulator(map, maplibregl);
+          map.dragRotate.disable();
           mapLoading.classList.add("done");
           launchScreen.classList.add("hidden");
           hasStarted = true;
-          setStatus("World ready. Zoom into a continent to load airport labels; zoom closer to see smaller airfields.", false);
+          setStatus("Earth flight ready · the aircraft is placed directly into the original satellite world. Open AIRCRAFT to choose a plane.", false);
           startButton.disabled = false;
-          startButton.textContent = "ENTER WORLD ↗";
+          startButton.textContent = "START FLIGHT ↗";
         });
       } catch (error) {
         console.error(error);
