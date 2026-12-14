@@ -105,6 +105,7 @@ function parseCsv(text, onRow) {
 }
 
 function parseNumber(value, fallback = 0) {
+  if (value == null || String(value).trim() === "") return fallback;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
 }
@@ -697,6 +698,7 @@ function createAirportScene() {
   const building = new THREE.MeshStandardMaterial({ color: 0x9caab2, roughness: 0.82 });
   const hangarRoof = new THREE.MeshStandardMaterial({ color: 0x526d7a, metalness: 0.32, roughness: 0.55 });
   const glass = new THREE.MeshStandardMaterial({ color: 0x5b9db2, metalness: 0.25, roughness: 0.22 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x27343b, metalness: 0.42, roughness: 0.62 });
   const lightWhite = new THREE.MeshBasicMaterial({ color: 0xe7f4ff });
   const lightAmber = new THREE.MeshBasicMaterial({ color: 0xffc75e });
   const lightRed = new THREE.MeshBasicMaterial({ color: 0xff3b32 });
@@ -887,15 +889,25 @@ function updateFlightPhysics(delta) {
   const s = planeState;
   const dt = clamp(delta, 0, 0.045);
   aircraftClock += dt;
+  if (cameraMode === "free") {
+    const walkStep = 12 * dt;
+    if (pressedKeys.has("w")) freeWalkOffset.z += walkStep;
+    if (pressedKeys.has("s")) freeWalkOffset.z -= walkStep;
+    if (pressedKeys.has("a")) freeWalkOffset.x -= walkStep;
+    if (pressedKeys.has("d")) freeWalkOffset.x += walkStep;
+    if (pressedKeys.has("q")) freeWalkOffset.y += walkStep;
+    if (pressedKeys.has("e")) freeWalkOffset.y -= walkStep;
+    freeWalkOffset.y = clamp(freeWalkOffset.y, 1.5, 18);
+  }
 
-  const throttleInput = (pressedKeys.has("w") ? 1 : 0) - (pressedKeys.has("s") ? 1 : 0);
+  const throttleInput = cameraMode === "free" ? 0 : (pressedKeys.has("w") ? 1 : 0) - (pressedKeys.has("s") ? 1 : 0);
   s.throttle = clamp(s.throttle + throttleInput * dt * 0.38, 0, 1);
   s.enginePower += (s.throttle - s.enginePower) * Math.min(1, dt / 1.9);
   s.rpm = 750 + s.enginePower * 1950;
 
   const pitchInput = controlInputs.pitch || ((pressedKeys.has("arrowup") ? 1 : 0) - (pressedKeys.has("arrowdown") ? 1 : 0));
   const rollInput = controlInputs.roll || ((pressedKeys.has("arrowright") ? 1 : 0) - (pressedKeys.has("arrowleft") ? 1 : 0));
-  const rudderInput = controlInputs.rudder || ((pressedKeys.has("d") ? 1 : 0) - (pressedKeys.has("a") ? 1 : 0));
+  const rudderInput = controlInputs.rudder || (cameraMode === "free" ? 0 : ((pressedKeys.has("d") ? 1 : 0) - (pressedKeys.has("a") ? 1 : 0)));
   const brake = s.brake || pressedKeys.has(" ") || pressedKeys.has("space");
   const speed = s.velocity.length();
   const horizontalSpeed = Math.hypot(s.velocity.x, s.velocity.z);
@@ -991,7 +1003,11 @@ function updateCamera() {
   } else if (cameraMode === "free") {
     const offset = freeWalkOffset.clone().applyAxisAngle(worldUp, cameraOrbitYaw);
     airportCamera.position.copy(planeWorld).add(offset);
-    airportCamera.lookAt(planeWorld.clone().add(new THREE.Vector3(0, 1.2, 0)));
+    const freeLook = planeWorld.clone().add(new THREE.Vector3(0, 1.5, 0));
+    freeLook.x += Math.sin(cameraOrbitYaw) * 24 * Math.cos(cameraOrbitPitch);
+    freeLook.z += Math.cos(cameraOrbitYaw) * 24 * Math.cos(cameraOrbitPitch);
+    freeLook.y += 24 * Math.sin(cameraOrbitPitch);
+    airportCamera.lookAt(freeLook);
     airportCamera.fov = 62;
   } else if (cameraMode === "orbit") {
     const horizontal = Math.cos(cameraOrbitPitch) * cameraDistance;
