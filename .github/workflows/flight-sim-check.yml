@@ -1,21 +1,23 @@
-name: Flight Sim checks
+name: Flight Sim browser checks
 
 on:
   pull_request:
     paths:
       - "flight-sim.html"
+      - "flight-sim-engine.js"
       - ".github/workflows/flight-sim-check.yml"
   push:
     branches: [main]
     paths:
       - "flight-sim.html"
+      - "flight-sim-engine.js"
       - ".github/workflows/flight-sim-check.yml"
 
 permissions:
   contents: read
 
 jobs:
-  browser-sim:
+  browser-flight-sim:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -26,54 +28,58 @@ jobs:
         with:
           node-version: 22
 
-      - name: Extract the Flight Sim module
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
+      - name: Check flight engine JavaScript syntax
+        run: node --check flight-sim-engine.js
 
-          html = Path("flight-sim.html").read_text(encoding="utf-8")
-          scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
-          if len(scripts) != 1:
-              raise SystemExit(f"Expected exactly one Flight Sim module, found {len(scripts)}")
-          Path("/tmp/flight-sim.mjs").write_text(scripts[0], encoding="utf-8")
-          PY
-
-      - name: Check Flight Sim JavaScript syntax
-        run: node --check /tmp/flight-sim.mjs
-
-      - name: Check navigation, airports, aircraft and browser budgets
+      - name: Check browser page structure and simulator stages
         run: |
           python3 - <<'PY'
           from pathlib import Path
 
-          source = Path("flight-sim.html").read_text(encoding="utf-8")
-          required = [
-              'id="worldMiniMap"',
-              'id="expandMiniMap"',
-              'function onMiniMapClick',
-              'function setMiniMapExpanded',
-              'cluster: true',
+          page = Path("flight-sim.html").read_text(encoding="utf-8")
+          engine = Path("flight-sim-engine.js").read_text(encoding="utf-8")
+
+          page_required = [
+              'id="sceneCanvas"',
+              'id="worldPanel"',
+              'id="airportPanel"',
+              'id="flightHud"',
+              'id="airportSearch"',
+              'id="runwaySelect"',
+              'id="throttleControl"',
+              'id="cameraMode"',
+              'flight-sim-engine.js',
+          ]
+          engine_required = [
+              'function initWorldScene',
+              'function addAirportMarkersToGlobe',
+              'function selectAirport',
+              'function createAirportScene',
+              'function updateFlightPhysics',
+              'function updateCamera',
+              'function makeAircraftModel',
+              'function updateFlightHud',
+              'const AIRPORTS_URL',
+              'const RUNWAYS_URL',
               'large_airport',
               'medium_airport',
               'small_airport',
-              'heliport',
               'seaplane_base',
-              'function buildAircraftModel',
-              'option value="cockpit"',
-              'option value="free"',
-              'option value="close"',
-              'option value="far"',
-              'option value="orbit"',
-              'maxTileCacheSize:',
-              'powerPreference: "low-power"',
+              'heliport',
+              'liftForce',
+              'dragForce',
+              'thrustForce',
+              'currentStall',
+              'approachPoints',
+              'taxiOffset',
+              'touchdown',
+              'data-control="yawRight"',
           ]
-          missing = [item for item in required if item not in source]
+          missing = [item for item in page_required if item not in page]
+          missing += [item for item in engine_required if item not in engine]
           if missing:
-              raise SystemExit("Missing Flight Sim features: " + ", ".join(missing))
-          forbidden = ['id="teleportForm"', "WORLD TELEPORT"]
-          present = [item for item in forbidden if item in source]
-          if present:
-              raise SystemExit("Old teleport UI remains: " + ", ".join(present))
-          print("Flight Sim feature checks passed.")
+              raise SystemExit("Missing required flight simulator feature(s): " + ", ".join(missing))
+          if 'id="planeCanvas"' in page or 'id="teleportForm"' in page:
+              raise SystemExit("The old floating aircraft / teleport interface is still present.")
+          print("3D world, airport, flight physics and runway feature checks passed.")
           PY
