@@ -43,6 +43,7 @@
     .bottom-left{position:absolute;z-index:5;left:13px;bottom:13px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100vw - 26px);pointer-events:none}
     .readout{padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);backdrop-filter:blur(13px);box-shadow:0 8px 28px #03101d50;font-size:8px;color:#a9bdcd}
     .readout b{color:#effaff;font-size:10px}
+    .airport-legend b{font-size:9px;letter-spacing:0}
     .hint{position:absolute;z-index:5;right:13px;bottom:13px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);backdrop-filter:blur(13px);color:#c3d7e3;font-size:8px;text-align:right;pointer-events:none;line-height:1.5}
     .hint strong{color:var(--cyan)}
     #cloudVeil{position:absolute;z-index:3;inset:0;pointer-events:none;opacity:0;overflow:hidden;transition:opacity .45s ease;mix-blend-mode:screen}
@@ -155,6 +156,8 @@
     <div class="readout">QUALITY<br><b id="qualityReadout">BALANCED</b></div>
     <div class="readout">3D RELIEF<br><b id="terrainReadout">READY ON ZOOM</b></div>
     <div class="readout">DETAIL RADIUS<br><b id="detailRadiusReadout">100 m</b></div>
+    <div class="readout">AIRPORTS<br><b id="airportReadout">ON ZOOM</b></div>
+    <div class="readout airport-legend">AIRPORT KEY<br><b><span style="color:#ffd27c">●</span> Major&nbsp; <span style="color:#84dff4">●</span> Medium&nbsp; <span style="color:#d4e2ed">●</span> Small</b></div>
   </div>
   <div class="hint"><strong>DRAG</strong> rotate · <strong>SCROLL</strong> zoom<br><strong>RIGHT-DRAG</strong> tilt · zoom in for detail</div>
 
@@ -701,6 +704,7 @@
       $("qualityReadout").textContent = PRESETS[settings.quality].label + " · DEM " + PRESETS[settings.quality].demMaxZoom;
       const radius = settings.detailRadiusKm;
       $("detailRadiusReadout").textContent = radius < 1 ? Math.round(radius * 1000) + " m" : radius.toFixed(1) + " km";
+      if ($("airportReadout")) $("airportReadout").textContent = airportsLoaded ? airportCount.toLocaleString() : (airportsLoading ? "LOADING" : "ON ZOOM");
       updateClouds();
     }
 
@@ -817,7 +821,6 @@
       map.addSource("airports", {
         type: "geojson",
         data: { type: "FeatureCollection", features },
-        promoteId: "id"
       });
 
       const circleLayers = [
@@ -850,7 +853,7 @@
           minzoom: labelMinZoom,
           filter: ["==", ["get", "t"], item.type],
           layout: {
-            "text-field": ["coalesce", ["get", "i"], ["get", "c"]],
+            "text-field": ["case", ["==", ["get", "i"], ""], ["get", "c"], ["get", "i"]],
             "text-font": ["Open Sans Semibold", "Arial Unicode MS Regular"],
             "text-size": ["interpolate", ["linear"], ["zoom"], labelMinZoom, 8, labelMinZoom + 5, 11],
             "text-offset": [0, 1.05],
@@ -935,6 +938,7 @@
           airportCount = result.features.length;
           airportsLoaded = true;
           setStatus("Airports ready: " + airportCount.toLocaleString() + " public-domain locations from OurAirports. Large, medium and small fields appear as you zoom in; select a marker for details.", false);
+          updateReadouts();
           return true;
         } catch (error) {
           setStatus("The airport overlay could not be loaded. Satellite and terrain viewing will still work.", true);
