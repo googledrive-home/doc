@@ -55,6 +55,7 @@ export function installFlightSimulator(map,maplibregl){
   let accumulator=0;
   let lastUIUpdate=0;
   let airportSurfaceLoading=false;
+  let airportSurfaceAttemptAt=-Infinity;
   let airportSurfaceCentre=[state.latitude-1,state.longitude-1];
   let isRunning=false;
   let raf=0;
@@ -171,6 +172,8 @@ export function installFlightSimulator(map,maplibregl){
 
   async function loadNearbyAirportSurfaces(force=false){
     if(!map.isStyleLoaded()||airportSurfaceLoading)return;
+    if(!force&&state.time-airportSurfaceAttemptAt<20)return;
+    airportSurfaceAttemptAt=state.time;
     const lat=state.latitude,lon=state.longitude;
     const dy=(lat-airportSurfaceCentre[0])*111320;
     const dx=(lon-airportSurfaceCentre[1])*111320*Math.max(.12,Math.cos(radians(lat)));
