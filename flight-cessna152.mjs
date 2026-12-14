@@ -172,6 +172,12 @@ function addAnimatedHardware(root) {
   const beacon = new THREE.Mesh(new THREE.SphereGeometry(.026,12,8),new THREE.MeshBasicMaterial({color:0xff3544}));
   beacon.position.set(0,.42,-.25);
   root.add(beacon);
+  const strobes=[];
+  for(const side of [-1,1]){
+    const strobe=new THREE.Mesh(new THREE.SphereGeometry(.023,10,8),new THREE.MeshBasicMaterial({color:0xffffff}));
+    strobe.position.set(side*.52,.045,-.055);
+    root.add(strobe);strobes.push(strobe);
+  }
   const landing = new THREE.Mesh(new THREE.SpotLight(0xfff0c7,0,24,Math.PI/7,.45,1.2));
   landing.position.set(0,-.08,.58);
   landing.target.position.set(0,-.12,5);
@@ -179,7 +185,7 @@ function addAnimatedHardware(root) {
   root.add(landing.target);
 
   return {
-    propeller, doorPivot, navLights, beacon, landing,
+    propeller, doorPivot, navLights, beacon, landing, strobes,
     update(dt,state={}) {
       const running = state.engineRunning !== false;
       const rpm = running ? Math.max(0,Number(state.rpm)||0) : 0;
@@ -188,7 +194,8 @@ function addAnimatedHardware(root) {
       }
       doorPivot.rotation.y = THREE.MathUtils.damp(doorPivot.rotation.y,state.doorOpen?-.95:0,7,dt);
       for (const light of navLights) light.visible = Boolean(state.navLights);
-      beacon.visible = Boolean(state.beaconLights);
+      beacon.visible = Boolean(state.beaconLights) && Math.sin((state.time||0)*9)>-.55;
+      for(const strobe of strobes)strobe.visible=Boolean(state.strobeLights)&&Math.sin((state.time||0)*19)>.93;
       landing.intensity = state.landingLights ? 5 : 0;
       landing.visible = Boolean(state.landingLights);
     }
