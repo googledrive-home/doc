@@ -4,20 +4,26 @@ on:
   pull_request:
     paths:
       - "flight-sim.html"
-      - "flight-sim-engine.js"
+      - "flight-aircraft.mjs"
+      - "flight-sim-runtime.mjs"
+      - "games/open-world/flight-physics.mjs"
+      - "tests/flight-sim-physics.test.mjs"
       - ".github/workflows/flight-sim-check.yml"
   push:
     branches: [main]
     paths:
       - "flight-sim.html"
-      - "flight-sim-engine.js"
+      - "flight-aircraft.mjs"
+      - "flight-sim-runtime.mjs"
+      - "games/open-world/flight-physics.mjs"
+      - "tests/flight-sim-physics.test.mjs"
       - ".github/workflows/flight-sim-check.yml"
 
 permissions:
   contents: read
 
 jobs:
-  browser-flight-sim:
+  flight-sim:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -28,65 +34,85 @@ jobs:
         with:
           node-version: 22
 
-      - name: Check flight engine JavaScript syntax
-        run: node --check flight-sim-engine.js
+      - name: Check module syntax
+        run: |
+          node --check flight-aircraft.mjs
+          node --check flight-sim-runtime.mjs
+          node --check games/open-world/flight-physics.mjs
+          node --check tests/flight-sim-physics.test.mjs
 
-      - name: Check browser page structure and simulator stages
+      - name: Test flight physics
+        run: node --test tests/flight-sim-physics.test.mjs
+
+      - name: Check embedded page module syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          page = Path("flight-sim.html").read_text(encoding="utf-8")
+          scripts = re.findall(r'<script type="module">(.*?)</script>', page, re.S)
+          if len(scripts) != 1:
+              raise SystemExit(f"Expected one inline page module; found {len(scripts)}")
+          Path("/tmp/flight-sim-page.mjs").write_text(scripts[0], encoding="utf-8")
+          PY
+          node --check /tmp/flight-sim-page.mjs
+
+      - name: Check Earth integration, models, controls and compact UI
         run: |
           python3 - <<'PY'
           from pathlib import Path
 
           page = Path("flight-sim.html").read_text(encoding="utf-8")
-          engine = Path("flight-sim-engine.js").read_text(encoding="utf-8")
+          runtime = Path("flight-sim-runtime.mjs").read_text(encoding="utf-8")
+          aircraft = Path("flight-aircraft.mjs").read_text(encoding="utf-8")
 
           page_required = [
-              'id="sceneCanvas"',
-              'id="miniGlobePanel"',
-              'id="miniGlobeArea"',
-              'id="expandWorldButton"',
-              'id="worldPanel"',
-              'id="airportPanel"',
+              'id="map"',
+              'id="aircraftTab"',
+              'id="mapTab"',
+              'id="flightTab"',
+              'id="miniMapTab"',
+              'id="aircraftCards"',
               'id="flightHud"',
-              'id="airportSearch"',
-              'id="runwaySelect"',
-              'id="throttleControl"',
-              'id="cameraMode"',
-              'data-control="yawRight"',
-              'flight-sim-engine.js',
+              'id="miniMapCanvas"',
+              'installFlightSimulator',
+              'maplibre-gl@6.22.0',
           ]
-          engine_required = [
-              'function initWorldScene',
-              'function renderAirportAndMiniGlobe',
-              'function miniGlobePointerDown',
-              'function addAirportMarkersToGlobe',
-              'function selectAirport',
-              'function createAirportScene',
-              'function updateFlightPhysics',
-              'function updateCamera',
-              'function makeAircraftModel',
-              'function updateFlightHud',
-              'setAirportMode(true);',
-              'renderer.setScissorTest(true)',
-              'const AIRPORTS_URL',
-              'const RUNWAYS_URL',
-              'large_airport',
-              'medium_airport',
-              'small_airport',
-              'seaplane_base',
-              'heliport',
-              'liftForce',
-              'dragForce',
-              'thrustForce',
-              'currentStall',
-              'approachPoints',
-              'taxiOffset',
-              'Touchdown · aircraft',
+          runtime_required = [
+              'id:"flight-aircraft-3d"',
+              'renderingMode:"3d"',
+              'canvas:map.getCanvas()',
+              'context:gl',
+              'MercatorCoordinate.fromLngLat',
+              'event.button!==2',
+              'KeyW',
+              'KeyS',
+              'KeyA',
+              'KeyD',
+              'ArrowUp',
+              'ArrowDown',
+              'ArrowLeft',
+              'ArrowRight',
+              'computeAircraftForces',
+              'state.latitude+=state.north*dt/111320;',
           ]
-          missing = [item for item in page_required if item not in page]
-          missing += [item for item in engine_required if item not in engine]
+          aircraft_required = [
+              'Cessna 172 Skyhawk',
+              'Boeing 737-800',
+              'Airbus A320',
+              'makeCessna',
+              'makeAirliner',
+              'paintTexture',
+              'makeFuselageGeometry',
+              'parts.ailerons',
+          ]
+          missing = [x for x in page_required if x not in page]
+          missing += [x for x in runtime_required if x not in runtime]
+          missing += [x for x in aircraft_required if x not in aircraft]
           if missing:
-              raise SystemExit("Missing required flight simulator feature(s): " + ", ".join(missing))
-          if 'id="planeCanvas"' in page or 'id="teleportForm"' in page:
-              raise SystemExit("The old floating aircraft / teleport interface is still present.")
-          print("3D world, airport, flight physics and runway feature checks passed.")
+              raise SystemExit("Missing Flight Sim feature(s): " + ", ".join(missing))
+          if 'buildWorldTexture' in runtime or 'new THREE.SphereGeometry(3' in runtime:
+              raise SystemExit("A replacement Earth model was added; use the original Earth map.")
+          print("Original Earth, 3D aircraft, flight controls and game UI checks passed.")
           PY

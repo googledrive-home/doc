@@ -1,0 +1,579 @@
+import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
+import { createAircraft, aircraftCatalog } from "./flight-aircraft.mjs";
+import { computeAircraftForces } from "./games/open-world/flight-physics.mjs";
+
+const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+const radians=degrees=>degrees*Math.PI/180;
+const degrees=radiansValue=>radiansValue*180/Math.PI;
+const approach=(current,target,rate,dt)=>current+(target-current)*(1-Math.exp(-rate*dt));
+const $=id=>document.getElementById(id);
+
+const AIRCRAFT=[
+  {id:"cessna172",name:"Cessna 172 Skyhawk",role:"Light trainer",detail:"Single-engine · high wing · fixed landing gear"},
+  {id:"boeing737",name:"Boeing 737-800",role:"Passenger jet",detail:"Twin-engine · swept wing · retractable landing gear"},
+  {id:"airbusA320",name:"Airbus A320",role:"Passenger jet",detail:"Twin-engine · fly-by-wire · retractable landing gear"}
+];
+
+export function installFlightSimulator(map,maplibregl){
+  const state={
+    latitude:47.4438,longitude:-122.3088,altitude:130.25,groundAltitude:130,
+    east:0,up:0,north:0,heading:radians(160),pitch:0,bank:0,
+    yawRate:0,pitchRate:0,bankRate:0,
+    throttle:0,throttleTarget:0,enginePower:0.08,engineRunning:true,
+    parkingBrake:true,gearDown:true,flaps:0,onGround:true,stall:false,
+    airspeed:0,rpm:900,verticalSpeed:0,
+    pitchInput:0,rollInput:0,yawInput:0,
+    targetPitch:0,targetRoll:0,targetYaw:0,
+    mousePitch:0,mouseRoll:0,mouseActive:false,
+    time:0,lastTerrainSample:0,lastCameraUpdate:0,
+    aircraftType:"cessna172",parts:null,layer:null,renderer:null,scene:null,camera:null,
+    cameraMode:"chase",wheelRotation:0
+  };
+  const keys=new Set();
+  const tempQ=new THREE.Quaternion();
+  const forward=new THREE.Vector3();
+  const right=new THREE.Vector3();
+  const up=new THREE.Vector3();
+  const velocity=new THREE.Vector3();
+  const force=new THREE.Vector3();
+  const liftAxis=new THREE.Vector3();
+  const velocityDirection=new THREE.Vector3();
+  const modelRotation=new THREE.Matrix4();
+  const modelTranslation=new THREE.Matrix4();
+  const modelScale=new THREE.Matrix4();
+  const modelOrigin=new THREE.Matrix4();
+  let mousePointerId=null;
+  let mouseStart={x:0,y:0};
+  let selectedCard=null;
+  let mapFollowAt=0;
+  let minimapFrame=0;
+  let lastFrame=performance.now();
+  let accumulator=0;
+  let lastUIUpdate=0;
+  let isRunning=false;
+  let raf=0;
+
+  function currentSpec(){return aircraftCatalog[state.aircraftType]||aircraftCatalog.cessna172;}
+  function aircraftQuaternion(){
+    return tempQ.setFromEuler(new THREE.Euler(-state.pitch,state.heading,-state.bank,"YXZ"));
+  }
+  function axes(){
+    const q=aircraftQuaternion();
+    forward.set(0,0,1).applyQuaternion(q).normalize();
+    right.set(1,0,0).applyQuaternion(q).normalize();
+    up.set(0,1,0).applyQuaternion(q).normalize();
+  }
+  function groundHeight(){
+    try{
+      const height=map.queryTerrainElevation([state.longitude,state.latitude],{exaggerated:false});
+      if(Number.isFinite(height))return height;
+    }catch(_){}
+    return state.groundAltitude;
+  }
+
+  function buildAircraft(type){
+    if(state.parts?.group){
+      state.scene?.remove(state.parts.group);
+      state.parts.group.traverse(object=>{
+        if(object.geometry)object.geometry.dispose();
+        if(object.material){
+          const materials=Array.isArray(object.material)?object.material:[object.material];
+          for(const material of materials){
+            if(material.map)material.map.dispose();
+            material.dispose();
+          }
+        }
+      });
+    }
+    state.aircraftType=aircraftCatalog[type]?type:"cessna172";
+    state.parts=createAircraft(state.aircraftType);
+    state.scene?.add(state.parts.group);
+    state.parts.group.position.set(0,0,0);
+    state.parts.group.rotation.set(0,0,0);
+    const spec=currentSpec();
+    state.east=0;state.up=0;state.north=0;
+    state.pitch=0;state.bank=0;state.heading=radians(160);
+    state.pitchRate=0;state.bankRate=0;state.yawRate=0;
+    state.throttle=0;state.throttleTarget=0;state.enginePower=.08;
+    state.engineRunning=true;state.parkingBrake=true;
+    state.gearDown=true;state.flaps=0;state.onGround=true;
+    state.altitude=state.groundAltitude+(currentSpec().groundClearance||.25);
+    state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=900;
+    state.parts.update(0,{enginePower:state.enginePower,surfaces:{}});
+    drawAircraftCards();
+    updateHUD();
+    setStatus("Aircraft ready on the world surface · "+spec.name+". Release the parking brake, add throttle and rotate smoothly at takeoff speed.");
+    map.triggerRepaint();
+  }
+
+  function drawAircraftCards(){
+    const root=$("aircraftCards");
+    if(!root)return;
+    root.innerHTML=AIRCRAFT.map(plane=>{
+      const active=plane.id===state.aircraftType;
+      return '<button type="button" class="aircraft-card'+(active?' active':'')+'" data-aircraft="'+plane.id+'" aria-pressed="'+active+'">'+
+        '<span class="aircraft-card-top"><strong>'+plane.name+'</strong><span class="aircraft-card-tag">'+(active?'ACTIVE':plane.role.toUpperCase())+'</span></span>'+
+        '<small>'+plane.detail+'</small></button>';
+    }).join("");
+    root.querySelectorAll("[data-aircraft]").forEach(button=>button.addEventListener("click",()=>{
+      const type=button.dataset.aircraft;
+      if(!aircraftCatalog[type])return;
+      buildAircraft(type);
+    }));
+  }
+
+  function setStatus(message){
+    const node=$("flightStatusMessage");
+    if(node)node.textContent=message;
+  }
+
+  function getAirspeed(){
+    return Math.hypot(state.east,state.up,state.north);
+  }
+
+  function updateHUD(){
+    const speed=getAirspeed();
+    state.airspeed=speed;
+    const agl=Math.max(0,state.altitude-state.groundAltitude-(currentSpec().groundClearance||.25));
+    if($("airspeedReadout"))$("airspeedReadout").textContent=Math.round(speed*1.943844);
+    if($("altitudeReadout"))$("altitudeReadout").textContent=Math.round(agl);
+    if($("headingReadout"))$("headingReadout").textContent=String(Math.round((degrees(state.heading)+360)%360)).padStart(3,"0")+"°";
+    if($("verticalReadout"))$("verticalReadout").textContent=(state.verticalSpeed>=0?"+":"")+state.verticalSpeed.toFixed(1);
+    if($("rpmReadout"))$("rpmReadout").textContent=Math.round(state.rpm);
+    if($("throttleReadout"))$("throttleReadout").textContent=Math.round(state.throttle*100)+"%";
+    if($("throttleSlider")&&document.activeElement!==$("throttleSlider"))$("throttleSlider").value=String(Math.round(state.throttle*100));
+    if($("brakeToggle"))$("brakeToggle").classList.toggle("active",state.parkingBrake);
+    if($("gearToggle")){
+      const retractable=Boolean(currentSpec().retractableGear);
+      $("gearToggle").disabled=!retractable;
+      $("gearToggle").textContent=retractable?(state.gearDown?"GEAR DOWN":"GEAR UP"):"FIXED GEAR";
+      $("gearToggle").classList.toggle("active",state.gearDown);
+    }
+    if($("flapToggle"))$("flapToggle").textContent=state.flaps>.5?"FLAPS 20°":"FLAPS UP";
+    if($("flightPhase")){
+      $("flightPhase").textContent=state.stall?"STALL WARNING":state.onGround?"ON GROUND":"AIRBORNE";
+      $("flightPhase").classList.toggle("warning",state.stall);
+    }
+  }
+
+  function updateFlightForces(dt){
+    const spec=currentSpec();
+    const mass=spec.mass;
+    axes();
+    velocity.set(state.east,state.up,state.north);
+    const position={x:0,y:Math.max(0,state.altitude-state.groundAltitude),z:0};
+    const config={
+      stallSpeed:spec.stallSpeed,criticalAoA:spec.criticalAoA,
+      wingArea:spec.wingArea,aspectRatio:spec.aspectRatio,
+      cl0:spec.cl0,clSlope:spec.clSlope,clMax:spec.clMax,
+      maxThrust:spec.maxThrust,cd0:spec.cd0,
+      pitchAcceleration:spec.pitchAcceleration,
+      rollAcceleration:spec.rollAcceleration,yawAcceleration:spec.yawAcceleration,
+      halfX:spec.inertia[0],halfY:spec.inertia[1],halfZ:spec.inertia[2]
+    };
+    const result=computeAircraftForces({
+      position,
+      velocity:{x:velocity.x,y:velocity.y,z:velocity.z},
+      forward:{x:forward.x,y:forward.y,z:forward.z},
+      right:{x:right.x,y:right.y,z:right.z},
+      up:{x:up.x,y:up.y,z:up.z},
+      mass,
+      throttle:state.engineRunning?state.enginePower:0,
+      pitchInput:state.pitchInput,rollInput:state.rollInput,yawInput:state.yawInput,
+      flaps:state.flaps,
+      config
+    });
+    state.stall=result.stalled||result.stallWarning;
+    force.set(result.force.x,result.force.y,result.force.z);
+    const airspeed=getAirspeed();
+    const bankLimit=state.aircraftType==="boeing737"||state.aircraftType==="airbusA320"?radians(38):radians(55);
+    const targetBank=state.targetRoll*bankLimit;
+    const targetPitch=state.targetPitch*radians(17);
+    state.bankRate+=( (targetBank-state.bank)*8.2-state.bankRate*4.25)*dt;
+    state.pitchRate+=( (targetPitch-state.pitch)*6.8-state.pitchRate*3.75)*dt;
+    state.bank=clamp(state.bank+state.bankRate*dt,-bankLimit,bankLimit);
+    state.pitch=clamp(state.pitch+state.pitchRate*dt,radians(-18),radians(22));
+
+    // Coordinated turn rate: banking curves the flight path while rudder
+    // provides a smaller independent yaw input. Both axes are rate damped.
+    const coordinated=9.81*Math.tan(state.bank)/Math.max(airspeed,12);
+    const rudderTarget=state.yawInput*spec.yawAcceleration*1.4;
+    state.yawRate=approach(state.yawRate,coordinated+rudderTarget,2.8,dt);
+    state.heading=(state.heading+state.yawRate*dt)%(Math.PI*2);
+
+    // Rebuild axes after the smooth attitude update, so the force direction
+    // and the visible airframe stay synchronised.
+    axes();
+    const nextSpeed=getAirspeed();
+    const brake=state.parkingBrake?1:0;
+    if(state.onGround){
+      const forwardAcceleration=force.dot(forward)/mass;
+      state.east+=forward.x*forwardAcceleration*dt;
+      state.north+=forward.z*forwardAcceleration*dt;
+      const rollingDrag=brake?5.5:0.28;
+      const friction=Math.exp(-rollingDrag*dt);
+      state.east*=friction;
+      state.north*=friction;
+      state.up=0;
+      state.latitude+=state.north*dt/111320;
+      const groundCosine=Math.max(.12,Math.cos(radians(state.latitude)));
+      state.longitude+=state.east*dt/(111320*groundCosine);
+      state.longitude=((state.longitude+180)%360+360)%360-180;
+      state.altitude=state.groundAltitude+(currentSpec().groundClearance||.25);
+      state.verticalSpeed=0;
+      const liftDemand=result.dynamicPressure*spec.wingArea*result.liftCoefficient;
+      if(!state.parkingBrake&&nextSpeed>spec.stallSpeed*1.08&&
+         liftDemand>mass*9.81*.91&&state.pitch>radians(3)){
+        state.onGround=false;
+        state.up=Math.max(1.0,state.up+1.2);
+        setStatus("Liftoff · climb smoothly and keep the wings level.");
+      }
+    }else{
+      state.east+=force.x/mass*dt;
+      state.north+=force.z/mass*dt;
+      state.up+=force.y/mass*dt-9.81*dt;
+      state.latitude+=state.north*dt/111320;
+      const cosine=Math.max(.12,Math.cos(radians(state.latitude)));
+      state.longitude+=state.east*dt/(111320*cosine);
+      state.longitude=((state.longitude+180)%360+360)%360-180;
+      state.altitude+=state.up*dt;
+      state.verticalSpeed=state.up;
+      if(state.stall){
+        state.pitchRate-=.08*dt;
+        state.bankRate+=Math.sin(state.time*17)*.025*dt;
+      }
+      if(state.altitude<=state.groundAltitude+(currentSpec().groundClearance||.25)&&state.up<=0){
+        state.altitude=state.groundAltitude+(currentSpec().groundClearance||.25);
+        state.up=0;state.verticalSpeed=0;state.onGround=true;
+        state.pitch*=.3;state.bank*=.35;state.pitchRate=0;state.bankRate=0;
+        setStatus("Touchdown · reduce throttle and use the parking brake after slowing.");
+      }
+    }
+    if(state.lastTerrainSample<state.time-.8){
+      const sampled=groundHeight();
+      if(Number.isFinite(sampled)){
+        state.groundAltitude=sampled;
+        if(state.onGround)state.altitude=sampled+(currentSpec().groundClearance||.25);
+      }
+      state.lastTerrainSample=state.time;
+    }
+    state.wheelRotation+=nextSpeed*dt/0.35;
+    const surfaces={
+      roll:state.rollInput,pitch:state.pitchInput,yaw:state.yawInput,flaps:state.flaps
+    };
+    state.parts?.update(dt,{enginePower:state.enginePower,engineRunning:state.engineRunning,gearDown:state.gearDown,surfaces,wheelsRotation:state.wheelRotation,time:state.time});
+    state.parts?.group.rotation.set(-state.pitch,state.heading,-state.bank,"YXZ");
+    state.parts?.group.position.set(0,0,0);
+  }
+
+  function sampleControls(dt){
+    const throttleAxis=(keys.has("KeyW")?1:0)-(keys.has("KeyS")?1:0);
+    state.throttleTarget=clamp(state.throttleTarget+throttleAxis*.45*dt,0,1);
+    if(state.mouseActive){
+      state.targetRoll=clamp(state.mouseRoll+((keys.has("KeyD")?1:0)-(keys.has("KeyA")?1:0)),-1,1);
+      state.targetPitch=clamp(state.mousePitch+((keys.has("ArrowUp")?1:0)-(keys.has("ArrowDown")?1:0)),-1,1);
+    }else{
+      state.targetRoll=(keys.has("KeyD")?1:0)-(keys.has("KeyA")?1:0);
+      state.targetPitch=(keys.has("ArrowUp")?1:0)-(keys.has("ArrowDown")?1:0);
+    }
+    state.targetYaw=(keys.has("ArrowRight")?1:0)-(keys.has("ArrowLeft")?1:0);
+    state.pitchInput=approach(state.pitchInput,state.targetPitch,7.5,dt);
+    state.rollInput=approach(state.rollInput,state.targetRoll,7.5,dt);
+    state.yawInput=approach(state.yawInput,state.targetYaw,6.5,dt);
+    state.enginePower=approach(state.enginePower,state.engineRunning?state.throttleTarget:0,1.8,dt);
+    state.throttle=state.throttleTarget;
+    state.rpm=state.engineRunning?750+state.enginePower*2300:0;
+    sampleControls.lastUpdate=(sampleControls.lastUpdate||0)+dt;
+  }
+
+  function moveAircraft(dt){
+    if(!state.parts)return;
+    state.time+=dt;
+    sampleControls(dt);
+    updateFlightForces(dt);
+    if(state.cameraMode==="chase"||state.cameraMode==="cockpit"){
+      mapFollowAt+=dt;
+      if(mapFollowAt>.033){
+        mapFollowAt=0;
+        const heading=degrees(state.heading);
+        const ahead=state.cameraMode==="cockpit"?0.0016:0;
+        const targetLat=state.latitude+Math.cos(state.heading)*ahead;
+        const targetLon=state.longitude+Math.sin(state.heading)*ahead/Math.max(.2,Math.cos(radians(state.latitude)));
+        const bearing=state.cameraMode==="cockpit"?heading:heading;
+        const pitch=state.cameraMode==="cockpit"?68:58;
+        const current=map.getCenter();
+        const blend=.12;
+        const lon=current.lng+(targetLon-current.lng)*blend;
+        const lat=current.lat+(targetLat-current.lat)*blend;
+        const currentBearing=map.getBearing();
+        const bearingDelta=((bearing-currentBearing+540)%360)-180;
+        const smoothBearing=currentBearing+clamp(bearingDelta*.16,-2.5,2.5);
+        if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||Math.abs(bearingDelta)>0.12){
+          map.jumpTo({center:[lon,lat],bearing:smoothBearing,pitch});
+        }
+      }
+    }
+    if(state.time-lastUIUpdate>.08){lastUIUpdate=state.time;updateHUD();}
+  }
+
+  function createLayer(){
+    return {
+      id:"flight-aircraft-3d",
+      type:"custom",
+      renderingMode:"3d",
+      onAdd(_map,gl){
+        state.scene=new THREE.Scene();
+        state.camera=new THREE.Camera();
+        state.renderer=new THREE.WebGLRenderer({canvas:map.getCanvas(),context:gl,antialias:false});
+        state.renderer.autoClear=false;
+        state.renderer.setClearColor(0x000000,0);
+        state.renderer.outputColorSpace=THREE.SRGBColorSpace;
+        state.renderer.toneMapping=THREE.ACESFilmicToneMapping;
+        state.renderer.toneMappingExposure=1.12;
+        state.renderer.shadowMap.enabled=false;
+        state.scene.add(new THREE.HemisphereLight(0xe5f5ff,0x48545a,1.55));
+        const sun=new THREE.DirectionalLight(0xfff0d4,2.25);
+        sun.position.set(-4,8,5);state.scene.add(sun);
+        const rim=new THREE.DirectionalLight(0x8bc7e4,.75);
+        rim.position.set(5,4,-6);state.scene.add(rim);
+        state.parts=createAircraft(state.aircraftType);
+        state.parts.group.name="Player aircraft";
+        state.scene.add(state.parts.group);
+        state.parts.group.rotation.set(0,state.heading,0);
+      },
+      render(gl,matrixOrArgs){
+        if(!state.renderer||!state.parts||map.getZoom()<4.6)return;
+        let matrix=matrixOrArgs;
+        if(matrixOrArgs?.defaultProjectionData?.mainMatrix)matrix=matrixOrArgs.defaultProjectionData.mainMatrix;
+        if(matrixOrArgs?.modelViewProjectionMatrix)matrix=matrixOrArgs.modelViewProjectionMatrix;
+        if(!matrix||matrix.length!==16)return;
+        const mercator=maplibregl.MercatorCoordinate.fromLngLat(
+          [state.longitude,state.latitude],state.altitude
+        );
+        const scale=mercator.meterInMercatorCoordinateUnits();
+        modelTranslation.makeTranslation(mercator.x,mercator.y,mercator.z);
+        modelRotation.makeRotationX(Math.PI/2);
+        modelScale.makeScale(scale,scale,scale);
+        modelOrigin.copy(modelTranslation).multiply(modelRotation).multiply(modelScale);
+        state.camera.projectionMatrix.fromArray(matrix).multiply(modelOrigin);
+        state.camera.projectionMatrixInverse.copy(state.camera.projectionMatrix).invert();
+        state.camera.matrixWorld.identity();
+        state.camera.matrixWorldInverse.identity();
+        state.renderer.resetState();
+        state.renderer.render(state.scene,state.camera);
+        state.renderer.resetState();
+      },
+      onRemove(){
+        if(state.renderer){
+          state.renderer.dispose();
+          state.renderer=null;
+        }
+        state.scene=null;state.camera=null;state.parts=null;
+      }
+    };
+  }
+
+  function drawMiniMap(){
+    const canvas=$("miniMapCanvas");
+    if(!canvas)return;
+    const rect=canvas.getBoundingClientRect();
+    if(rect.width<2||rect.height<2)return;
+    const dpr=Math.min(window.devicePixelRatio||1,1.5);
+    const width=Math.round(rect.width*dpr),height=Math.round(rect.height*dpr);
+    if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+    const ctx=canvas.getContext("2d");
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,rect.width,rect.height);
+    const w=rect.width,h=rect.height,cx=w/2,cy=h/2;
+    const radius=Math.min(w,h)*.39;
+    ctx.fillStyle="#071a27";ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle="#87b9cc38";ctx.lineWidth=1;
+    for(const f of [.33,.66,1]){
+      ctx.beginPath();ctx.arc(cx,cy,radius*f,0,Math.PI*2);ctx.stroke();
+    }
+    for(let angle=0;angle<Math.PI;angle+=Math.PI/4){
+      const dx=Math.cos(angle)*radius,dy=Math.sin(angle)*radius;
+      ctx.beginPath();ctx.moveTo(cx-dx,cy-dy);ctx.lineTo(cx+dx,cy+dy);ctx.stroke();
+    }
+    ctx.fillStyle="#c5dce8";ctx.font="800 8px system-ui";ctx.textAlign="center";
+    ctx.fillText("N",cx,10);ctx.fillText("S",cx,h-4);ctx.fillText("W",8,cy+3);ctx.fillText("E",w-8,cy+3);
+    const heading=state.heading;
+    const x=cx+Math.sin(heading)*radius*.55;
+    const y=cy-Math.cos(heading)*radius*.55;
+    ctx.strokeStyle="#65e1f4";ctx.lineWidth=2.2;
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(x,y);ctx.stroke();
+    ctx.save();ctx.translate(cx,cy);ctx.rotate(-heading);
+    ctx.fillStyle="#f2d28d";ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(6,8);ctx.lineTo(0,5);ctx.lineTo(-6,8);ctx.closePath();ctx.fill();
+    ctx.restore();
+    ctx.fillStyle="#f1d390";ctx.font="900 9px ui-monospace";ctx.textAlign="left";
+    ctx.fillText("HDG "+String(Math.round((degrees(heading)+360)%360)).padStart(3,"0")+"°",8,15);
+    ctx.fillStyle="#a6bdcd";ctx.fillText(state.aircraftType.toUpperCase(),8,h-8);
+  }
+
+  function openDock(tab){
+    $("searchPanel").hidden=true;
+    $("gameDock").hidden=false;
+    const active=tab||"aircraft";
+    for(const name of ["aircraft","flight"]){
+      const button=$("dock-"+name);
+      const content=$(name+"Content");
+      if(button)button.classList.toggle("active",name===active);
+      if(content)content.hidden=name!==active;
+    }
+    if($("dockTitle"))$("dockTitle").textContent=active==="flight"?"FLIGHT SYSTEMS":"AIRCRAFT HANGAR";
+  }
+  function closeDock(){$("gameDock").hidden=true;}
+  function toggleMiniMap(){
+    const panel=$("miniMapPanel");
+    panel.hidden=!panel.hidden;
+    if(!panel.hidden)drawMiniMap();
+  }
+
+  function bindControls(){
+    $("aircraftTab")?.addEventListener("click",()=>openDock("aircraft"));
+    $("mapTab")?.addEventListener("click",()=>{
+      closeDock();
+      $("searchPanel").hidden=!$("searchPanel").hidden;
+    });
+    $("flightTab")?.addEventListener("click",()=>openDock("flight"));
+    $("closeDock")?.addEventListener("click",closeDock);
+    $("miniMapTab")?.addEventListener("click",toggleMiniMap);
+    $("closeMapPanel")?.addEventListener("click",()=>$("searchPanel").hidden=true);
+    $("centerAircraft")?.addEventListener("click",()=>{
+      map.easeTo({center:[state.longitude,state.latitude],zoom:Math.max(15.5,map.getZoom()),pitch:58,bearing:degrees(state.heading),duration:700});
+    });
+    $("cameraSelect")?.addEventListener("change",event=>{
+      state.cameraMode=event.target.value;
+      if(state.cameraMode==="free")setStatus("Free camera · drag the map to explore; the aircraft stays at its world position.");
+      else setStatus(state.cameraMode==="cockpit"?"Cockpit-style view · the view tracks forward from the aircraft.":"Chase view · camera follows behind the aircraft.");
+    });
+    $("throttleSlider")?.addEventListener("input",event=>{
+      state.throttleTarget=clamp(Number(event.target.value)/100,0,1);
+      state.throttle=state.throttleTarget;
+      updateHUD();
+    });
+    $("brakeToggle")?.addEventListener("click",()=>{
+      state.parkingBrake=!state.parkingBrake;
+      updateHUD();
+      setStatus(state.parkingBrake?"Parking brake set.":"Parking brake released.");
+    });
+    $("gearToggle")?.addEventListener("click",()=>{
+      if(!currentSpec().retractableGear){setStatus("This aircraft has fixed landing gear.");return;}
+      if(state.onGround&&state.gearDown){setStatus("Take off before retracting the landing gear.");return;}
+      state.gearDown=!state.gearDown;
+      updateHUD();
+    });
+    $("flapToggle")?.addEventListener("click",()=>{
+      state.flaps=state.flaps>.5?0:1;
+      updateHUD();
+    });
+    $("engineToggle")?.addEventListener("click",()=>{
+      state.engineRunning=!state.engineRunning;
+      setStatus(state.engineRunning?"Engine starting · spool will rise smoothly.":"Engine shutting down.");
+      updateHUD();
+    });
+    document.addEventListener("keydown",event=>{
+      const target=event.target;
+      if(target&&["INPUT","SELECT","TEXTAREA","BUTTON"].includes(target.tagName))return;
+      const code=event.code;
+      if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(code))event.preventDefault();
+      keys.add(code);
+      if(code==="Space"){state.parkingBrake=true;updateHUD();}
+      if(code==="KeyG"&&!event.repeat){
+        if(!currentSpec().retractableGear)setStatus("This aircraft has fixed landing gear.");
+        else if(state.onGround&&state.gearDown)setStatus("Take off before retracting the landing gear.");
+        else state.gearDown=!state.gearDown;
+      }
+      if(code==="KeyF"&&!event.repeat)state.flaps=state.flaps>.5?0:1;
+      if(code==="KeyI"&&!event.repeat){
+        state.engineRunning=!state.engineRunning;
+        setStatus(state.engineRunning?"Engine starting · spool will rise smoothly.":"Engine shutting down.");
+      }
+      updateHUD();
+      if(code==="KeyF"||code==="KeyG")updateHUD();
+    });
+    document.addEventListener("keyup",event=>{
+      keys.delete(event.code);
+      if(event.code==="Space"){state.parkingBrake=false;updateHUD();}
+    });
+    window.addEventListener("blur",()=>{
+      keys.clear();state.mouseActive=false;state.mousePitch=0;state.mouseRoll=0;
+      state.targetPitch=0;state.targetRoll=0;state.targetYaw=0;
+    });
+    map.dragRotate.disable();
+    const mapCanvas=map.getCanvas();
+    mapCanvas.addEventListener("contextmenu",event=>event.preventDefault());
+    mapCanvas.addEventListener("pointerdown",event=>{
+      if(event.button!==2)return;
+      state.mouseActive=true;
+      mousePointerId=event.pointerId;
+      mouseStart={x:event.clientX,y:event.clientY};
+      state.mousePitch=0;state.mouseRoll=0;
+      mapCanvas.setPointerCapture?.(event.pointerId);
+    });
+    mapCanvas.addEventListener("pointermove",event=>{
+      if(!state.mouseActive||event.pointerId!==mousePointerId)return;
+      const dx=event.clientX-mouseStart.x,dy=event.clientY-mouseStart.y;
+      mouseStart={x:event.clientX,y:event.clientY};
+      state.mouseRoll=clamp(state.mouseRoll+dx*.006,-1,1);
+      state.mousePitch=clamp(state.mousePitch-dy*.006,-1,1);
+    });
+    const releaseMouse=()=>{
+      state.mouseActive=false;mousePointerId=null;
+      state.mousePitch=0;state.mouseRoll=0;
+    };
+    mapCanvas.addEventListener("pointerup",releaseMouse);
+    mapCanvas.addEventListener("pointercancel",releaseMouse);
+    mapCanvas.addEventListener("lostpointercapture",releaseMouse);
+    window.addEventListener("resize",drawMiniMap);
+    if("ResizeObserver"in window){
+      const observer=new ResizeObserver(drawMiniMap);
+      observer.observe($("miniMapPanel"));
+    }
+  }
+
+  function animationLoop(now){
+    if(!isRunning)return;
+    raf=requestAnimationFrame(animationLoop);
+    const elapsed=Math.min(.05,Math.max(0,(now-lastFrame)/1000));
+    lastFrame=now;
+    accumulator+=elapsed;
+    const fixedStep=1/60;
+    while(accumulator>=fixedStep){
+      moveAircraft(fixedStep);
+      accumulator-=fixedStep;
+    }
+    map.triggerRepaint();
+    if(minimapFrame===0&&!$("miniMapPanel").hidden){
+      minimapFrame=requestAnimationFrame(()=>{minimapFrame=0;drawMiniMap();});
+    }
+  }
+
+  // The main map remains the existing MapLibre Earth. This layer draws the
+  // aircraft into that same WebGL canvas and map depth buffer, at real
+  // longitude/latitude and metre altitude coordinates.
+  const layer=createLayer();
+  if(!map.getLayer(layer.id))map.addLayer(layer);
+  state.layer=layer;
+  state.groundAltitude=groundHeight();
+  state.altitude=state.groundAltitude+(currentSpec().groundClearance||.25);
+  bindControls();
+  drawAircraftCards();
+  updateHUD();
+  isRunning=true;
+  lastFrame=performance.now();
+  raf=requestAnimationFrame(animationLoop);
+
+  return {
+    state,
+    selectAircraft:buildAircraft,
+    setCameraMode:mode=>{state.cameraMode=mode;},
+    center:()=>map.easeTo({center:[state.longitude,state.latitude],zoom:Math.max(map.getZoom(),15.5),bearing:degrees(state.heading),pitch:58,duration:700}),
+    stop:()=>{
+      isRunning=false;
+      cancelAnimationFrame(raf);
+      if(minimapFrame)cancelAnimationFrame(minimapFrame);
+      if(map.getLayer(layer.id))map.removeLayer(layer.id);
+    }
+  };
+}
