@@ -30,7 +30,8 @@ export function installFlightSimulator(map,maplibregl){
     mousePitch:0,mouseRoll:0,mouseActive:false,
     time:0,lastTerrainSample:0,lastCameraUpdate:0,
     aircraftType:"cessna152",parts:null,layer:null,renderer:null,scene:null,camera:null,
-    cameraMode:"chase",cameraZoom:18.1,cameraLookYaw:0,cameraLookPitch:0,wheelRotation:0
+    cameraMode:"chase",cameraZoom:18.1,cameraLookYaw:0,cameraLookPitch:0,
+    yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const keys=new Set();
   const tempQ=new THREE.Quaternion();
@@ -288,8 +289,8 @@ export function installFlightSimulator(map,maplibregl){
       state.targetRoll=clamp(state.mouseRoll+((keys.has("KeyD")?1:0)-(keys.has("KeyA")?1:0)),-1,1);
       state.targetPitch=clamp(state.mousePitch+((keys.has("ArrowUp")?1:0)-(keys.has("ArrowDown")?1:0)),-1,1);
     }else{
-      state.targetRoll=(keys.has("KeyD")?1:0)-(keys.has("KeyA")?1:0);
-      state.targetPitch=(keys.has("ArrowUp")?1:0)-(keys.has("ArrowDown")?1:0);
+      state.targetRoll=clamp(state.yokeRoll+(keys.has("KeyD")?1:0)-(keys.has("KeyA")?1:0),-1,1);
+      state.targetPitch=clamp(state.yokePitch+(keys.has("ArrowUp")?1:0)-(keys.has("ArrowDown")?1:0),-1,1);
     }
     state.targetYaw=(keys.has("ArrowRight")?1:0)-(keys.has("ArrowLeft")?1:0);
     state.pitchInput=approach(state.pitchInput,state.targetPitch,7.5,dt);
@@ -464,9 +465,12 @@ export function installFlightSimulator(map,maplibregl){
       map.easeTo({center:[state.longitude,state.latitude],zoom:Math.max(15.5,map.getZoom()),pitch:58,bearing:degrees(state.heading),duration:700});
     });
     $("cameraSelect")?.addEventListener("change",event=>{
-      state.cameraMode=event.target.value;
-      if(state.cameraMode==="free")setStatus("Free camera · drag the map to explore; the aircraft stays at its world position.");
-      else setStatus(state.cameraMode==="cockpit"?"Cockpit-style view · the view tracks forward from the aircraft.":"Chase view · camera follows behind the aircraft.");
+      state.cameraMode=event.target.value==="cockpit"?"cockpit":"chase";
+      state.cameraLookYaw=0;state.cameraLookPitch=0;
+      if($("cockpitView"))$("cockpitView").hidden=state.cameraMode!=="cockpit";
+      if($("cockpitToggle"))$("cockpitToggle").classList.toggle("active",state.cameraMode==="cockpit");
+      map.jumpTo({center:[state.longitude,state.latitude],zoom:state.cameraZoom,bearing:degrees(state.heading),pitch:state.cameraMode==="cockpit"?74:58});
+      setStatus(state.cameraMode==="cockpit"?"Cockpit camera locked · drag the windscreen to look around.":"Chase camera locked to the aircraft.");
     });
     $("throttleSlider")?.addEventListener("input",event=>{
       state.throttleTarget=clamp(Number(event.target.value)/100,0,1);
@@ -489,9 +493,84 @@ export function installFlightSimulator(map,maplibregl){
       updateHUD();
     });
     $("engineToggle")?.addEventListener("click",()=>{
-      state.engineRunning=!state.engineRunning;
-      setStatus(state.engineRunning?"Engine starting · spool will rise smoothly.":"Engine shutting down.");
+      if(state.engineRunning){state.engineRunning=false;setStatus("Engine shut down.");}
+      else if(state.batteryOn&&state.masterOn&&state.fuelValve&&state.magnetos>0){
+        state.engineRunning=true;setStatus("Engine started · RPM is spooling up.");
+      }else setStatus("Start sequence: battery ON, master ON, fuel ON and magnetos ON.");
       updateHUD();
+    });
+    $("cockpitToggle")?.addEventListener("click",()=>{
+      const cockpit=state.cameraMode!=="cockpit";
+      state.cameraMode=cockpit?"cockpit":"chase";
+      if($("cameraSelect"))$("cameraSelect").value=state.cameraMode;
+      if($("cockpitView"))$("cockpitView").hidden=!cockpit;
+      $("cockpitToggle").classList.toggle("active",cockpit);
+      state.cameraLookYaw=0;state.cameraLookPitch=0;
+      map.jumpTo({center:[state.longitude,state.latitude],zoom:state.cameraZoom,bearing:degrees(state.heading),pitch:cockpit?74:58});
+    });
+    $("cockpitView")?.addEventListener("pointerdown",event=>{
+      if(event.button!==0)return;
+      state.lookPointer=event.pointerId;state.lookStart={x:event.clientX,y:event.clientY};
+      $("cockpitView").setPointerCapture?.(event.pointerId);
+    });
+    $("cockpitView")?.addEventListener("pointermove",event=>{
+      if(state.lookPointer!==event.pointerId)return;
+      const dx=event.clientX-state.lookStart.x,dy=event.clientY-state.lookStart.y;
+      state.lookStart={x:event.clientX,y:event.clientY};
+      state.cameraLookYaw=clamp(state.cameraLookYaw+dx*.12,-42,42);
+      state.cameraLookPitch=clamp(state.cameraLookPitch-dy*.08,-14,10);
+    });
+    const releaseLook=()=>{state.lookPointer=null;};
+    $("cockpitView")?.addEventListener("pointerup",releaseLook);
+    $("cockpitView")?.addEventListener("pointercancel",releaseLook);
+    document.querySelectorAll("[data-cockpit-switch]").forEach(button=>button.addEventListener("click",()=>{
+      const key=button.dataset.cockpitSwitch;
+      if(!(key in state))return;
+      if(key==="magnetos")state.magnetos=state.magnetos?0:2;
+      else state[key]=!state[key];
+      button.classList.toggle("active",Boolean(state[key]));
+      button.setAttribute("aria-pressed",String(Boolean(state[key])));
+      if(!state.batteryOn||!state.masterOn||!state.fuelValve||state.magnetos===0)state.engineRunning=false;
+      updateHUD();
+    }));
+    $("starterButton")?.addEventListener("pointerdown",event=>{
+      event.preventDefault();state.starter=true;
+      if(state.batteryOn&&state.masterOn&&state.fuelValve&&state.magnetos>0){
+        state.engineRunning=true;setStatus("Starter engaged · engine is starting.");
+      }else setStatus("Starter inhibited · battery, master, fuel and magnetos must be ON.");
+      updateHUD();
+    });
+    const releaseStarter=()=>{state.starter=false;};
+    $("starterButton")?.addEventListener("pointerup",releaseStarter);
+    $("starterButton")?.addEventListener("pointerleave",releaseStarter);
+    $("doorButton")?.addEventListener("click",()=>{
+      state.doorOpen=!state.doorOpen;
+      $("doorButton").classList.toggle("active",state.doorOpen);
+      $("doorButton").textContent=state.doorOpen?"DOOR OPEN":"DOOR CLOSED";
+    });
+    $("mixtureSlider")?.addEventListener("input",event=>{
+      state.mixture=clamp(Number(event.target.value)/100,0,1);
+      if($("mixtureReadout"))$("mixtureReadout").textContent=Math.round(state.mixture*100)+"%";
+    });
+    $("cockpitThrottle")?.addEventListener("input",event=>{
+      state.throttleTarget=clamp(Number(event.target.value)/100,0,1);
+      state.throttle=state.throttleTarget;updateHUD();
+    });
+    document.querySelectorAll("[data-yoke]").forEach(yoke=>{
+      let pointer=null;
+      yoke.addEventListener("pointerdown",event=>{
+        pointer=event.pointerId;yoke.setPointerCapture?.(pointer);
+      });
+      yoke.addEventListener("pointermove",event=>{
+        if(pointer!==event.pointerId)return;
+        const rect=yoke.getBoundingClientRect();
+        state.yokeRoll=clamp((event.clientX-(rect.left+rect.width/2))/(rect.width*.42),-1,1);
+        state.yokePitch=clamp(-((event.clientY-(rect.top+rect.height/2))/(rect.height*.42)),-1,1);
+        yoke.style.setProperty("--yoke-turn",(state.yokeRoll*65)+"deg");
+        yoke.style.setProperty("--yoke-pitch",(state.yokePitch*8)+"px");
+      });
+      const release=()=>{pointer=null;state.yokeRoll=0;state.yokePitch=0;yoke.style.setProperty("--yoke-turn","0deg");yoke.style.setProperty("--yoke-pitch","0px");};
+      yoke.addEventListener("pointerup",release);yoke.addEventListener("pointercancel",release);
     });
     document.addEventListener("keydown",event=>{
       const target=event.target;
@@ -507,8 +586,9 @@ export function installFlightSimulator(map,maplibregl){
       }
       if(code==="KeyF"&&!event.repeat)state.flaps=state.flaps>.5?0:1;
       if(code==="KeyI"&&!event.repeat){
-        state.engineRunning=!state.engineRunning;
-        setStatus(state.engineRunning?"Engine starting · spool will rise smoothly.":"Engine shutting down.");
+        if(state.engineRunning)state.engineRunning=false;
+        else if(state.batteryOn&&state.masterOn&&state.fuelValve&&state.magnetos>0)state.engineRunning=true;
+        else setStatus("Switch battery, master, fuel and magnetos ON before starting.");
       }
       updateHUD();
       if(code==="KeyF"||code==="KeyG")updateHUD();
@@ -519,13 +599,16 @@ export function installFlightSimulator(map,maplibregl){
     });
     window.addEventListener("blur",()=>{
       keys.clear();state.mouseActive=false;state.mousePitch=0;state.mouseRoll=0;
-      state.targetPitch=0;state.targetRoll=0;state.targetYaw=0;
+      state.targetPitch=0;state.targetRoll=0;state.targetYaw=0;state.yokePitch=0;state.yokeRoll=0;
     });
     map.dragRotate.disable();
+    map.scrollZoom.disable();map.dragPan.disable();map.doubleClickZoom.disable();
+    map.keyboard.disable();map.touchZoomRotate.disable();map.boxZoom.disable();
+    state.cameraZoom=Math.min(18.1,map.getMaxZoom());
     const mapCanvas=map.getCanvas();
     mapCanvas.addEventListener("contextmenu",event=>event.preventDefault());
     mapCanvas.addEventListener("pointerdown",event=>{
-      if(event.button!==2)return;
+      if(event.button!==2||state.cameraMode==="cockpit")return;
       state.mouseActive=true;
       mousePointerId=event.pointerId;
       mouseStart={x:event.clientX,y:event.clientY};
