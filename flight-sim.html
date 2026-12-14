@@ -154,6 +154,7 @@
     <div class="readout">ZOOM<br><b id="zoomReadout">WORLD</b></div>
     <div class="readout">QUALITY<br><b id="qualityReadout">BALANCED</b></div>
     <div class="readout">3D RELIEF<br><b id="terrainReadout">READY ON ZOOM</b></div>
+    <div class="readout">DETAIL RADIUS<br><b id="detailRadiusReadout">100 m</b></div>
   </div>
   <div class="hint"><strong>DRAG</strong> rotate · <strong>SCROLL</strong> zoom<br><strong>RIGHT-DRAG</strong> tilt · zoom in for detail</div>
 
@@ -206,10 +207,15 @@
           <input id="cloudRange" type="range" min="0" max="100" value="35">
           <div class="toggle-line"><span>Soft drifting clouds over distant views</span><span>☁</span></div>
         </div>
+        <div class="tune">
+          <div class="tune-head"><label for="detailRadiusRange">3D detail radius</label><output id="detailRadiusValue">100 m</output></div>
+          <input id="detailRadiusRange" type="range" min="0.1" max="10" step="0.1" value="0.1">
+          <div class="toggle-line"><span>Full terrain relief near map centre</span><span>⛰</span></div>
+        </div>
       </div>
-      <div class="toggle-line"><label for="terrainToggle">Enable 3D terrain when zoomed into a region</label><input id="terrainToggle" type="checkbox" checked></div>
+      <div class="toggle-line"><label for="terrainToggle">Enable 3D terrain near the map centre</label><input id="terrainToggle" type="checkbox" checked></div>
       <div class="toggle-line"><label for="cloudToggle">Show atmospheric cloud layer</label><input id="cloudToggle" type="checkbox" checked></div>
-      <p class="guard-note"><strong>Performance guard:</strong> the map does not download a detailed planet-sized image. It uses a globe at world scale, requests visible tiles as you move, caps source detail by your selected profile, and enables elevation mesh only after you zoom into a region. These limits reduce load but cannot guarantee compatibility with every device.</p>
+      <p class="guard-note"><strong>Performance guard:</strong> the 3D terrain radius starts at 100 metres and can be expanded to 10 km. DEM pixels outside the radius are flattened to a local reference height, with a soft transition. Airport locations load separately only after you zoom into a continent. The radius follows the map focus for now; the aircraft position can become its anchor when we add flying.</p>
 
       <div class="launch-actions">
         <button class="secondary" id="cancelSettings" hidden>BACK TO MAP</button>
@@ -225,10 +231,13 @@
     const SKY = "#9bbbd0";
     const LOCAL_ZOOM_ON = 4.6;
     const LOCAL_ZOOM_OFF = 3.7;
+    const EARTH_RADIUS = 6378137;
+    const WORLD_METRES = 2 * Math.PI * EARTH_RADIUS;
+    const AIRPORTS_CSV = "https://davidmegginson.github.io/ourairports-data/airports.csv";
     const PRESETS = {
-      saver:    { label: "SAVER",    maxZoom: 10, lodLevels: 1.8, tileRatio: 1.45, maxPitch: 48, exaggeration: 1.15, fade: 0 },
-      balanced: { label: "BALANCED", maxZoom: 12, lodLevels: 2.5, tileRatio: 1.8, maxPitch: 62, exaggeration: 1.3, fade: 100 },
-      high:     { label: "HIGH",     maxZoom: 13, lodLevels: 3.5, tileRatio: 2.5, maxPitch: 75, exaggeration: 1.3, fade: 150 }
+      saver:    { label: "SAVER",    maxZoom: 10, imageryMaxZoom: 13, demMaxZoom: 13, mapMaxZoom: 16, lodLevels: 1.8, tileRatio: 1.45, maxPitch: 48, exaggeration: 1.15, fade: 0 },
+      balanced: { label: "BALANCED", maxZoom: 12, imageryMaxZoom: 16, demMaxZoom: 14, mapMaxZoom: 18, lodLevels: 2.5, tileRatio: 1.8, maxPitch: 62, exaggeration: 1.3, fade: 100 },
+      high:     { label: "HIGH",     maxZoom: 13, imageryMaxZoom: 18, demMaxZoom: 15, mapMaxZoom: 19, lodLevels: 3.5, tileRatio: 2.5, maxPitch: 75, exaggeration: 1.3, fade: 150 }
     };
 
     const $ = (id) => document.getElementById(id);
@@ -247,9 +256,16 @@
     let maplibreReady = false;
     let lastErrorAt = 0;
     let settingsMode = false;
+    let terrainAnchor = [START.lon, START.lat];
+    let terrainEpoch = 0;
+    let centreDemPromises = new Map();
+    let flatDemTiles = new Map();
+    let airportsLoaded = false;
+    let airportsLoading = null;
+    let airportCount = 0;
 
     function readSavedSettings() {
-      const fallback = { quality: "saver", fog: 60, clouds: 35, terrain: true, cloudLayer: true };
+      const fallback = { quality: "saver", fog: 60, clouds: 35, detailRadiusKm: 0.1, terrain: true, cloudLayer: true };
       try {
         const saved = JSON.parse(localStorage.getItem("flightSimWorldSettings") || "null");
         if (!saved || typeof saved !== "object") return fallback;
@@ -257,6 +273,7 @@
           quality: PRESETS[saved.quality] ? saved.quality : fallback.quality,
           fog: Number.isFinite(saved.fog) ? Math.max(0, Math.min(100, saved.fog)) : fallback.fog,
           clouds: Number.isFinite(saved.clouds) ? Math.max(0, Math.min(100, saved.clouds)) : fallback.clouds,
+          detailRadiusKm: Number.isFinite(saved.detailRadiusKm) ? Math.max(0.1, Math.min(10, saved.detailRadiusKm)) : fallback.detailRadiusKm,
           terrain: saved.terrain !== false,
           cloudLayer: saved.cloudLayer !== false
         };
@@ -273,6 +290,7 @@
         quality: checked && PRESETS[checked.value] ? checked.value : "balanced",
         fog: Number($("fogRange").value),
         clouds: Number($("cloudRange").value),
+        detailRadiusKm: Number($("detailRadiusRange").value),
         terrain: $("terrainToggle").checked,
         cloudLayer: $("cloudToggle").checked
       };
@@ -283,6 +301,7 @@
       if (radio) radio.checked = true;
       $("fogRange").value = String(settings.fog);
       $("cloudRange").value = String(settings.clouds);
+      $("detailRadiusRange").value = String(settings.detailRadiusKm);
       $("terrainToggle").checked = settings.terrain;
       $("cloudToggle").checked = settings.cloudLayer;
       updateSliderLabels();
@@ -291,6 +310,8 @@
     function updateSliderLabels() {
       $("fogValue").textContent = $("fogRange").value + "%";
       $("cloudValue").textContent = $("cloudRange").value + "%";
+      const radius = Number($("detailRadiusRange").value);
+      $("detailRadiusValue").textContent = radius < 1 ? Math.round(radius * 1000) + " m" : radius.toFixed(1) + " km";
     }
 
     function setStatus(message, error = false) {
@@ -337,17 +358,8 @@
         tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
         tileSize: 256,
         minzoom: 0,
-        maxzoom: profile.maxZoom,
+        maxzoom: profile.imageryMaxZoom,
         attribution: 'Imagery: <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri, Maxar, Earthstar Geographics and the GIS User Community</a>'
-      });
-      map.addSource("elevation", {
-        type: "raster-dem",
-        tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
-        tileSize: 256,
-        minzoom: 0,
-        maxzoom: profile.maxZoom,
-        encoding: "terrarium",
-        attribution: 'Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles (Terrarium)</a>'
       });
       map.addLayer({
         id: "satellite-layer",
@@ -356,7 +368,7 @@
         paint: { "raster-opacity": 1, "raster-fade-duration": profile.fade }
       });
       map.setSourceTileLodParams(profile.lodLevels, profile.tileRatio, "satellite");
-      map.setSourceTileLodParams(profile.lodLevels, profile.tileRatio, "elevation");
+
     }
 
     function removeHillshade() {
@@ -389,12 +401,11 @@
 
     function rebuildSourcesForQuality() {
       if (!map || !map.isStyleLoaded()) return;
-      map.setTerrain(null);
-      removeHillshade();
+      removeElevationSource();
       if (map.getLayer("satellite-layer")) map.removeLayer("satellite-layer");
       if (map.getSource("satellite")) map.removeSource("satellite");
-      if (map.getSource("elevation")) map.removeSource("elevation");
       addWorldSources();
+      map.setMaxZoom(PRESETS[settings.quality].mapMaxZoom);
       if (localMode) applyTerrain();
     }
 
@@ -432,18 +443,23 @@
       const center = map.getCenter();
       $("activeCoords").textContent = fmt(center.lat) + "°, " + fmt(wrapLongitude(center.lng)) + "°";
       $("zoomReadout").textContent = map.getZoom().toFixed(1) + " / 13";
-      $("qualityReadout").textContent = PRESETS[settings.quality].label + " · " + PRESETS[settings.quality].maxZoom;
+      $("qualityReadout").textContent = PRESETS[settings.quality].label + " · DEM " + PRESETS[settings.quality].demMaxZoom;
+      const radius = settings.detailRadiusKm;
+      $("detailRadiusReadout").textContent = radius < 1 ? Math.round(radius * 1000) + " m" : radius.toFixed(1) + " km";
       updateClouds();
     }
 
     function applySettings(next) {
       const oldQuality = settings.quality;
+      const oldRadius = settings.detailRadiusKm;
       settings = next;
       saveSettings();
       if (map && map.isStyleLoaded()) {
         map.setMaxPitch(PRESETS[settings.quality].maxPitch);
+        map.setMaxZoom(PRESETS[settings.quality].mapMaxZoom);
         if (oldQuality !== settings.quality) rebuildSourcesForQuality();
-        applyTerrain();
+        else if (oldRadius !== settings.detailRadiusKm) rebuildElevationSource();
+        else applyTerrain();
         updateAtmosphere();
         updateReadouts();
         if (map.getPitch() > PRESETS[settings.quality].maxPitch) map.setPitch(PRESETS[settings.quality].maxPitch);
@@ -453,7 +469,7 @@
     function openSettings() {
       settingsMode = true;
       $("launchTitle").innerHTML = "Tune your world.<br>Keep your device comfortable.";
-      $("launchCopy").textContent = "Changes apply to the live map when you press Apply. Lower tile caps and faster distance LOD reduce imagery and elevation detail.";
+      $("launchCopy").textContent = "Changes apply to the live map when you press Apply. The 3D radius controls the circle around the map focus that keeps real elevation relief; outside it, terrain blends back to a flat reference height.";
       $("startButton").textContent = "APPLY SETTINGS";
       cancelSettings.hidden = false;
       syncControls();
@@ -550,7 +566,7 @@
           center: [START.lon, START.lat],
           zoom: 1.55,
           minZoom: 0,
-          maxZoom: 13,
+          maxZoom: PRESETS[settings.quality].mapMaxZoom,
           maxPitch: PRESETS[settings.quality].maxPitch,
           pitch: 0,
           bearing: 0,
@@ -562,6 +578,7 @@
           canvasContextAttributes: { antialias: false, preserveDrawingBuffer: false },
           style: {
             version: 8,
+            glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
             sources: {},
             layers: [{ id: "background", type: "background", paint: { "background-color": SKY } }]
           }
@@ -600,6 +617,7 @@
 
     $("fogRange").addEventListener("input", updateSliderLabels);
     $("cloudRange").addEventListener("input", updateSliderLabels);
+    $("detailRadiusRange").addEventListener("input", updateSliderLabels);
     startButton.addEventListener("click", enterWorld);
     cancelSettings.addEventListener("click", closeSettings);
     $("openSettings").addEventListener("click", () => { if (hasStarted) openSettings(); });
