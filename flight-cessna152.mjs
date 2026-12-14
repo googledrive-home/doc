@@ -178,7 +178,7 @@ function addAnimatedHardware(root) {
     strobe.position.set(side*.52,.045,-.055);
     root.add(strobe);strobes.push(strobe);
   }
-  const landing = new THREE.Mesh(new THREE.SpotLight(0xfff0c7,0,24,Math.PI/7,.45,1.2));
+  const landing = new THREE.SpotLight(0xfff0c7,0,24,Math.PI/7,.45,1.2);
   landing.position.set(0,-.08,.58);
   landing.target.position.set(0,-.12,5);
   root.add(landing);
