@@ -6,7 +6,7 @@ export const aircraftCatalog = {
     role: "Light trainer",
     length: 8.28, wingspan: 11.00, height: 2.72,
     mass: 1110, stallSpeed: 24, cruiseSpeed: 58, maxSpeed: 70,
-    maxThrust: 2000, wingArea: 16.2, aspectRatio: 7.5,
+    maxThrust: 2000, wingArea: 16.2, aspectRatio: 7.5, retractableGear: false,
     cl0: 0.42, clSlope: 4.7, clMax: 1.9, criticalAoA: 0.28,
     cd0: 0.032, pitchAcceleration: 0.72, rollAcceleration: 0.8, yawAcceleration: 0.16,
     inertia: [7.8, 0.76, 5.6], propeller: true
@@ -16,7 +16,7 @@ export const aircraftCatalog = {
     role: "Twin-engine airliner",
     length: 37.57, wingspan: 35.80, height: 11.76,
     mass: 64500, stallSpeed: 63, cruiseSpeed: 225, maxSpeed: 250,
-    maxThrust: 240000, wingArea: 122.6, aspectRatio: 9.4,
+    maxThrust: 240000, wingArea: 122.6, aspectRatio: 9.4, retractableGear: true,
     cl0: 0.25, clSlope: 5.0, clMax: 2.0, criticalAoA: 0.22,
     cd0: 0.024, pitchAcceleration: 0.16, rollAcceleration: 0.12, yawAcceleration: 0.06,
     inertia: [17.25, 1.3, 18.9], propeller: false
@@ -26,21 +26,11 @@ export const aircraftCatalog = {
     role: "Twin-engine airliner",
     length: 39.47, wingspan: 35.79, height: 12.55,
     mass: 66000, stallSpeed: 64, cruiseSpeed: 225, maxSpeed: 250,
-    maxThrust: 240000, wingArea: 124.6, aspectRatio: 9.4,
+    maxThrust: 240000, wingArea: 124.6, aspectRatio: 9.4, retractableGear: true,
     cl0: 0.25, clSlope: 5.0, clMax: 2.0, criticalAoA: 0.22,
     cd0: 0.024, pitchAcceleration: 0.16, rollAcceleration: 0.12, yawAcceleration: 0.06,
     inertia: [17.8, 1.35, 19.5], propeller: false
   },
-  f16: {
-    name: "F-16 Fighting Falcon",
-    role: "Single-engine jet",
-    length: 15.06, wingspan: 9.96, height: 4.88,
-    mass: 9200, stallSpeed: 66, cruiseSpeed: 250, maxSpeed: 620,
-    maxThrust: 76000, afterburnerThrust: 129000, wingArea: 27.9, aspectRatio: 3.2,
-    cl0: 0.35, clSlope: 4.2, clMax: 1.85, criticalAoA: 0.31,
-    cd0: 0.03, pitchAcceleration: 1.9, rollAcceleration: 2.1, yawAcceleration: 0.62,
-    inertia: [5.1, 0.72, 7.8], propeller: false
-  }
 };
 
 const paintConfigs = {
@@ -500,11 +490,22 @@ export function createAircraft(type = "cessna172") {
   parts.group.scale.setScalar(1);
   parts.spec = aircraftCatalog[key] || aircraftCatalog.boeing737;
   parts.type = key;
+  parts.gearBlend = 1;
+  parts.gearHomeY = (parts.wheels || []).map(wheel => wheel.position.y);
   parts.update = (delta, state = {}) => {
     const dt = Math.max(0, Math.min(.06, delta || 0));
-    if (parts.propeller) parts.propeller.rotation.z += dt * (10 + (state.enginePower || 0) * 90);
-    if (parts.engineFans) {
-      for (const fan of parts.engineFans) fan.rotation.z += dt * (18 + (state.enginePower || 0) * 72);
+    const enginePower = state.engineRunning === false ? 0 : (state.enginePower || 0);
+    if (parts.propeller && enginePower > .015) parts.propeller.rotation.z += dt * (10 + enginePower * 90);
+    if (parts.engineFans && enginePower > .015) {
+      for (const fan of parts.engineFans) fan.rotation.z += dt * (18 + enginePower * 72);
+    }
+    if (parts.spec.retractableGear) {
+      const gearTarget = state.gearDown === false ? 0 : 1;
+      parts.gearBlend += (gearTarget - parts.gearBlend) * (1 - Math.exp(-dt * 2.4));
+      (parts.wheels || []).forEach((wheel,index) => {
+        const homeY = parts.gearHomeY[index] ?? wheel.position.y;
+        wheel.position.y = homeY + (1 - parts.gearBlend) * 1.25;
+      });
     }
     if (parts.afterburner) {
       const active = Boolean(state.afterburner && state.enginePower > .35);
