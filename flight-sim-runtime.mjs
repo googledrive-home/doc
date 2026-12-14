@@ -223,13 +223,13 @@ export function installFlightSimulator(map,maplibregl){
 
   async function buildAircraft(type){
     state.aircraftType=aircraftCatalog[type]?type:"cessna152";
-    let nextParts;
+    let nextParts,modelLoaded=true;
     if(state.aircraftType==="cessna152"){
       try{nextParts=await loadCessna152();}
       catch(error){
+        modelLoaded=false;
         console.warn("Cessna 152 model assets are not yet installed.",error);
         nextParts=createAircraft("cessna152");
-        setStatus("Cessna 152 model files missing: add the four model.obj.gz.part files to assets/aircraft/cessna-152.");
       }
     }else nextParts=createAircraft(state.aircraftType);
     if(state.parts?.group){
@@ -258,7 +258,9 @@ export function installFlightSimulator(map,maplibregl){
     state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=0;
     state.parts.update(0,{enginePower:0,engineRunning:false,surfaces:{}});
     drawAircraftCards();updateHUD();
-    setStatus("Cessna 152 ready · battery, master, fuel and magnetos first; then hold START.");
+    setStatus(modelLoaded
+      ?"Cessna 152 model loaded · battery, master, fuel and magnetos first; then hold START."
+      :"Cessna 152 fallback active · put all four model.obj.gz.part files in assets/aircraft/cessna-152 to load your supplied model.");
     map.triggerRepaint();
   }
   function drawAircraftCards(){
