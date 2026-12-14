@@ -185,7 +185,7 @@
       return closestSquared <= projectedRadius * projectedRadius;
     }
 
-    const transparentTileBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=";
+    const transparentTileBase64 = "iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAABFUlEQVR42u3BMQEAAADCoPVP7WsIoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAeAMBPAAB2ClDBAAAAABJRU5ErkJggg==";
     const transparentBinary = atob(transparentTileBase64);
     const transparentTile = new Uint8Array(transparentBinary.length);
     for (let i = 0; i < transparentBinary.length; i++) transparentTile[i] = transparentBinary.charCodeAt(i);
@@ -239,24 +239,59 @@
       return [lon, lat2 * 180 / Math.PI];
     }
 
+    function surfaceDistance(a, b) {
+      const radians = Math.PI / 180;
+      const lat1 = a[1] * radians;
+      const lat2 = b[1] * radians;
+      const dLat = (b[1] - a[1]) * radians;
+      const dLon = (b[0] - a[0]) * radians;
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+      return 2 * EARTH_RADIUS * Math.asin(Math.min(1, Math.sqrt(h)));
+    }
+
+    function unwrapNear(lon, reference) {
+      while (lon - reference > 180) lon -= 360;
+      while (lon - reference < -180) lon += 360;
+      return lon;
+    }
+
     function radiusGeometry(center) {
       const circle = [];
       for (let bearing = 0; bearing <= 360; bearing += 5) {
         circle.push(destinationPoint(center, RADIUS_METRES, bearing));
       }
-      const left = center[0] - 180;
-      const right = center[0] + 180;
+
+      // The mask rectangle follows the visible viewport, but is always large enough
+      // to contain the entire radius. This avoids a world-spanning polygon at the date line.
+      const latDelta = RADIUS_METRES / 111320;
+      const lonDelta = RADIUS_METRES / (111320 * Math.max(0.02, Math.cos(center[1] * Math.PI / 180)));
+      let halfLat = latDelta * 1.35 + 0.08;
+      let halfLon = lonDelta * 1.35 + 0.08;
+
+      if (map && map.loaded() && surfaceDistance(center, [map.getCenter().lng, map.getCenter().lat]) < RADIUS_METRES * 5) {
+        const view = map.getBounds();
+        const west = unwrapNear(view.getWest(), center[0]);
+        let east = unwrapNear(view.getEast(), center[0]);
+        if (east < west) east += 360;
+        halfLon = Math.max(halfLon, Math.abs(west - center[0]) * 1.08, Math.abs(east - center[0]) * 1.08);
+        halfLat = Math.max(halfLat, Math.abs(view.getSouth() - center[1]) * 1.08, Math.abs(view.getNorth() - center[1]) * 1.08);
+      }
+
+      const south = Math.max(-MAX_MERCATOR_LAT, center[1] - halfLat);
+      const north = Math.min(MAX_MERCATOR_LAT, center[1] + halfLat);
       const worldRing = [
-        [left, -MAX_MERCATOR_LAT],
-        [right, -MAX_MERCATOR_LAT],
-        [right, MAX_MERCATOR_LAT],
-        [left, MAX_MERCATOR_LAT],
-        [left, -MAX_MERCATOR_LAT]
+        [center[0] - halfLon, south],
+        [center[0] + halfLon, south],
+        [center[0] + halfLon, north],
+        [center[0] - halfLon, north],
+        [center[0] - halfLon, south]
       ];
+
       return {
         type: "FeatureCollection",
         features: [
-          { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [worldRing, circle.slice().reverse()] } },
+          // Bearings progress clockwise from north, so this is the correctly wound inner hole.
+          { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [worldRing, circle] } },
           { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: circle } }
         ]
       };
@@ -459,7 +494,19 @@
       setStatus("Ready. Mount Rainier terrain is loading inside the 30-mile window.", false);
     });
 
-    map.on("moveend", updateReadouts);
+    let overlayFrame = 0;
+    map.on("move", () => {
+      if (overlayFrame) return;
+      overlayFrame = requestAnimationFrame(() => {
+        overlayFrame = 0;
+        updateRadiusOverlay();
+        updateReadouts();
+      });
+    });
+    map.on("moveend", () => {
+      updateRadiusOverlay();
+      updateReadouts();
+    });
     map.on("zoomend", updateReadouts);
     map.on("error", (event) => {
       const message = event && event.error && event.error.message ? event.error.message : "";
