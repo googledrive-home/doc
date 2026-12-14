@@ -143,7 +143,12 @@ export function installFlightSimulator(map,maplibregl){
     if($("throttleReadout"))$("throttleReadout").textContent=Math.round(state.throttle*100)+"%";
     if($("throttleSlider")&&document.activeElement!==$("throttleSlider"))$("throttleSlider").value=String(Math.round(state.throttle*100));
     if($("brakeToggle"))$("brakeToggle").classList.toggle("active",state.parkingBrake);
-    if($("gearToggle"))$("gearToggle").classList.toggle("active",state.gearDown);
+    if($("gearToggle")){
+      const retractable=Boolean(currentSpec().retractableGear);
+      $("gearToggle").disabled=!retractable;
+      $("gearToggle").textContent=retractable?(state.gearDown?"GEAR DOWN":"GEAR UP"):"FIXED GEAR";
+      $("gearToggle").classList.toggle("active",state.gearDown);
+    }
     if($("flapToggle"))$("flapToggle").textContent=state.flaps>.5?"FLAPS 20°":"FLAPS UP";
     if($("flightPhase")){
       $("flightPhase").textContent=state.stall?"STALL WARNING":state.onGround?"ON GROUND":"AIRBORNE";
@@ -240,7 +245,7 @@ export function installFlightSimulator(map,maplibregl){
         setStatus("Touchdown · reduce throttle and use the parking brake after slowing.");
       }
     }
-    if(state.onGround&&state.lastTerrainSample<state.time-.8){
+    if(state.lastTerrainSample<state.time-.8){
       const sampled=groundHeight();
       if(Number.isFinite(sampled))state.groundAltitude=sampled;
       state.lastTerrainSample=state.time;
@@ -249,7 +254,7 @@ export function installFlightSimulator(map,maplibregl){
     const surfaces={
       roll:state.rollInput,pitch:state.pitchInput,yaw:state.yawInput,flaps:state.flaps
     };
-    state.parts?.update(dt,{enginePower:state.enginePower,surfaces,wheelsRotation:state.wheelRotation,time:state.time});
+    state.parts?.update(dt,{enginePower:state.enginePower,engineRunning:state.engineRunning,gearDown:state.gearDown,surfaces,wheelsRotation:state.wheelRotation,time:state.time});
     state.parts?.group.rotation.set(-state.pitch,state.heading,-state.bank,"YXZ");
     state.parts?.group.position.set(0,0,0);
   }
@@ -281,7 +286,7 @@ export function installFlightSimulator(map,maplibregl){
     updateFlightForces(dt);
     if(state.cameraMode==="chase"||state.cameraMode==="cockpit"){
       mapFollowAt+=dt;
-      if(mapFollowAt>.065){
+      if(mapFollowAt>.033){
         mapFollowAt=0;
         const heading=degrees(state.heading);
         const ahead=state.cameraMode==="cockpit"?0.0016:0;
@@ -290,11 +295,14 @@ export function installFlightSimulator(map,maplibregl){
         const bearing=state.cameraMode==="cockpit"?heading:heading;
         const pitch=state.cameraMode==="cockpit"?68:58;
         const current=map.getCenter();
-        const blend=.22;
+        const blend=.12;
         const lon=current.lng+(targetLon-current.lng)*blend;
         const lat=current.lat+(targetLat-current.lat)*blend;
-        if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||Math.abs(map.getBearing()-bearing)>0.3){
-          map.jumpTo({center:[lon,lat],bearing,pitch});
+        const currentBearing=map.getBearing();
+        const bearingDelta=((bearing-currentBearing+540)%360)-180;
+        const smoothBearing=currentBearing+clamp(bearingDelta*.16,-2.5,2.5);
+        if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||Math.abs(bearingDelta)>0.12){
+          map.jumpTo({center:[lon,lat],bearing:smoothBearing,pitch});
         }
       }
     }
@@ -443,7 +451,8 @@ export function installFlightSimulator(map,maplibregl){
       setStatus(state.parkingBrake?"Parking brake set.":"Parking brake released.");
     });
     $("gearToggle")?.addEventListener("click",()=>{
-      if(state.onGround&&getAirspeed()<10){setStatus("Landing gear is locked down while stationary.");return;}
+      if(!currentSpec().retractableGear){setStatus("This aircraft has fixed landing gear.");return;}
+      if(state.onGround&&state.gearDown){setStatus("Take off before retracting the landing gear.");return;}
       state.gearDown=!state.gearDown;
       updateHUD();
     });
@@ -463,10 +472,18 @@ export function installFlightSimulator(map,maplibregl){
       if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(code))event.preventDefault();
       keys.add(code);
       if(code==="Space"){state.parkingBrake=true;updateHUD();}
-      if(code==="KeyG"&&!event.repeat)state.gearDown=!state.gearDown;
+      if(code==="KeyG"&&!event.repeat){
+        if(!currentSpec().retractableGear)setStatus("This aircraft has fixed landing gear.");
+        else if(state.onGround&&state.gearDown)setStatus("Take off before retracting the landing gear.");
+        else state.gearDown=!state.gearDown;
+      }
       if(code==="KeyF"&&!event.repeat)state.flaps=state.flaps>.5?0:1;
-      if(code==="KeyI"&&!event.repeat)state.engineRunning=!state.engineRunning;
+      if(code==="KeyI"&&!event.repeat){
+        state.engineRunning=!state.engineRunning;
+        setStatus(state.engineRunning?"Engine starting · spool will rise smoothly.":"Engine shutting down.");
+      }
       updateHUD();
+      if(code==="KeyF"||code==="KeyG")updateHUD();
     });
     document.addEventListener("keyup",event=>{
       keys.delete(event.code);
