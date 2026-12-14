@@ -104,6 +104,43 @@
     .load-inner strong{display:block;font-size:11px;letter-spacing:.16em}
     .load-inner small{display:block;margin-top:6px;color:#8baabb;font-size:9px}
     @keyframes spin{to{transform:rotate(360deg)}}
+    /* Navigation minimap: a lightweight 2D canvas, not a second WebGL map. */
+    .minimap-panel{width:min(350px,calc(100vw - 26px));display:flex;flex-direction:column;gap:8px}
+    .minimap-panel .search-head{margin:0}
+    .mini-map-frame{position:relative;min-height:0;overflow:hidden;border:1px solid #8fc7dc35;border-radius:11px;background:#102b3d}
+    #worldMiniMap{display:block;width:100%;height:164px;cursor:crosshair;touch-action:pan-y}
+    .map-nav-tools{display:flex;align-items:center;justify-content:space-between;gap:7px}
+    .mini-map-help{color:#9db9c9;font-size:8px;line-height:1.4}
+    .map-zoom-buttons{display:flex;gap:4px;flex:0 0 auto}
+    .map-zoom-buttons button,.mini-map-expand{min-width:29px;height:28px;padding:0 8px;border:1px solid #a5d6eb30;border-radius:8px;background:#163042;color:#e2f7ff;font-size:11px;font-weight:900}
+    .mini-map-expand{font-size:8px;letter-spacing:.06em}
+    .minimap-panel.expanded{position:fixed;z-index:35;inset:10px;width:auto;max-width:none;max-height:none;display:flex;flex-direction:column;padding:14px;background:#071722f5}
+    .minimap-panel.expanded .mini-map-frame{flex:1;min-height:180px}
+    .minimap-panel.expanded #worldMiniMap{height:100%;min-height:180px}
+    .minimap-panel.expanded .mini-map-help{font-size:10px}
+    .aircraft-panel{position:absolute;z-index:8;right:13px;bottom:74px;width:min(360px,calc(100vw - 26px));padding:11px;border:1px solid #9acfe548;border-radius:15px;background:linear-gradient(145deg,#081a27f2,#071722ed);backdrop-filter:blur(16px);box-shadow:0 18px 50px #03101d80}
+    .aircraft-panel[hidden]{display:none!important}
+    .aircraft-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+    .aircraft-head strong{font-size:10px;letter-spacing:.13em}
+    .aircraft-head small{display:block;margin-top:4px;color:#90b3c6;font-size:8px;letter-spacing:.08em}
+    .aircraft-close{width:28px;height:28px;border:1px solid #a5d6eb30;border-radius:8px;background:#163042;color:#e6f6ff}
+    #planeCanvas{display:block;width:100%;height:190px;border:1px solid #a5d6eb22;border-radius:10px;background:radial-gradient(ellipse at 50% 40%,#1d465b,#071722 75%);outline:none;cursor:grab;touch-action:none}
+    #planeCanvas:active{cursor:grabbing}
+    .camera-row{display:flex;align-items:center;gap:9px;margin-top:9px}
+    .camera-row label{color:#a9c0ce;font-size:9px;font-weight:900;letter-spacing:.08em}
+    #cameraMode{flex:1;min-width:0;height:32px;padding:0 8px;border:1px solid #9acfe53b;border-radius:8px;background:#081722;color:#eaf7ff;font-size:9px;font-weight:800}
+    #aircraftStatus{min-height:14px;margin-top:6px;color:#8eafc0;font-size:8px;line-height:1.4}
+    @media(max-width:650px){
+      .minimap-panel{top:55px;left:7px;width:min(330px,calc(100vw - 14px));padding:9px}
+      .minimap-panel.expanded{inset:7px;width:auto;padding:10px}
+      #worldMiniMap{height:145px}
+      .minimap-panel.expanded #worldMiniMap{height:100%}
+      .aircraft-panel{right:7px;bottom:64px;width:min(330px,calc(100vw - 14px));padding:9px}
+      #planeCanvas{height:165px}
+    }
+    @media(max-width:420px){.minimap-panel:not(.expanded){width:min(290px,calc(100vw - 14px))}.aircraft-panel{width:min(300px,calc(100vw - 14px))}}
+    @media(prefers-reduced-motion:reduce){#cloudVeil:before,#cloudVeil:after{animation:none}.loader{animation-duration:2s}}
+
     @media(max-width:650px){
       .topbar{top:7px;left:7px;right:7px;gap:5px}.brand{padding:6px 7px;gap:7px}.brand-mark{width:26px;height:26px}.brand-copy strong{font-size:9px}.brand-copy small{font-size:6px}.top-btn,.pill{padding:7px 7px;font-size:8px}
       .search-panel{top:56px;left:7px;width:min(330px,calc(100vw - 14px));padding:10px}
@@ -126,26 +163,26 @@
     </div>
     <div class="top-spacer"></div>
     <div class="pill"><b id="projectionBadge">GLOBE</b></div>
+    <button class="top-btn" id="openAircraft">✈ AIRCRAFT</button>
     <button class="top-btn" id="myLocation">◎ MY LOCATION</button>
     <button class="top-btn" id="openSettings">⚙ SETTINGS</button>
   </div>
 
-  <section class="search-panel" aria-label="World location search">
+  <section class="search-panel minimap-panel" id="minimapPanel" aria-label="Interactive world minimap">
     <div class="search-head">
-      <div><p class="eyebrow">WORLD TELEPORT</p><div class="search-title">Go anywhere on Earth</div></div>
+      <div><p class="eyebrow">WORLD NAVIGATION</p><div class="search-title">Choose a destination</div></div>
     </div>
-    <form id="teleportForm">
-      <div class="search-row">
-        <input id="coordinates" type="text" value="46.8523, -121.7603" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Latitude, longitude" placeholder="Latitude, longitude">
-        <button class="go" type="submit">GO ↗</button>
+    <div class="mini-map-frame">
+      <canvas id="worldMiniMap" width="720" height="360" aria-label="Click a place on the world map to fly there"></canvas>
+    </div>
+    <div class="map-nav-tools">
+      <span class="mini-map-help">CLICK TO FLY · ZOOM MAP WITH + / −</span>
+      <div class="map-zoom-buttons">
+        <button type="button" id="minimapZoomOut" aria-label="Zoom out">−</button>
+        <button type="button" id="minimapZoomIn" aria-label="Zoom in">+</button>
+        <button type="button" class="mini-map-expand" id="expandMiniMap" aria-expanded="false">EXPAND ↗</button>
+        <button type="button" class="mini-map-expand" id="closeMiniMap" hidden>CLOSE ✕</button>
       </div>
-    </form>
-    <div class="presets">
-      <button class="preset" type="button" data-lat="46.8523" data-lon="-121.7603">⛰ Rainier</button>
-      <button class="preset" type="button" data-lat="45.8326" data-lon="6.8652">🏔 Alps</button>
-      <button class="preset" type="button" data-lat="36.1069" data-lon="-112.1129">🏜 Canyon</button>
-      <button class="preset" type="button" data-lat="51.5072" data-lon="-0.1276">⌂ London</button>
-      <button class="preset" type="button" data-lat="35.6762" data-lon="139.6503">✦ Tokyo</button>
     </div>
     <div id="status" class="status" role="status" aria-live="polite">Choose performance settings to start exploring.</div>
   </section>
@@ -157,9 +194,28 @@
     <div class="readout">3D RELIEF<br><b id="terrainReadout">READY ON ZOOM</b></div>
     <div class="readout">DETAIL RADIUS<br><b id="detailRadiusReadout">100 m</b></div>
     <div class="readout">AIRPORTS<br><b id="airportReadout">ON ZOOM</b></div>
-    <div class="readout airport-legend">AIRPORT KEY<br><b><span style="color:#ffd27c">●</span> Major&nbsp; <span style="color:#84dff4">●</span> Medium&nbsp; <span style="color:#d4e2ed">●</span> Small</b></div>
+    <div class="readout airport-legend">FIELD KEY<br><b><span style="color:#ffd27c">●</span> Major&nbsp; <span style="color:#84dff4">●</span> Regional&nbsp; <span style="color:#d4e2ed">●</span> Local&nbsp; <span style="color:#a9a0ff">●</span> Heli / Water</b></div>
   </div>
-  <div class="hint"><strong>DRAG</strong> rotate · <strong>SCROLL</strong> zoom<br><strong>RIGHT-DRAG</strong> tilt · zoom in for detail</div>
+  <div class="hint"><strong>DRAG</strong> rotate · <strong>SCROLL</strong> zoom<br><strong>RIGHT-DRAG</strong> tilt · use the minimap to navigate</div>
+
+  <section class="aircraft-panel" id="aircraftPanel" aria-label="3D aircraft and camera controls" hidden>
+    <div class="aircraft-head">
+      <div><strong>3D AIRCRAFT</strong><small>LIGHT SINGLE-ENGINE TOURING AIRCRAFT</small></div>
+      <button class="aircraft-close" id="closeAircraft" type="button" aria-label="Close aircraft view">✕</button>
+    </div>
+    <canvas id="planeCanvas" width="640" height="380" tabindex="0" aria-label="Interactive 3D aircraft model. Drag to look around in free camera mode."></canvas>
+    <div class="camera-row">
+      <label for="cameraMode">CAMERA</label>
+      <select id="cameraMode">
+        <option value="orbit" selected>Orbit · automatic</option>
+        <option value="cockpit">Cockpit · pilot view</option>
+        <option value="free">Free walk · drag / WASD</option>
+        <option value="close">Close exterior</option>
+        <option value="far">Far exterior</option>
+      </select>
+    </div>
+    <div id="aircraftStatus" role="status">The low-polygon aircraft loads only when this panel is opened.</div>
+  </section>
 
   <div class="map-loading done" id="mapLoading">
     <div class="load-inner"><div class="loader"></div><strong>LOADING VISIBLE AREA</strong><small>Only tiles around your view are requested</small></div>
@@ -249,7 +305,6 @@
     const cancelSettings = $("cancelSettings");
     const mapLoading = $("mapLoading");
     const statusNode = $("status");
-    const coordinatesInput = $("coordinates");
     const cloudVeil = $("cloudVeil");
     let settings = readSavedSettings();
     let map = null;
@@ -266,6 +321,22 @@
     let airportsLoaded = false;
     let airportsLoading = null;
     let airportCount = 0;
+    let airportFeatures = [];
+    let miniMapFrame = 0;
+    let aircraftThree = null;
+    let aircraftRenderer = null;
+    let aircraftScene = null;
+    let aircraftCamera = null;
+    let aircraftModel = null;
+    let aircraftPropeller = null;
+    let aircraftFrame = 0;
+    let aircraftLastFrame = 0;
+    let aircraftResizeObserver = null;
+    let aircraftMode = "orbit";
+    let aircraftYaw = 0.65;
+    let aircraftPitch = 0.28;
+    let aircraftDistance = 11;
+    let aircraftTarget = null;
 
     function readSavedSettings() {
       const fallback = { quality: "saver", fog: 60, clouds: 35, detailRadiusKm: 0.1, terrain: true, cloudLayer: true };
@@ -744,23 +815,21 @@
       cancelSettings.hidden = true;
     }
 
-    function parseCoordinates(raw) {
-      const parts = String(raw).trim().split(/[,\s]+/).filter(Boolean);
-      if (parts.length !== 2) return null;
-      const lat = Number(parts[0]);
-      const lon = Number(parts[1]);
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
-      return { lat: Math.max(-85.0511, Math.min(85.0511, lat)), lon: wrapLongitude(lon) };
-    }
-
-    function goTo(lat, lon, label = "Selected location") {
+    function goTo(lat, lon, label = "Selected location", targetZoom = 8.4) {
       if (!map) return;
       const safeLat = Math.max(-85.0511, Math.min(85.0511, lat));
       const safeLon = wrapLongitude(lon);
-      coordinatesInput.value = fmt(safeLat) + ", " + fmt(safeLon);
-      map.flyTo({ center: [safeLon, safeLat], zoom: 10.2, pitch: 48, bearing: map.getBearing(), duration: 1900, essential: true });
+      map.flyTo({
+        center: [safeLon, safeLat],
+        zoom: Math.max(2, Math.min(PRESETS[settings.quality].mapMaxZoom, targetZoom)),
+        pitch: Math.min(48, PRESETS[settings.quality].maxPitch),
+        bearing: map.getBearing(),
+        duration: 1550,
+        essential: true
+      });
       if (marker) marker.setLngLat([safeLon, safeLat]);
-      setStatus("Flying to " + label + ". Local terrain and sharper tiles load as the camera arrives.", false);
+      setStatus("Flying to " + label + ". Terrain and airport detail update around the new view.", false);
+      scheduleMiniMapDraw();
     }
 
     async function requestMyLocation() {
@@ -821,41 +890,83 @@
       map.addSource("airports", {
         type: "geojson",
         data: { type: "FeatureCollection", features },
+        cluster: true,
+        clusterRadius: 42,
+        clusterMaxZoom: 5,
+        maxzoom: 14,
+        buffer: 64
       });
 
-      const circleLayers = [
-        { id: "airport-large-points", type: "large_airport", minzoom: 1.7, color: "#ffd27c", radius: 4.4 },
-        { id: "airport-medium-points", type: "medium_airport", minzoom: 3.0, color: "#84dff4", radius: 3.5 },
-        { id: "airport-small-points", type: "small_airport", minzoom: 6.0, color: "#d4e2ed", radius: 2.6 }
+      map.addLayer({
+        id: "airport-clusters",
+        type: "circle",
+        source: "airports",
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-color": ["step", ["get", "point_count"], "#65d8ee", 20, "#49a7cc", 150, "#286b93", 750, "#214d70"],
+          "circle-radius": ["step", ["get", "point_count"], 12, 20, 15, 150, 19, 750, 24],
+          "circle-stroke-color": "#e8faff",
+          "circle-stroke-width": 1.1,
+          "circle-opacity": 0.92
+        }
+      });
+      map.addLayer({
+        id: "airport-cluster-count",
+        type: "symbol",
+        source: "airports",
+        filter: ["has", "point_count"],
+        layout: {
+          "text-field": ["to-string", ["get", "point_count_abbreviated"]],
+          "text-font": ["Open Sans Semibold", "Arial Unicode MS Regular"],
+          "text-size": 10
+        },
+        paint: { "text-color": "#061b27", "text-halo-color": "#dffaff", "text-halo-width": 0.5 }
+      });
+      map.on("click", "airport-clusters", event => {
+        const feature = event.features && event.features[0];
+        if (!feature) return;
+        map.getSource("airports").getClusterExpansionZoom(feature.properties.cluster_id, (error, zoom) => {
+          if (error) return;
+          map.easeTo({ center: feature.geometry.coordinates, zoom: Math.min(zoom, PRESETS[settings.quality].mapMaxZoom) });
+        });
+      });
+      map.on("mouseenter", "airport-clusters", () => { map.getCanvas().style.cursor = "pointer"; });
+      map.on("mouseleave", "airport-clusters", () => { map.getCanvas().style.cursor = ""; });
+
+      const facilityLayers = [
+        { id: "airport-large-points", type: "large_airport", minzoom: 1.7, labelZoom: 6.2, color: "#ffd27c", radius: 4.4 },
+        { id: "airport-medium-points", type: "medium_airport", minzoom: 2.8, labelZoom: 7.2, color: "#84dff4", radius: 3.5 },
+        { id: "airport-small-points", type: "small_airport", minzoom: 5.2, labelZoom: 9.2, color: "#d4e2ed", radius: 2.6 },
+        { id: "airport-seaplane-points", type: "seaplane_base", minzoom: 6.0, labelZoom: 10.2, color: "#91d9c2", radius: 2.7 },
+        { id: "airport-heliport-points", type: "heliport", minzoom: 7.2, labelZoom: 11.3, color: "#aaa1ff", radius: 2.5 }
       ];
 
-      for (const item of circleLayers) {
+      for (const item of facilityLayers) {
+        const unclusteredFilter = ["all", ["!", ["has", "point_count"]], ["==", ["get", "t"], item.type]];
         map.addLayer({
           id: item.id,
           type: "circle",
           source: "airports",
           minzoom: item.minzoom,
-          filter: ["==", ["get", "t"], item.type],
+          filter: unclusteredFilter,
           paint: {
             "circle-radius": ["interpolate", ["linear"], ["zoom"], item.minzoom, item.radius * 0.7, item.minzoom + 5, item.radius * 1.25],
             "circle-color": item.color,
             "circle-stroke-color": "#09202c",
-            "circle-stroke-width": 1.2,
-            "circle-opacity": 0.96
+            "circle-stroke-width": 1.1,
+            "circle-opacity": 0.97
           }
         });
-
-        const labelMinZoom = item.type === "large_airport" ? 1.8 : item.type === "medium_airport" ? 3.6 : 6.8;
         map.addLayer({
           id: item.id + "-labels",
           type: "symbol",
           source: "airports",
-          minzoom: labelMinZoom,
-          filter: ["==", ["get", "t"], item.type],
+          minzoom: item.labelZoom,
+          filter: unclusteredFilter,
           layout: {
             "text-field": ["case", ["==", ["get", "i"], ""], ["get", "c"], ["get", "i"]],
             "text-font": ["Open Sans Semibold", "Arial Unicode MS Regular"],
-            "text-size": ["interpolate", ["linear"], ["zoom"], labelMinZoom, 8, labelMinZoom + 5, 11],
+            "text-size": ["interpolate", ["linear"], ["zoom"], item.labelZoom, 8, item.labelZoom + 5, 11],
             "text-offset": [0, 1.05],
             "text-anchor": "top",
             "text-max-width": 10,
@@ -869,10 +980,7 @@
             "text-halo-blur": 0.25
           }
         });
-      }
-
-      for (const layerId of circleLayers.map(item => item.id)) {
-        map.on("click", layerId, event => {
+        map.on("click", item.id, event => {
           const feature = event.features && event.features[0];
           if (!feature) return;
           const p = feature.properties || {};
@@ -881,7 +989,7 @@
           const kind = String(p.t || "airport").replaceAll("_", " ");
           const municipality = p.m ? "<br><span style='color:#9bb6c8'>" + escapeHtml(p.m) + "</span>" : "";
           const popupHtml = "<div style='min-width:190px;color:#eef7ff;background:#071722;padding:5px'>" +
-            "<div style='font-size:9px;color:#64def8;font-weight:900;letter-spacing:.12em'>AIRPORT · " + escapeHtml(code) + "</div>" +
+            "<div style='font-size:9px;color:#64def8;font-weight:900;letter-spacing:.12em'>AIRFIELD · " + escapeHtml(code) + "</div>" +
             "<strong style='display:block;margin-top:6px;font-size:13px'>" + escapeHtml(p.n || "Airport") + "</strong>" +
             municipality +
             "<div style='margin-top:8px;color:#a9bdcd;font-size:10px;text-transform:capitalize'>" +
@@ -891,18 +999,18 @@
             .setHTML(popupHtml)
             .addTo(map);
         });
-        map.on("mouseenter", layerId, () => { map.getCanvas().style.cursor = "pointer"; });
-        map.on("mouseleave", layerId, () => { map.getCanvas().style.cursor = ""; });
+        map.on("mouseenter", item.id, () => { map.getCanvas().style.cursor = "pointer"; });
+        map.on("mouseleave", item.id, () => { map.getCanvas().style.cursor = ""; });
       }
     }
 
     function parseAirportFeatures(csv) {
       let headers = null;
       const features = [];
-      const counts = { large_airport: 0, medium_airport: 0, small_airport: 0 };
+      const counts = { large_airport: 0, medium_airport: 0, small_airport: 0, heliport: 0, seaplane_base: 0 };
       csvRows(csv, row => {
         if (!headers) {
-          headers = Object.fromEntries(row.map((value, index) => [value.replace(/^\uFEFF/, ""), index]));
+          headers = Object.fromEntries(row.map((value, index) => [value.replace(/^\\uFEFF/, ""), index]));
           return;
         }
         const get = key => row[headers[key]] || "";
@@ -910,7 +1018,7 @@
         if (!(type in counts)) return;
         const lat = Number(get("latitude_deg"));
         const lon = Number(get("longitude_deg"));
-        if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85.0511 || Math.abs(lon) > 180) return;
+        if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
         features.push({
           type: "Feature",
           id: Number(get("id")) || undefined,
@@ -929,16 +1037,18 @@
       if (airportsLoaded || airportsLoading) return airportsLoading;
       airportsLoading = (async () => {
         try {
-          setStatus("Loading worldwide airport locations… this runs once after you zoom into a region.", false);
+          setStatus("Loading the worldwide airport and landing-facility register…", false);
           const response = await fetch(AIRPORTS_CSV, { mode: "cors", cache: "force-cache" });
           if (!response.ok) throw new Error("Airport dataset request failed (" + response.status + ").");
           const csv = await response.text();
           const result = parseAirportFeatures(csv);
           addAirportLayers(result.features);
+          airportFeatures = result.features;
           airportCount = result.features.length;
           airportsLoaded = true;
-          setStatus("Airports ready: " + airportCount.toLocaleString() + " public-domain locations from OurAirports. Large, medium and small fields appear as you zoom in; select a marker for details.", false);
+          setStatus("Worldwide register ready: " + airportCount.toLocaleString() + " listed active facilities, including airports, heliports and seaplane bases. Clusters expand as you zoom in.", false);
           updateReadouts();
+          scheduleMiniMapDraw();
           return true;
         } catch (error) {
           setStatus("The airport overlay could not be loaded. Satellite and terrain viewing will still work.", true);
@@ -950,7 +1060,7 @@
     }
 
     function maybeLoadAirports() {
-      if (map && map.getZoom() >= 2.3 && !airportsLoaded) loadAirports();
+      if (map && !airportsLoaded) loadAirports();
     }
 
     function attachMapEvents() {
@@ -1004,9 +1114,11 @@
           renderWorldCopies: false,
           attributionControl: { compact: true },
           fadeDuration: PRESETS[settings.quality].fade,
+          pixelRatio: Math.min(window.devicePixelRatio || 1, settings.quality === "high" ? 1.5 : 1.25),
+          maxTileCacheSize: settings.quality === "saver" ? 48 : settings.quality === "balanced" ? 96 : 160,
           refreshExpiredTiles: false,
           antialias: false,
-          canvasContextAttributes: { antialias: false, preserveDrawingBuffer: false },
+          canvasContextAttributes: { antialias: false, preserveDrawingBuffer: false, powerPreference: "high-performance" },
           style: {
             version: 8,
             glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
@@ -1053,26 +1165,21 @@
     cancelSettings.addEventListener("click", closeSettings);
     $("openSettings").addEventListener("click", () => { if (hasStarted) openSettings(); });
     $("myLocation").addEventListener("click", requestMyLocation);
-
-    $("teleportForm").addEventListener("submit", (event) => {
-      event.preventDefault();
-      if (!map) return;
-      const point = parseCoordinates(coordinatesInput.value);
-      if (!point) {
-        setStatus("Enter latitude, longitude. Example: 51.5072, -0.1276", true);
-        coordinatesInput.focus();
-        return;
-      }
-      goTo(point.lat, point.lon);
+    $("openAircraft").addEventListener("click", openAircraftPanel);
+    $("closeAircraft").addEventListener("click", closeAircraftPanel);
+    $("cameraMode").addEventListener("change", event => setAircraftMode(event.target.value));
+    $("expandMiniMap").addEventListener("click", () => setMiniMapExpanded(true));
+    $("closeMiniMap").addEventListener("click", () => setMiniMapExpanded(false));
+    $("minimapZoomOut").addEventListener("click", () => changeMapZoom(-1.5));
+    $("minimapZoomIn").addEventListener("click", () => changeMapZoom(1.5));
+    $("worldMiniMap").addEventListener("click", onMiniMapClick);
+    $("worldMiniMap").addEventListener("wheel", onMiniMapWheel, { passive: false });
+    window.addEventListener("resize", scheduleMiniMapDraw);
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && $("minimapPanel").classList.contains("expanded")) setMiniMapExpanded(false);
     });
 
-    document.querySelectorAll("[data-lat][data-lon]").forEach((button) => {
-      button.addEventListener("click", () => {
-        if (!map) return;
-        const label = button.textContent.replace(/^[^\p{L}\p{N}]+/u, "").trim();
-        goTo(Number(button.dataset.lat), Number(button.dataset.lon), label);
-      });
-    });
+
 
     syncControls();
     mapLoading.classList.add("done");
