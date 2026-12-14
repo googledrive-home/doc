@@ -11,6 +11,7 @@
   "F1 Simulator":"f1-simulator",
   "APEX Formula Racing":"apex-formula-racing","Gravel Rally Stage":"gravel-rally-stage",
   "FPV Drone Simulator":"fpv-drone-simulator",
+  "Flight Sim":"flight-sim",
   "8 Ball Pool":"pool-8-ball","Tennis Rally":"tennis-rally","Hockey":"hockey","Footy":"football-2d",
   "Reaction Game":"reaction-game","Click Test":"click-test","Neon Breaker":"neon-breaker",
   "Flappy Bird":"flappy-bird","Neon Snake":"neon-snake","Space Defender":"space-defender",
@@ -32,7 +33,7 @@
   if(title==="F1 Simulator")return "Racing";
   if(["Drift Arena","Open World Drive","APEX Formula Racing","Gravel Rally Stage","F1 Simulator"].includes(title))return "Racing";
   if(["Tennis Rally","Hockey","Footy","8 Ball Pool","Mini Golf 3D"].includes(title))return "Sports";
-  if(["Tank Arena","FPV Drone Simulator","Cube Engine","Open world"].includes(title))return "Simulation";
+  if(["Tank Arena","FPV Drone Simulator","Flight Sim","Cube Engine","Open world"].includes(title))return "Simulation";
   if(title==="Memory Match")return "Puzzle";
   return "Arcade";
  };
