@@ -4,518 +4,629 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#081521">
-  <meta name="description" content="Explore real-world satellite imagery and 3D terrain in Flight Sim. Teleport to any latitude and longitude.">
-  <title>Flight Sim · World Terrain</title>
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@^6.22.0/dist/maplibre-gl.css">
+  <meta name="description" content="Explore the whole Earth with on-demand satellite imagery, distance-based tile detail and optional 3D terrain.">
+  <title>Flight Sim · Global World Explorer</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.css">
   <style>
-    :root{color-scheme:dark;--ink:#eef7ff;--muted:#a9bdcd;--panel:#081722ed;--line:#9ac9df35;--cyan:#64def8;--gold:#f1ce85}
+    :root{color-scheme:dark;--ink:#eef7ff;--muted:#9eb5c8;--panel:#071722ef;--line:#9ac9df35;--cyan:#64def8;--gold:#f1ce85}
     *{box-sizing:border-box}
-    html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#9bbbd0;color:var(--ink);font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-    #map{position:absolute;inset:0;background:#9bbbd0}
+    html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#8db5cc;color:var(--ink);font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    button,input,select{font:inherit}
+    button{cursor:pointer}
+    #map{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,#1d4b68,#06121d 78%)}
     .maplibregl-ctrl-group{border:1px solid #d9f0ff30!important;background:#091a26e8!important;box-shadow:0 8px 24px #03101d55!important}
     .maplibregl-ctrl-group button{filter:invert(1);opacity:.9}
     .maplibregl-ctrl-attrib{background:#071722d9!important;color:#d9eaf3!important;border-radius:7px 0 0 0}
     .maplibregl-ctrl-attrib a{color:#aee8fa!important}
     .maplibregl-ctrl-scale{background:#071722c9!important;color:#fff!important;border-color:#e7f7ff!important}
-    .topbar{position:absolute;z-index:5;top:14px;left:14px;right:14px;display:flex;align-items:center;gap:10px;pointer-events:none}
-    .brand{display:flex;align-items:center;gap:10px;padding:9px 13px;border:1px solid var(--line);border-radius:13px;background:var(--panel);backdrop-filter:blur(16px);box-shadow:0 12px 34px #03101d55;pointer-events:auto}
-    .brand-mark{width:31px;height:31px;display:grid;place-items:center;border-radius:10px;background:linear-gradient(145deg,#6ce3f5,#276d8a);color:#061720;font-weight:1000;font-size:18px}
-    .brand-copy{line-height:1.05}.brand-copy strong{display:block;font-size:12px;letter-spacing:.13em}.brand-copy small{display:block;margin-top:5px;color:#91b2c5;font-size:8px;letter-spacing:.16em;font-weight:800}
+    .topbar{position:absolute;z-index:5;top:13px;left:13px;right:13px;display:flex;align-items:center;gap:8px;pointer-events:none}
+    .brand{display:flex;align-items:center;gap:9px;padding:8px 12px;border:1px solid var(--line);border-radius:13px;background:var(--panel);backdrop-filter:blur(15px);box-shadow:0 12px 34px #03101d55;pointer-events:auto}
+    .brand-mark{width:30px;height:30px;display:grid;place-items:center;border-radius:10px;background:linear-gradient(145deg,#6ce3f5,#276d8a);color:#061720;font-weight:1000;font-size:18px}
+    .brand-copy{line-height:1.05}.brand-copy strong{display:block;font-size:11px;letter-spacing:.13em}.brand-copy small{display:block;margin-top:5px;color:#91b2c5;font-size:8px;letter-spacing:.16em;font-weight:800}
     .top-spacer{flex:1}
-    .pill{padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--panel);backdrop-filter:blur(14px);color:#dff5ff;font-size:10px;font-weight:900;letter-spacing:.08em;pointer-events:auto;white-space:nowrap}
+    .top-btn,.pill{padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--panel);backdrop-filter:blur(14px);color:#dff5ff;font-size:10px;font-weight:900;letter-spacing:.04em;pointer-events:auto;white-space:nowrap}
+    .top-btn:hover{border-color:#64def8;background:#143447}
     .pill b{color:var(--cyan)}
-    .panel{position:absolute;z-index:6;top:78px;left:14px;width:min(345px,calc(100vw - 28px));padding:16px;border:1px solid #a9d8ed42;border-radius:17px;background:linear-gradient(145deg,#081a27f5,#0a1c2be8);backdrop-filter:blur(18px);box-shadow:0 22px 60px #03101d70}
-    .eyebrow{margin:0 0 7px;color:var(--cyan);font-size:9px;font-weight:1000;letter-spacing:.18em;text-transform:uppercase}
-    h1{margin:0;font-size:22px;letter-spacing:-.045em;line-height:1.1}
-    .intro{margin:7px 0 14px;color:#a9bdcd;font-size:11px;line-height:1.5}
-    .field-label{display:block;margin:0 0 7px;color:#c0d6e4;font-size:10px;font-weight:800;letter-spacing:.06em}
-    .coord-row{display:flex;gap:7px}
-    input{width:100%;min-width:0;height:41px;padding:0 11px;border:1px solid #9cc9df43;border-radius:10px;outline:none;background:#04121d;color:#f2fbff;font:700 12px ui-monospace,SFMono-Regular,Consolas,monospace}
-    input:focus{border-color:#64def8;box-shadow:0 0 0 3px #64def81c}
-    button{font:inherit;cursor:pointer}
-    .go{flex:0 0 auto;padding:0 14px;border:0;border-radius:10px;background:linear-gradient(135deg,#7be8f7,#48a9c8);color:#06202b;font-size:10px;font-weight:1000;letter-spacing:.09em}
-    .preset-title{margin:14px 0 7px;color:#91aebe;font-size:9px;font-weight:900;letter-spacing:.12em;text-transform:uppercase}
-    .presets{display:flex;flex-wrap:wrap;gap:6px}
-    .preset{padding:8px 9px;border:1px solid #a5d6eb2c;border-radius:9px;background:#163042;color:#d8edf7;font-size:10px;font-weight:800}
-    .preset:hover,.preset:focus-visible{border-color:#65dff7;background:#1c465b}
-    .divider{height:1px;margin:14px 0 11px;background:#a3cee022}
-    .specs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-    .spec{padding:9px 8px;border:1px solid #a5d6eb20;border-radius:10px;background:#ffffff07}
-    .spec small{display:block;color:#87a7b8;font-size:8px;font-weight:900;letter-spacing:.1em}
-    .spec b{display:block;margin-top:4px;color:#e5f6ff;font-size:12px}
-    .status{min-height:27px;margin-top:10px;color:#92b3c5;font-size:10px;line-height:1.4}
+    .search-panel{position:absolute;z-index:6;top:70px;left:13px;width:min(360px,calc(100vw - 26px));padding:13px;border:1px solid #a9d8ed42;border-radius:15px;background:linear-gradient(145deg,#081a27f5,#0a1c2be8);backdrop-filter:blur(18px);box-shadow:0 22px 60px #03101d70}
+    .search-head{display:flex;align-items:center;gap:9px;margin-bottom:9px}
+    .eyebrow{margin:0 0 6px;color:var(--cyan);font-size:9px;font-weight:1000;letter-spacing:.17em;text-transform:uppercase}
+    .search-title{font-size:14px;font-weight:900}
+    .search-row{display:flex;gap:6px}
+    input[type=text]{width:100%;min-width:0;height:39px;padding:0 10px;border:1px solid #9cc9df43;border-radius:9px;outline:none;background:#04121d;color:#f2fbff;font:700 12px ui-monospace,SFMono-Regular,Consolas,monospace}
+    input:focus,select:focus{border-color:#64def8;box-shadow:0 0 0 3px #64def81c;outline:none}
+    .go{flex:0 0 auto;padding:0 13px;border:0;border-radius:9px;background:linear-gradient(135deg,#7be8f7,#48a9c8);color:#06202b;font-size:10px;font-weight:1000;letter-spacing:.08em}
+    .presets{display:flex;gap:5px;flex-wrap:wrap;margin-top:9px}
+    .preset{padding:7px 8px;border:1px solid #a5d6eb2c;border-radius:8px;background:#163042;color:#d8edf7;font-size:9px;font-weight:800}
+    .preset:hover{border-color:#65dff7}
+    .status{min-height:19px;margin-top:8px;color:#92b3c5;font-size:9px;line-height:1.4}
     .status.error{color:#ffb3a8}
-    .bottom-left{position:absolute;z-index:5;left:14px;bottom:14px;display:flex;gap:7px;flex-wrap:wrap;max-width:calc(100vw - 28px);pointer-events:none}
-    .readout{padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--panel);backdrop-filter:blur(13px);box-shadow:0 8px 28px #03101d50;font-size:9px;color:#a9bdcd}
+    .bottom-left{position:absolute;z-index:5;left:13px;bottom:13px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100vw - 26px);pointer-events:none}
+    .readout{padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);backdrop-filter:blur(13px);box-shadow:0 8px 28px #03101d50;font-size:8px;color:#a9bdcd}
     .readout b{color:#effaff;font-size:10px}
-    .hint{position:absolute;z-index:5;right:14px;bottom:14px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--panel);backdrop-filter:blur(13px);color:#c3d7e3;font-size:9px;text-align:right;pointer-events:none}
+    .hint{position:absolute;z-index:5;right:13px;bottom:13px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);backdrop-filter:blur(13px);color:#c3d7e3;font-size:8px;text-align:right;pointer-events:none;line-height:1.5}
     .hint strong{color:var(--cyan)}
-    .loading{position:absolute;z-index:8;inset:0;display:grid;place-items:center;background:#091a26;transition:opacity .35s ease,visibility .35s ease}
-    .loading.done{opacity:0;visibility:hidden;pointer-events:none}
-    .loading-card{text-align:center}
-    .loader{width:34px;height:34px;margin:0 auto 13px;border:3px solid #6dddf42c;border-top-color:#6dddf4;border-radius:50%;animation:spin .8s linear infinite}
-    .loading-card strong{display:block;font-size:12px;letter-spacing:.16em}
-    .loading-card small{display:block;margin-top:6px;color:#8baabb;font-size:10px}
-    @keyframes spin{to{transform:rotate(360deg)}}
-    @media(max-width:620px){
-      .topbar{top:8px;left:8px;right:8px;gap:6px}.brand{padding:7px 9px}.brand-mark{width:28px;height:28px}.brand-copy strong{font-size:10px}.brand-copy small{font-size:7px}.pill{padding:8px 8px;font-size:8px}
-      .panel{top:62px;left:8px;width:min(330px,calc(100vw - 16px));padding:13px}.intro{font-size:10px}h1{font-size:20px}
-      .bottom-left{left:8px;bottom:8px}.hint{right:8px;bottom:8px;max-width:150px;font-size:8px}
+    #cloudVeil{position:absolute;z-index:3;inset:0;pointer-events:none;opacity:0;overflow:hidden;transition:opacity .45s ease;mix-blend-mode:screen}
+    #cloudVeil:before,#cloudVeil:after{content:"";position:absolute;inset:-8% -12% 20%;filter:blur(17px);will-change:transform;background:
+      radial-gradient(ellipse 16% 13% at 9% 74%,#f1fbffcc 0%,#d9edf486 45%,transparent 76%),
+      radial-gradient(ellipse 22% 18% at 26% 66%,#f4fbffb8 0%,#d4e9f17a 48%,transparent 77%),
+      radial-gradient(ellipse 17% 14% at 43% 75%,#f8fdffbf 0%,#e4f3f67a 44%,transparent 78%),
+      radial-gradient(ellipse 24% 16% at 63% 67%,#f5fbffb8 0%,#d6eaf477 48%,transparent 76%),
+      radial-gradient(ellipse 20% 14% at 82% 74%,#f2faffbf 0%,#d8edf47a 46%,transparent 78%),
+      radial-gradient(ellipse 17% 13% at 96% 65%,#f5fbffc4 0%,#d7ebf47a 48%,transparent 78%);
+      -webkit-mask-image:linear-gradient(to bottom,transparent 19%,#000 49%,#000 68%,transparent 93%);
+      mask-image:linear-gradient(to bottom,transparent 19%,#000 49%,#000 68%,transparent 93%);
     }
-    @media(max-height:620px){.panel{top:60px;padding:11px}.intro{margin:5px 0 9px}.preset-title{margin-top:9px}.divider{margin:9px 0}.specs{gap:4px}.spec{padding:6px}}
+    #cloudVeil:before{animation:cloud-drift-a 115s linear infinite alternate}
+    #cloudVeil:after{inset:5% -20% 15%;opacity:.55;transform:scale(1.15);animation:cloud-drift-b 165s linear infinite alternate;background:
+      radial-gradient(ellipse 19% 14% at 15% 64%,#f4fbffab 0%,#d7ebf46b 48%,transparent 78%),
+      radial-gradient(ellipse 23% 17% at 38% 72%,#eef9ffb0 0%,#d8edf475 46%,transparent 78%),
+      radial-gradient(ellipse 18% 13% at 57% 63%,#f8fdffad 0%,#d8ebf478 50%,transparent 78%),
+      radial-gradient(ellipse 24% 17% at 78% 71%,#f5fbffab 0%,#d4e9f477 48%,transparent 78%);
+      -webkit-mask-image:linear-gradient(to bottom,transparent 24%,#000 52%,#000 68%,transparent 91%);
+      mask-image:linear-gradient(to bottom,transparent 24%,#000 52%,#000 68%,transparent 91%);
+    }
+    @keyframes cloud-drift-a{from{transform:translate3d(-2%,0,0)}to{transform:translate3d(3%,2%,0)}}
+    @keyframes cloud-drift-b{from{transform:translate3d(3%,1%,0) scale(1.15)}to{transform:translate3d(-3%,0,0) scale(1.15)}}
+    .launch-screen{position:absolute;z-index:20;inset:0;display:grid;place-items:center;padding:18px;background:radial-gradient(ellipse at 50% 32%,#153c51dc,#06111df4 66%);backdrop-filter:blur(17px)}
+    .launch-card{width:min(740px,100%);max-height:calc(100dvh - 36px);overflow:auto;padding:clamp(17px,3vw,27px);border:1px solid #9acfe54c;border-radius:20px;background:linear-gradient(145deg,#0c2231f7,#071520f7);box-shadow:0 28px 90px #0009}
+    .hero-line{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+    .hero-title{margin:0;font-size:clamp(24px,4vw,35px);letter-spacing:-.055em;line-height:1.03}
+    .hero-copy{max-width:560px;margin:9px 0 17px;color:#a9c0d0;font-size:11px;line-height:1.55}
+    .global-tag{flex:0 0 auto;padding:7px 9px;border:1px solid #6fdcf64a;border-radius:8px;color:#8fe9fc;font-size:9px;font-weight:1000;letter-spacing:.12em}
+    .section-label{margin:14px 0 8px;color:#9bb6c8;font-size:9px;font-weight:1000;letter-spacing:.15em;text-transform:uppercase}
+    .quality-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+    .quality-option{position:relative;display:block;min-width:0;padding:11px;border:1px solid #9acfe52b;border-radius:12px;background:#ffffff07;cursor:pointer}
+    .quality-option:has(input:checked){border-color:#68dff6;background:linear-gradient(145deg,#174055,#102d3c);box-shadow:inset 0 0 0 1px #68dff633}
+    .quality-option input{position:absolute;top:10px;right:10px;accent-color:#64def8}
+    .quality-option strong{display:block;padding-right:20px;font-size:11px}
+    .quality-option small{display:block;margin-top:6px;color:#9cb5c7;font-size:9px;line-height:1.45}
+    .option-cap{display:inline-block;margin-top:8px;color:#71dcee;font-size:8px;font-weight:900;letter-spacing:.1em}
+    .tuning-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .tune{padding:11px;border:1px solid #9acfe526;border-radius:11px;background:#ffffff05}
+    .tune-head{display:flex;justify-content:space-between;gap:8px;align-items:center}
+    .tune label{color:#d6e9f4;font-size:10px;font-weight:900}
+    .tune output{color:var(--cyan);font:800 10px ui-monospace,monospace}
+    input[type=range]{width:100%;margin:10px 0 0;accent-color:#64def8}
+    .toggle-line{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:9px;color:#bcd0dc;font-size:10px}
+    .toggle-line input{accent-color:#64def8}
+    .guard-note{margin:12px 0 0;padding:9px 10px;border-left:2px solid #6edcf2;background:#ffffff08;color:#a9c0ce;font-size:9px;line-height:1.5}
+    .launch-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+    .secondary,.primary{min-height:39px;padding:0 14px;border-radius:9px;font-size:10px;font-weight:1000;letter-spacing:.07em}
+    .secondary{border:1px solid #9acfe53b;background:#142c3b;color:#d4e8f4}
+    .primary{border:0;background:linear-gradient(135deg,#7be8f7,#48a9c8);color:#06202b;box-shadow:0 7px 20px #39c5e52b}
+    .primary:disabled{opacity:.55;cursor:wait}
+    .launch-screen.hidden{display:none}
+    .map-loading{position:absolute;z-index:12;inset:0;display:grid;place-items:center;background:#081722e8;transition:opacity .35s ease,visibility .35s ease}
+    .map-loading.done{opacity:0;visibility:hidden;pointer-events:none}
+    .load-inner{text-align:center}
+    .loader{width:32px;height:32px;margin:0 auto 12px;border:3px solid #6dddf42c;border-top-color:#6dddf4;border-radius:50%;animation:spin .8s linear infinite}
+    .load-inner strong{display:block;font-size:11px;letter-spacing:.16em}
+    .load-inner small{display:block;margin-top:6px;color:#8baabb;font-size:9px}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    @media(max-width:650px){
+      .topbar{top:7px;left:7px;right:7px;gap:5px}.brand{padding:6px 7px;gap:7px}.brand-mark{width:26px;height:26px}.brand-copy strong{font-size:9px}.brand-copy small{font-size:6px}.top-btn,.pill{padding:7px 7px;font-size:8px}
+      .search-panel{top:56px;left:7px;width:min(330px,calc(100vw - 14px));padding:10px}
+      .bottom-left{left:7px;bottom:7px;gap:4px}.readout{padding:7px 8px}.hint{right:7px;bottom:7px;max-width:130px;font-size:7px}
+      .quality-grid{grid-template-columns:1fr}.quality-option{padding:9px}.quality-option small{margin-top:3px}.option-cap{margin-top:4px}
+      .launch-screen{padding:8px}.launch-card{max-height:calc(100dvh - 16px);padding:15px;border-radius:15px}
+    }
+    @media(max-width:420px){.pill{display:none}.tuning-grid{grid-template-columns:1fr}.hero-title{font-size:25px}.global-tag{font-size:7px}}
+    @media(prefers-reduced-motion:reduce){#cloudVeil:before,#cloudVeil:after{animation:none}.loader{animation-duration:2s}}
   </style>
 </head>
 <body>
-  <div id="map" aria-label="Interactive 3D satellite terrain map"></div>
+  <div id="map" aria-label="Global satellite map and 3D terrain explorer"></div>
+  <div id="cloudVeil" aria-hidden="true"></div>
 
   <div class="topbar">
     <div class="brand">
       <div class="brand-mark">✈</div>
-      <div class="brand-copy"><strong>FLIGHT SIM</strong><small>WORLD TERRAIN SCOUT</small></div>
+      <div class="brand-copy"><strong>FLIGHT SIM</strong><small>GLOBAL WORLD EXPLORER</small></div>
     </div>
     <div class="top-spacer"></div>
-    <div class="pill"><b>3D</b> TERRAIN</div>
-    <div class="pill"><b>30 MI</b> AREA LOCK</div>
+    <div class="pill"><b id="projectionBadge">GLOBE</b></div>
+    <button class="top-btn" id="myLocation">◎ MY LOCATION</button>
+    <button class="top-btn" id="openSettings">⚙ SETTINGS</button>
   </div>
 
-  <section class="panel" aria-label="Location teleport controls">
-    <p class="eyebrow">WORLD TELEPORT</p>
-    <h1>Choose your scenery.</h1>
-    <p class="intro">Jump anywhere on Earth by entering latitude, longitude. The active terrain window stays clipped to a 30-mile radius.</p>
+  <section class="search-panel" aria-label="World location search">
+    <div class="search-head">
+      <div><p class="eyebrow">WORLD TELEPORT</p><div class="search-title">Go anywhere on Earth</div></div>
+    </div>
     <form id="teleportForm">
-      <label class="field-label" for="coordinates">LATITUDE, LONGITUDE</label>
-      <div class="coord-row">
-        <input id="coordinates" name="coordinates" value="46.8523, -121.7603" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Latitude, longitude">
-        <button class="go" type="submit">TELEPORT ↗</button>
+      <div class="search-row">
+        <input id="coordinates" type="text" value="46.8523, -121.7603" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Latitude, longitude" placeholder="Latitude, longitude">
+        <button class="go" type="submit">GO ↗</button>
       </div>
     </form>
-    <div class="preset-title">Quick destinations</div>
     <div class="presets">
       <button class="preset" type="button" data-lat="46.8523" data-lon="-121.7603">⛰ Rainier</button>
       <button class="preset" type="button" data-lat="45.8326" data-lon="6.8652">🏔 Alps</button>
-      <button class="preset" type="button" data-lat="36.1069" data-lon="-112.1129">🏜 Grand Canyon</button>
+      <button class="preset" type="button" data-lat="36.1069" data-lon="-112.1129">🏜 Canyon</button>
+      <button class="preset" type="button" data-lat="51.5072" data-lon="-0.1276">⌂ London</button>
+      <button class="preset" type="button" data-lat="35.6762" data-lon="139.6503">✦ Tokyo</button>
     </div>
-    <div class="divider"></div>
-    <div class="specs">
-      <div class="spec"><small>HEIGHT DATA</small><b>Terrarium</b></div>
-      <div class="spec"><small>DETAIL CAP</small><b>Zoom 13</b></div>
-      <div class="spec"><small>RELIEF</small><b>1.3×</b></div>
-    </div>
-    <div id="status" class="status" role="status" aria-live="polite">Initialising satellite and elevation tiles…</div>
+    <div id="status" class="status" role="status" aria-live="polite">Choose performance settings to start exploring.</div>
   </section>
 
   <div class="bottom-left">
-    <div class="readout">ACTIVE AREA<br><b id="activeCoords">46.8523°, -121.7603°</b></div>
-    <div class="readout">CAMERA ZOOM<br><b id="zoomReadout">—</b></div>
-    <div class="readout">RENDER WINDOW<br><b>30 mi / 48.3 km radius</b></div>
+    <div class="readout">CENTRE<br><b id="activeCoords">46.8523°, -121.7603°</b></div>
+    <div class="readout">ZOOM<br><b id="zoomReadout">WORLD</b></div>
+    <div class="readout">QUALITY<br><b id="qualityReadout">BALANCED</b></div>
+    <div class="readout">3D RELIEF<br><b id="terrainReadout">READY ON ZOOM</b></div>
   </div>
-  <div class="hint"><strong>DRAG</strong> pan · <strong>RIGHT-DRAG</strong> tilt<br><strong>SCROLL</strong> zoom · compass to reset</div>
+  <div class="hint"><strong>DRAG</strong> rotate · <strong>SCROLL</strong> zoom<br><strong>RIGHT-DRAG</strong> tilt · zoom in for detail</div>
 
-  <div class="loading" id="loading">
-    <div class="loading-card"><div class="loader"></div><strong>BUILDING YOUR WORLD</strong><small>Loading terrain mesh and satellite imagery</small></div>
+  <div class="map-loading done" id="mapLoading">
+    <div class="load-inner"><div class="loader"></div><strong>LOADING VISIBLE AREA</strong><small>Only tiles around your view are requested</small></div>
   </div>
+
+  <section class="launch-screen" id="launchScreen" aria-label="Flight Sim performance settings">
+    <div class="launch-card">
+      <div class="hero-line">
+        <div>
+          <p class="eyebrow">FLIGHT SIM · WORLD SYSTEM</p>
+          <h1 class="hero-title" id="launchTitle">The whole planet.<br>Detail only where you look.</h1>
+        </div>
+        <span class="global-tag">GLOBAL MAP</span>
+      </div>
+      <p class="hero-copy" id="launchCopy">Start with a lightweight 3D globe. Satellite and elevation tiles are requested around the current view only; zoom into a region to unlock local terrain detail. Pick a performance profile before entering.</p>
+
+      <div class="section-label">1 · Choose your performance budget</div>
+      <div class="quality-grid">
+        <label class="quality-option">
+          <input type="radio" name="quality" value="saver">
+          <strong>🛡 Saver</strong>
+          <small>Lowest tile detail and fewer distance levels. Best starting point for older laptops or integrated graphics.</small>
+          <span class="option-cap">TILE CAP · 10</span>
+        </label>
+        <label class="quality-option">
+          <input type="radio" name="quality" value="balanced" checked>
+          <strong>✦ Balanced</strong>
+          <small>Good clarity with a controlled tile budget. Recommended for most browsers.</small>
+          <span class="option-cap">TILE CAP · 12</span>
+        </label>
+        <label class="quality-option">
+          <input type="radio" name="quality" value="high">
+          <strong>◈ High detail</strong>
+          <small>Uses the maximum available tile detail and a wider distance LOD range. Choose only on capable devices.</small>
+          <span class="option-cap">TILE CAP · 13</span>
+        </label>
+      </div>
+
+      <div class="section-label">2 · Atmosphere and terrain</div>
+      <div class="tuning-grid">
+        <div class="tune">
+          <div class="tune-head"><label for="fogRange">Distance fog</label><output id="fogValue">60%</output></div>
+          <input id="fogRange" type="range" min="0" max="100" value="60">
+          <div class="toggle-line"><span>Haze increases toward the horizon</span><span>🌫</span></div>
+        </div>
+        <div class="tune">
+          <div class="tune-head"><label for="cloudRange">Cloud banks</label><output id="cloudValue">35%</output></div>
+          <input id="cloudRange" type="range" min="0" max="100" value="35">
+          <div class="toggle-line"><span>Soft drifting clouds over distant views</span><span>☁</span></div>
+        </div>
+      </div>
+      <div class="toggle-line"><label for="terrainToggle">Enable 3D terrain when zoomed into a region</label><input id="terrainToggle" type="checkbox" checked></div>
+      <div class="toggle-line"><label for="cloudToggle">Show atmospheric cloud layer</label><input id="cloudToggle" type="checkbox" checked></div>
+      <p class="guard-note"><strong>Performance guard:</strong> the map does not download a detailed planet-sized image. It uses a globe at world scale, requests visible tiles as you move, caps source detail by your selected profile, and enables elevation mesh only after you zoom into a region. These limits reduce load but cannot guarantee compatibility with every device.</p>
+
+      <div class="launch-actions">
+        <button class="secondary" id="cancelSettings" hidden>BACK TO MAP</button>
+        <button class="primary" id="startButton">ENTER WORLD ↗</button>
+      </div>
+    </div>
+  </section>
 
   <script type="module">
-    import * as maplibregl from "https://unpkg.com/maplibre-gl@^6.22.0/dist/maplibre-gl.mjs";
+    import * as maplibregl from "https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.mjs";
 
-    const START = { lat: 46.8523, lon: -121.7603, label: "Mount Rainier" };
-    const RADIUS_METRES = 48280.32;
+    const START = { lat: 46.8523, lon: -121.7603 };
     const SKY = "#9bbbd0";
-    const EARTH_RADIUS = 6378137;
-    const WORLD_METRES = 2 * Math.PI * EARTH_RADIUS;
-    const MAX_MERCATOR_LAT = 85.05112878;
-    let activeCenter = [START.lon, START.lat];
-    let activeLabel = START.label;
-    let map;
-    let centreMarker;
+    const LOCAL_ZOOM_ON = 4.6;
+    const LOCAL_ZOOM_OFF = 3.7;
+    const PRESETS = {
+      saver:    { label: "SAVER",    maxZoom: 10, lodLevels: 1.8, tileRatio: 1.45, maxPitch: 48, exaggeration: 1.15, fade: 0 },
+      balanced: { label: "BALANCED", maxZoom: 12, lodLevels: 2.5, tileRatio: 1.8, maxPitch: 62, exaggeration: 1.3, fade: 100 },
+      high:     { label: "HIGH",     maxZoom: 13, lodLevels: 3.5, tileRatio: 2.5, maxPitch: 75, exaggeration: 1.3, fade: 150 }
+    };
 
-    const statusNode = document.getElementById("status");
-    const loadingNode = document.getElementById("loading");
-    const coordsInput = document.getElementById("coordinates");
-    const activeCoordsNode = document.getElementById("activeCoords");
-    const zoomReadoutNode = document.getElementById("zoomReadout");
+    const $ = (id) => document.getElementById(id);
+    const launchScreen = $("launchScreen");
+    const startButton = $("startButton");
+    const cancelSettings = $("cancelSettings");
+    const mapLoading = $("mapLoading");
+    const statusNode = $("status");
+    const coordinatesInput = $("coordinates");
+    const cloudVeil = $("cloudVeil");
+    let settings = readSavedSettings();
+    let map = null;
+    let marker = null;
+    let localMode = false;
+    let hasStarted = false;
+    let maplibreReady = false;
+    let lastErrorAt = 0;
+    let settingsMode = false;
 
-    function setStatus(message, isError) {
+    function readSavedSettings() {
+      const fallback = { quality: "balanced", fog: 60, clouds: 35, terrain: true, cloudLayer: true };
+      try {
+        const saved = JSON.parse(localStorage.getItem("flightSimWorldSettings") || "null");
+        if (!saved || typeof saved !== "object") return fallback;
+        return {
+          quality: PRESETS[saved.quality] ? saved.quality : fallback.quality,
+          fog: Number.isFinite(saved.fog) ? Math.max(0, Math.min(100, saved.fog)) : fallback.fog,
+          clouds: Number.isFinite(saved.clouds) ? Math.max(0, Math.min(100, saved.clouds)) : fallback.clouds,
+          terrain: saved.terrain !== false,
+          cloudLayer: saved.cloudLayer !== false
+        };
+      } catch (_) { return fallback; }
+    }
+
+    function saveSettings() {
+      try { localStorage.setItem("flightSimWorldSettings", JSON.stringify(settings)); } catch (_) {}
+    }
+
+    function readControls() {
+      const checked = document.querySelector('input[name="quality"]:checked');
+      return {
+        quality: checked && PRESETS[checked.value] ? checked.value : "balanced",
+        fog: Number($("fogRange").value),
+        clouds: Number($("cloudRange").value),
+        terrain: $("terrainToggle").checked,
+        cloudLayer: $("cloudToggle").checked
+      };
+    }
+
+    function syncControls() {
+      const radio = document.querySelector('input[name="quality"][value="' + settings.quality + '"]');
+      if (radio) radio.checked = true;
+      $("fogRange").value = String(settings.fog);
+      $("cloudRange").value = String(settings.clouds);
+      $("terrainToggle").checked = settings.terrain;
+      $("cloudToggle").checked = settings.cloudLayer;
+      updateSliderLabels();
+    }
+
+    function updateSliderLabels() {
+      $("fogValue").textContent = $("fogRange").value + "%";
+      $("cloudValue").textContent = $("cloudRange").value + "%";
+    }
+
+    function setStatus(message, error = false) {
       statusNode.textContent = message;
-      statusNode.classList.toggle("error", Boolean(isError));
+      statusNode.classList.toggle("error", Boolean(error));
     }
 
-    function fmt(value) {
-      return Number(value).toFixed(4);
-    }
+    function fmt(value) { return Number(value).toFixed(4); }
 
     function wrapLongitude(lon) {
       return ((lon + 180) % 360 + 360) % 360 - 180;
     }
 
-    function clampLatitude(lat) {
-      return Math.max(-MAX_MERCATOR_LAT, Math.min(MAX_MERCATOR_LAT, lat));
-    }
-
-    function mercator(lon, lat) {
-      const safeLat = clampLatitude(lat) * Math.PI / 180;
-      return {
-        x: EARTH_RADIUS * lon * Math.PI / 180,
-        y: EARTH_RADIUS * Math.log(Math.tan(Math.PI / 4 + safeLat / 2))
-      };
-    }
-
-    function tileTouchesActiveRadius(z, x, y) {
-      const n = Math.pow(2, z);
-      if (!Number.isFinite(n) || z < 0 || z > 24 || !Number.isFinite(x) || !Number.isFinite(y)) return false;
-      const tileX = ((x % n) + n) % n;
-      const tileSize = WORLD_METRES / n;
-      const left = -WORLD_METRES / 2 + tileX * tileSize;
-      const right = left + tileSize;
-      const top = WORLD_METRES / 2 - y * tileSize;
-      const bottom = top - tileSize;
-      const centre = mercator(activeCenter[0], activeCenter[1]);
-      const projectedRadius = RADIUS_METRES / Math.max(0.01, Math.cos(activeCenter[1] * Math.PI / 180));
-      let closestSquared = Infinity;
-
-      // Check adjacent wrapped worlds so a 30-mile area also works at the date line.
-      for (const wrap of [-WORLD_METRES, 0, WORLD_METRES]) {
-        const cx = centre.x + wrap;
-        const nearestX = Math.max(left, Math.min(right, cx));
-        const nearestY = Math.max(bottom, Math.min(top, centre.y));
-        const dx = cx - nearestX;
-        const dy = centre.y - nearestY;
-        closestSquared = Math.min(closestSquared, dx * dx + dy * dy);
+    function setProjectionAndTerrain() {
+      if (!map || !map.isStyleLoaded()) return;
+      const zoom = map.getZoom();
+      if (!localMode && zoom >= LOCAL_ZOOM_ON) {
+        localMode = true;
+        map.setProjection({ type: "mercator" });
+        map.setMaxPitch(PRESETS[settings.quality].maxPitch);
+        applyTerrain();
+        $("projectionBadge").textContent = "REGION";
+        $("terrainReadout").textContent = settings.terrain ? "3D ACTIVE" : "OFF";
+        setStatus("Regional view: elevation mesh and local detail are now active.", false);
+        map.easeTo({ pitch: Math.min(54, PRESETS[settings.quality].maxPitch), duration: 650 });
+      } else if (localMode && zoom <= LOCAL_ZOOM_OFF) {
+        localMode = false;
+        map.setTerrain(null);
+        removeHillshade();
+        map.setProjection({ type: "globe" });
+        $("projectionBadge").textContent = "GLOBE";
+        $("terrainReadout").textContent = "READY ON ZOOM";
+        map.easeTo({ pitch: 0, duration: 650 });
+        setStatus("Global view: elevation mesh paused. Only visible satellite tiles are being requested.", false);
       }
-      return closestSquared <= projectedRadius * projectedRadius;
+      updateReadouts();
+      updateAtmosphere();
     }
 
-    const transparentTileBase64 = "iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAABFUlEQVR42u3BMQEAAADCoPVP7WsIoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAeAMBPAAB2ClDBAAAAABJRU5ErkJggg==";
-    const transparentBinary = atob(transparentTileBase64);
-    const transparentTile = new Uint8Array(transparentBinary.length);
-    for (let i = 0; i < transparentBinary.length; i++) transparentTile[i] = transparentBinary.charCodeAt(i);
-    const transparentTileBuffer = transparentTile.buffer;
-
-    // This protocol rejects out-of-radius tile traffic before it reaches either public tile server.
-    maplibregl.addProtocol("radius", async (params, abortController) => {
-      const path = params.url.slice("radius://".length).split("/");
-      const kind = path[0];
-      const z = Number(path[1]);
-      const x = Number(path[2]);
-      const y = Number(String(path[3] || "").replace(".png", ""));
-      if ((kind !== "imagery" && kind !== "elevation") || !tileTouchesActiveRadius(z, x, y)) {
-        return { data: transparentTileBuffer.slice(0) };
-      }
-
-      let remoteUrl;
-      if (kind === "imagery") {
-        remoteUrl = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + z + "/" + y + "/" + x;
-      } else {
-        remoteUrl = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + z + "/" + x + "/" + y + ".png";
-      }
-
-      const response = await fetch(remoteUrl, { mode: "cors", signal: abortController.signal });
-      if (!response.ok) throw new Error("Tile request failed (" + response.status + ")");
-      return { data: await response.arrayBuffer() };
-    });
-
-    function boundsFor(center) {
-      const lon = center[0];
-      const lat = center[1];
-      const latDelta = RADIUS_METRES / 111320;
-      const lonDelta = Math.min(180, RADIUS_METRES / (111320 * Math.max(0.02, Math.cos(lat * Math.PI / 180))));
-      return [
-        [lon - lonDelta, Math.max(-MAX_MERCATOR_LAT, lat - latDelta)],
-        [lon + lonDelta, Math.min(MAX_MERCATOR_LAT, lat + latDelta)]
-      ];
-    }
-
-    function destinationPoint(center, distance, bearingDegrees) {
-      const angular = distance / EARTH_RADIUS;
-      const bearing = bearingDegrees * Math.PI / 180;
-      const lat1 = center[1] * Math.PI / 180;
-      const lon1 = center[0] * Math.PI / 180;
-      const lat2 = Math.asin(Math.sin(lat1) * Math.cos(angular) + Math.cos(lat1) * Math.sin(angular) * Math.cos(bearing));
-      const lon2 = lon1 + Math.atan2(Math.sin(bearing) * Math.sin(angular) * Math.cos(lat1), Math.cos(angular) - Math.sin(lat1) * Math.sin(lat2));
-      let lon = lon2 * 180 / Math.PI;
-      // Keep the ring in the same unwrapped world copy as its centre.
-      while (lon - center[0] > 180) lon -= 360;
-      while (lon - center[0] < -180) lon += 360;
-      return [lon, lat2 * 180 / Math.PI];
-    }
-
-    function surfaceDistance(a, b) {
-      const radians = Math.PI / 180;
-      const lat1 = a[1] * radians;
-      const lat2 = b[1] * radians;
-      const dLat = (b[1] - a[1]) * radians;
-      const dLon = (b[0] - a[0]) * radians;
-      const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-      return 2 * EARTH_RADIUS * Math.asin(Math.min(1, Math.sqrt(h)));
-    }
-
-    function unwrapNear(lon, reference) {
-      while (lon - reference > 180) lon -= 360;
-      while (lon - reference < -180) lon += 360;
-      return lon;
-    }
-
-    function radiusGeometry(center) {
-      const circle = [];
-      for (let bearing = 0; bearing <= 360; bearing += 5) {
-        circle.push(destinationPoint(center, RADIUS_METRES, bearing));
-      }
-
-      // The mask rectangle follows the visible viewport, but is always large enough
-      // to contain the entire radius. This avoids a world-spanning polygon at the date line.
-      const latDelta = RADIUS_METRES / 111320;
-      const lonDelta = RADIUS_METRES / (111320 * Math.max(0.02, Math.cos(center[1] * Math.PI / 180)));
-      let halfLat = latDelta * 1.35 + 0.08;
-      let halfLon = lonDelta * 1.35 + 0.08;
-
-      if (map && map.loaded() && surfaceDistance(center, [map.getCenter().lng, map.getCenter().lat]) < RADIUS_METRES * 5) {
-        const view = map.getBounds();
-        const west = unwrapNear(view.getWest(), center[0]);
-        let east = unwrapNear(view.getEast(), center[0]);
-        if (east < west) east += 360;
-        halfLon = Math.max(halfLon, Math.abs(west - center[0]) * 1.08, Math.abs(east - center[0]) * 1.08);
-        halfLat = Math.max(halfLat, Math.abs(view.getSouth() - center[1]) * 1.08, Math.abs(view.getNorth() - center[1]) * 1.08);
-      }
-
-      const south = Math.max(-MAX_MERCATOR_LAT, center[1] - halfLat);
-      const north = Math.min(MAX_MERCATOR_LAT, center[1] + halfLat);
-      const worldRing = [
-        [center[0] - halfLon, south],
-        [center[0] + halfLon, south],
-        [center[0] + halfLon, north],
-        [center[0] - halfLon, north],
-        [center[0] - halfLon, south]
-      ];
-
-      return {
-        type: "FeatureCollection",
-        features: [
-          // Bearings progress clockwise from north, so this is the correctly wound inner hole.
-          { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [worldRing, circle] } },
-          { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: circle } }
-        ]
-      };
-    }
-
-    function updateRadiusOverlay() {
-      const source = map.getSource("radius-overlay");
-      if (source) source.setData(radiusGeometry(activeCenter));
-    }
-
-    function setFog() {
-      // MapLibre GL JS v6 configures terrain distance fog through setSky().
-      // The fog colour matches the outer fade so the 30-mile edge blends into the sky.
-      map.setSky({
-        "sky-color": SKY,
-        "sky-horizon-blend": 0.22,
-        "horizon-color": SKY,
-        "horizon-fog-blend": 0.82,
-        "fog-color": SKY,
-        "fog-ground-blend": 0.7
-      });
-    }
-
-    function addLocalSources() {
-      map.addSource("elevation", {
-        type: "raster-dem",
-        tiles: ["radius://elevation/{z}/{x}/{y}.png"],
-        tileSize: 256,
-        maxzoom: 13,
-        encoding: "terrarium",
-        attribution: 'Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a>'
-      });
-      map.addSource("imagery", {
+    function addWorldSources() {
+      const profile = PRESETS[settings.quality];
+      map.addSource("satellite", {
         type: "raster",
-        tiles: ["radius://imagery/{z}/{x}/{y}"],
+        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
         tileSize: 256,
-        maxzoom: 13,
+        minzoom: 0,
+        maxzoom: profile.maxZoom,
         attribution: 'Imagery: <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri, Maxar, Earthstar Geographics and the GIS User Community</a>'
       });
+      map.addSource("elevation", {
+        type: "raster-dem",
+        tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        minzoom: 0,
+        maxzoom: profile.maxZoom,
+        encoding: "terrarium",
+        attribution: 'Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles (Terrarium)</a>'
+      });
       map.addLayer({
-        id: "satellite",
+        id: "satellite-layer",
         type: "raster",
-        source: "imagery",
-        paint: { "raster-opacity": 1, "raster-fade-duration": 180 }
+        source: "satellite",
+        paint: { "raster-opacity": 1, "raster-fade-duration": profile.fade }
       });
-      map.addLayer({
-        id: "terrain-hillshade",
-        type: "hillshade",
-        source: "elevation",
-        paint: {
-          "hillshade-exaggeration": 0.16,
-          "hillshade-shadow-color": "#172c32",
-          "hillshade-highlight-color": "#f5f1df",
-          "hillshade-accent-color": "#526b70"
-        }
-      });
-      map.setTerrain({ source: "elevation", exaggeration: 1.3 });
-      if (map.getLayer("radius-mask")) map.moveLayer("radius-mask");
-      if (map.getLayer("radius-edge")) map.moveLayer("radius-edge");
-      setFog();
+      map.setSourceTileLodParams(profile.lodLevels, profile.tileRatio, "satellite");
+      map.setSourceTileLodParams(profile.lodLevels, profile.tileRatio, "elevation");
     }
 
-    function rebuildLocalSources() {
-      // Removing and recreating the two sources clears the old location's tile cache.
+    function removeHillshade() {
+      if (map && map.getLayer("terrain-hillshade")) map.removeLayer("terrain-hillshade");
+    }
+
+    function applyTerrain() {
+      if (!map || !map.isStyleLoaded() || !localMode || !settings.terrain) {
+        if (map) map.setTerrain(null);
+        removeHillshade();
+        $("terrainReadout").textContent = settings.terrain ? "READY ON ZOOM" : "OFF";
+        return;
+      }
+      map.setTerrain({ source: "elevation", exaggeration: PRESETS[settings.quality].exaggeration });
+      if (!map.getLayer("terrain-hillshade")) {
+        map.addLayer({
+          id: "terrain-hillshade",
+          type: "hillshade",
+          source: "elevation",
+          paint: {
+            "hillshade-exaggeration": 0.13,
+            "hillshade-shadow-color": "#172c32",
+            "hillshade-highlight-color": "#f5f1df",
+            "hillshade-accent-color": "#526b70"
+          }
+        });
+      }
+      $("terrainReadout").textContent = "3D ACTIVE";
+    }
+
+    function rebuildSourcesForQuality() {
+      if (!map || !map.isStyleLoaded()) return;
       map.setTerrain(null);
-      if (map.getLayer("terrain-hillshade")) map.removeLayer("terrain-hillshade");
-      if (map.getLayer("satellite")) map.removeLayer("satellite");
-      if (map.getSource("imagery")) map.removeSource("imagery");
+      removeHillshade();
+      if (map.getLayer("satellite-layer")) map.removeLayer("satellite-layer");
+      if (map.getSource("satellite")) map.removeSource("satellite");
       if (map.getSource("elevation")) map.removeSource("elevation");
-      addLocalSources();
+      addWorldSources();
+      if (localMode) applyTerrain();
+    }
+
+    function updateAtmosphere() {
+      if (!map || !map.isStyleLoaded()) return;
+      const fog = settings.fog / 100;
+      map.setSky({
+        "sky-color": "#78a6c2",
+        "sky-horizon-blend": 0.22 + fog * 0.62,
+        "horizon-color": "#abc5d1",
+        "horizon-fog-blend": 0.12 + fog * 0.84,
+        "fog-color": "#b7cbd1",
+        "fog-ground-blend": 0.02 + fog * 0.78,
+        "atmosphere-blend": 0.42 + fog * 0.58
+      });
+      updateClouds();
+    }
+
+    function updateClouds() {
+      if (!settings.cloudLayer) {
+        cloudVeil.style.opacity = "0";
+        return;
+      }
+      const coverage = settings.clouds / 100;
+      const zoom = map ? map.getZoom() : 1.6;
+      const pitch = map ? map.getPitch() : 0;
+      const distantView = localMode
+        ? Math.min(1, 0.28 + pitch / 85 * 0.72)
+        : Math.max(0.36, 1 - Math.max(0, zoom - 1.5) * 0.11);
+      cloudVeil.style.opacity = String(Math.min(0.48, coverage * (0.12 + distantView * 0.42)));
     }
 
     function updateReadouts() {
-      activeCoordsNode.textContent = fmt(activeCenter[1]) + "°, " + fmt(activeCenter[0]) + "°";
-      zoomReadoutNode.textContent = map.getZoom().toFixed(1) + " / 13";
+      if (!map) return;
+      const center = map.getCenter();
+      $("activeCoords").textContent = fmt(center.lat) + "°, " + fmt(wrapLongitude(center.lng)) + "°";
+      $("zoomReadout").textContent = map.getZoom().toFixed(1) + " / 13";
+      $("qualityReadout").textContent = PRESETS[settings.quality].label + " · " + PRESETS[settings.quality].maxZoom;
+      updateClouds();
     }
 
-    function teleport(lat, lon, label) {
-      if (!map || !map.isStyleLoaded()) return;
-      const safeLat = clampLatitude(lat);
-      const safeLon = wrapLongitude(lon);
-      const wasClamped = safeLat !== lat;
-
-      map.stop();
-      map.setMaxBounds(null);
-      activeCenter = [safeLon, safeLat];
-      activeLabel = label || "Custom location";
-      coordsInput.value = fmt(safeLat) + ", " + fmt(safeLon);
-      updateRadiusOverlay();
-      updateReadouts();
-      rebuildLocalSources();
-
-      setStatus("Teleporting to " + activeLabel + "… clearing the previous terrain cache.", false);
-      if (centreMarker) centreMarker.setLngLat(activeCenter);
-
-      map.flyTo({
-        center: activeCenter,
-        zoom: 10.4,
-        pitch: 63,
-        bearing: -18,
-        duration: 1900,
-        essential: true
-      });
-
-      map.once("moveend", () => {
-        map.setMaxBounds(boundsFor(activeCenter));
+    function applySettings(next) {
+      const oldQuality = settings.quality;
+      settings = next;
+      saveSettings();
+      if (map && map.isStyleLoaded()) {
+        map.setMaxPitch(PRESETS[settings.quality].maxPitch);
+        if (oldQuality !== settings.quality) rebuildSourcesForQuality();
+        applyTerrain();
+        updateAtmosphere();
         updateReadouts();
-        setStatus(wasClamped
-          ? "Arrived. Latitude was limited to the Web Mercator coverage edge (±85.05°)."
-          : "Area locked around " + activeLabel + ". Drag to scout; teleport to change the 30-mile window.", false);
-      });
+        if (map.getPitch() > PRESETS[settings.quality].maxPitch) map.setPitch(PRESETS[settings.quality].maxPitch);
+      }
     }
 
-    function parseCoordinates(value) {
-      const parts = String(value).trim().split(/[,\s]+/).filter(Boolean);
+    function openSettings() {
+      settingsMode = true;
+      $("launchTitle").innerHTML = "Tune your world.<br>Keep your device comfortable.";
+      $("launchCopy").textContent = "Changes apply to the live map when you press Apply. Lower tile caps and faster distance LOD reduce imagery and elevation detail.";
+      $("startButton").textContent = "APPLY SETTINGS";
+      cancelSettings.hidden = false;
+      syncControls();
+      launchScreen.classList.remove("hidden");
+    }
+
+    function closeSettings() {
+      launchScreen.classList.add("hidden");
+      settingsMode = false;
+      $("launchTitle").innerHTML = "The whole planet.<br>Detail only where you look.";
+      $("launchCopy").textContent = "Start with a lightweight 3D globe. Satellite and elevation tiles are requested around the current view only; zoom into a region to unlock local terrain detail. Pick a performance profile before entering.";
+      $("startButton").textContent = "ENTER WORLD ↗";
+      cancelSettings.hidden = true;
+    }
+
+    function parseCoordinates(raw) {
+      const parts = String(raw).trim().split(/[,\s]+/).filter(Boolean);
       if (parts.length !== 2) return null;
       const lat = Number(parts[0]);
       const lon = Number(parts[1]);
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
-      return { lat, lon };
+      return { lat: Math.max(-85.0511, Math.min(85.0511, lat)), lon: wrapLongitude(lon) };
     }
 
-    document.getElementById("teleportForm").addEventListener("submit", (event) => {
-      event.preventDefault();
-      const point = parseCoordinates(coordsInput.value);
-      if (!point) {
-        setStatus("Enter two valid numbers: latitude, longitude. Example: 46.8523, -121.7603", true);
-        coordsInput.focus();
+    function goTo(lat, lon, label = "Selected location") {
+      if (!map) return;
+      const safeLat = Math.max(-85.0511, Math.min(85.0511, lat));
+      const safeLon = wrapLongitude(lon);
+      coordinatesInput.value = fmt(safeLat) + ", " + fmt(safeLon);
+      map.flyTo({ center: [safeLon, safeLat], zoom: 10.2, pitch: 48, bearing: map.getBearing(), duration: 1900, essential: true });
+      if (marker) marker.setLngLat([safeLon, safeLat]);
+      setStatus("Flying to " + label + ". Local terrain and sharper tiles load as the camera arrives.", false);
+    }
+
+    async function requestMyLocation() {
+      if (!navigator.geolocation) {
+        setStatus("This browser does not provide location access. Enter coordinates instead.", true);
         return;
       }
-      teleport(point.lat, point.lon, "Custom location");
+      $("myLocation").disabled = true;
+      $("myLocation").textContent = "LOCATING…";
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          $("myLocation").disabled = false;
+          $("myLocation").textContent = "◎ MY LOCATION";
+          goTo(position.coords.latitude, position.coords.longitude, "your device location");
+        },
+        (error) => {
+          $("myLocation").disabled = false;
+          $("myLocation").textContent = "◎ MY LOCATION";
+          const message = error.code === 1 ? "Location permission was not granted." : "Could not get your location. Try entering coordinates.";
+          setStatus(message, true);
+        },
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 120000 }
+      );
+    }
+
+    function attachMapEvents() {
+      map.on("zoom", () => {
+        setProjectionAndTerrain();
+        updateReadouts();
+      });
+      map.on("pitch", updateClouds);
+      map.on("moveend", updateReadouts);
+      map.on("idle", () => mapLoading.classList.add("done"));
+      map.on("error", (event) => {
+        const now = Date.now();
+        if (now - lastErrorAt < 4500) return;
+        lastErrorAt = now;
+        const message = event && event.error && event.error.message ? event.error.message : "";
+        if (/failed to fetch|tile|network|load/i.test(message)) {
+          setStatus("A public map tile could not be loaded. Other visible tiles can still render; try moving or zooming again.", true);
+        }
+      });
+    }
+
+    async function enterWorld() {
+      if (settingsMode) {
+        applySettings(readControls());
+        closeSettings();
+        setStatus("Settings applied. Tile detail and distance quality are updated.", false);
+        return;
+      }
+
+      settings = readControls();
+      saveSettings();
+      syncControls();
+      startButton.disabled = true;
+      startButton.textContent = "STARTING…";
+      mapLoading.classList.remove("done");
+      try {
+        map = new maplibregl.Map({
+          container: "map",
+          center: [START.lon, START.lat],
+          zoom: 1.55,
+          minZoom: 0,
+          maxZoom: 13,
+          maxPitch: PRESETS[settings.quality].maxPitch,
+          pitch: 0,
+          bearing: 0,
+          renderWorldCopies: false,
+          attributionControl: { compact: true },
+          fadeDuration: PRESETS[settings.quality].fade,
+          refreshExpiredTiles: false,
+          antialias: false,
+          canvasContextAttributes: { antialias: false, preserveDrawingBuffer: false },
+          style: {
+            version: 8,
+            sources: {},
+            layers: [{ id: "background", type: "background", paint: { "background-color": SKY } }]
+          }
+        });
+
+        map.addControl(new maplibregl.NavigationControl({ visualizePitch: true, showZoom: true, showCompass: true }), "top-right");
+        map.addControl(new maplibregl.FullscreenControl(), "top-right");
+        map.addControl(new maplibregl.ScaleControl({ maxWidth: 105, unit: "imperial" }), "bottom-right");
+
+        map.on("load", () => {
+          map.setProjection({ type: "globe" });
+          addWorldSources();
+          localMode = false;
+          $("projectionBadge").textContent = "GLOBE";
+          $("terrainReadout").textContent = settings.terrain ? "READY ON ZOOM" : "OFF";
+          marker = new maplibregl.Marker({ color: "#39c8eb", scale: 0.75 }).setLngLat([START.lon, START.lat])
+            .setPopup(new maplibregl.Popup({ offset: 18 }).setText("Flight Sim start point · Mount Rainier"));
+          marker.addTo(map);
+          updateAtmosphere();
+          updateReadouts();
+          attachMapEvents();
+          mapLoading.classList.add("done");
+          launchScreen.classList.add("hidden");
+          hasStarted = true;
+          setStatus("World ready. The globe uses coarse visible tiles; zoom in anywhere to load regional detail.", false);
+          startButton.disabled = false;
+          startButton.textContent = "ENTER WORLD ↗";
+        });
+      } catch (error) {
+        console.error(error);
+        setStatus("Could not start the map. Check that WebGL is enabled in this browser, then try the Saver profile.", true);
+        startButton.disabled = false;
+        startButton.textContent = "TRY AGAIN ↗";
+      }
+    }
+
+    $("fogRange").addEventListener("input", updateSliderLabels);
+    $("cloudRange").addEventListener("input", updateSliderLabels);
+    startButton.addEventListener("click", enterWorld);
+    cancelSettings.addEventListener("click", closeSettings);
+    $("openSettings").addEventListener("click", () => { if (hasStarted) openSettings(); });
+    $("myLocation").addEventListener("click", requestMyLocation);
+
+    $("teleportForm").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!map) return;
+      const point = parseCoordinates(coordinatesInput.value);
+      if (!point) {
+        setStatus("Enter latitude, longitude. Example: 51.5072, -0.1276", true);
+        coordinatesInput.focus();
+        return;
+      }
+      goTo(point.lat, point.lon);
     });
 
     document.querySelectorAll("[data-lat][data-lon]").forEach((button) => {
       button.addEventListener("click", () => {
-        teleport(Number(button.dataset.lat), Number(button.dataset.lon), button.textContent.replace(/^[^\p{L}\p{N}]+/u, "").trim());
+        if (!map) return;
+        const label = button.textContent.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+        goTo(Number(button.dataset.lat), Number(button.dataset.lon), label);
       });
     });
 
-    map = new maplibregl.Map({
-      container: "map",
-      style: {
-        version: 8,
-        sources: {},
-        layers: [
-          { id: "background", type: "background", paint: { "background-color": SKY } }
-        ]
-      },
-      center: activeCenter,
-      zoom: 10.4,
-      pitch: 63,
-      bearing: -18,
-      minZoom: 9,
-      maxZoom: 13,
-      maxPitch: 75,
-      maxBounds: boundsFor(activeCenter),
-      renderWorldCopies: false,
-      attributionControl: true,
-      fadeDuration: 150
-    });
-
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true, showZoom: true, showCompass: true }), "top-right");
-    map.addControl(new maplibregl.FullscreenControl(), "top-right");
-    map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: "imperial" }), "bottom-right");
-
-    map.on("load", () => {
-      addLocalSources();
-
-      map.addSource("radius-overlay", {
-        type: "geojson",
-        data: radiusGeometry(activeCenter)
-      });
-      map.addLayer({
-        id: "radius-mask",
-        type: "fill",
-        source: "radius-overlay",
-        filter: ["==", ["geometry-type"], "Polygon"],
-        paint: { "fill-color": SKY, "fill-opacity": 0.98 }
-      });
-      map.addLayer({
-        id: "radius-edge",
-        type: "line",
-        source: "radius-overlay",
-        filter: ["==", ["geometry-type"], "LineString"],
-        paint: {
-          "line-color": SKY,
-          "line-width": 18,
-          "line-blur": 13,
-          "line-opacity": 0.86
-        }
-      });
-
-      centreMarker = new maplibregl.Marker({ color: "#39c8eb", scale: 0.82 })
-        .setLngLat(activeCenter)
-        .setPopup(new maplibregl.Popup({ offset: 18 }).setText("Active Flight Sim terrain centre"))
-        .addTo(map);
-
-      updateReadouts();
-      map.once("idle", () => loadingNode.classList.add("done"));
-      setStatus("Ready. Mount Rainier terrain is loading inside the 30-mile window.", false);
-    });
-
-    let overlayFrame = 0;
-    map.on("move", () => {
-      if (overlayFrame) return;
-      overlayFrame = requestAnimationFrame(() => {
-        overlayFrame = 0;
-        updateRadiusOverlay();
-        updateReadouts();
-      });
-    });
-    map.on("moveend", () => {
-      updateRadiusOverlay();
-      updateReadouts();
-    });
-    map.on("zoomend", updateReadouts);
-    map.on("error", (event) => {
-      const message = event && event.error && event.error.message ? event.error.message : "";
-      if (message && /tile request failed|failed to fetch|network/i.test(message)) {
-        setStatus("A tile server did not respond. The map will retry as you move or teleport.", true);
-      }
-    });
-
-    window.addEventListener("resize", () => map.resize());
+    syncControls();
+    mapLoading.classList.add("done");
   </script>
 </body>
 </html>
