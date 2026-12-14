@@ -93,7 +93,7 @@ export function installFlightSimulator(map,maplibregl){
       map.addLayer({
         id:"aerodrome-runway-markings",type:"line",source:"aerodrome-surfaces",
         filter:["==",["get","kind"],"runway"],
-        paint:{"line-color":"#f0f0e8","line-width":["interpolate",["linear"],["zoom"],12,.7,16,1.7,19,2.4],"line-dasharray":[2.5,3.5],"line-opacity":.86}
+        paint:{"line-color":"#aeb5b2","line-width":["interpolate",["linear"],["zoom"],12,.7,16,1.4,19,2],"line-opacity":.9}
       });
       map.addLayer({
         id:"aerodrome-taxiway-markings",type:"line",source:"aerodrome-surfaces",
@@ -192,12 +192,12 @@ export function installFlightSimulator(map,maplibregl){
 
   async function loadNearbyAirportSurfaces(force=false){
     if(!map.isStyleLoaded()||airportSurfaceLoading)return;
-    if(!force&&state.time-airportSurfaceAttemptAt<20)return;
-    airportSurfaceAttemptAt=state.time;
     const lat=state.latitude,lon=state.longitude;
     const dy=(lat-airportSurfaceCentre[0])*111320;
     const dx=(lon-airportSurfaceCentre[1])*111320*Math.max(.12,Math.cos(radians(lat)));
     if(!force&&Math.hypot(dx,dy)<1800)return;
+    if(!force&&state.time-airportSurfaceAttemptAt<20)return;
+    airportSurfaceAttemptAt=state.time;
     airportSurfaceLoading=true;
     const query='[out:json][timeout:22];(way(around:5200,'+lat+','+lon+')["aeroway"~"^(runway|taxiway|apron|helipad)$"];way(around:5200,'+lat+','+lon+')["building"~"^(hangar|terminal)$"];way(around:5200,'+lat+','+lon+')["amenity"="terminal"];);out body geom;';
     try{
@@ -851,10 +851,10 @@ export function installFlightSimulator(map,maplibregl){
   // The main map remains the existing MapLibre Earth. This layer draws the
   // aircraft into that same WebGL canvas and map depth buffer, at real
   // longitude/latitude and metre altitude coordinates.
+  ensureAirportSurfaceLayers();
   const layer=createLayer();
   if(!map.getLayer(layer.id))map.addLayer(layer);
   state.layer=layer;
-  ensureAirportSurfaceLayers();
   state.groundAltitude=groundHeight();
   void loadNearbyAirportSurfaces(true);
   state.altitude=state.groundAltitude+(currentSpec().groundClearance||.25);
