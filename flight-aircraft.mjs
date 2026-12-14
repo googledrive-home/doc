@@ -11,6 +11,16 @@ export const aircraftCatalog = {
     cd0: 0.032, pitchAcceleration: 0.72, rollAcceleration: 0.8, yawAcceleration: 0.16,
     inertia: [7.8, 0.76, 5.6], propeller: true
   },
+  airbusA320: {
+    name: "Airbus A320",
+    role: "Twin-engine airliner",
+    length: 37.57, wingspan: 35.80, height: 11.76,
+    mass: 64500, stallSpeed: 63, cruiseSpeed: 225, maxSpeed: 250,
+    maxThrust: 240000, wingArea: 122.6, aspectRatio: 9.4,
+    cl0: 0.25, clSlope: 5.0, clMax: 2.0, criticalAoA: 0.22,
+    cd0: 0.024, pitchAcceleration: 0.16, rollAcceleration: 0.12, yawAcceleration: 0.06,
+    inertia: [17.25, 1.3, 18.9], propeller: false
+  },
   boeing737: {
     name: "Boeing 737-800",
     role: "Twin-engine airliner",
@@ -36,7 +46,7 @@ export const aircraftCatalog = {
 const paintConfigs = {
   cessna172: { base: "#e8e9e4", stripe: "#287c9c", dark: "#25343d" },
   boeing737: { base: "#f3f3ee", stripe: "#173f70", dark: "#1e2830" },
-  f16: { base: "#778278", stripe: "#4d5c54", dark: "#222a2a" }
+  airbusA320: { base: "#f3f3ee", stripe: "#19527f", dark: "#1e2830" }
 };
 
 function material(color, roughness = 0.52, metalness = 0.12, extra = {}) {
@@ -67,7 +77,7 @@ function paintTexture(type, stripeColor) {
   canvas.width = 1024;
   canvas.height = 512;
   const ctx = canvas.getContext("2d");
-  const config = paintConfigs[type];
+  const config = paintConfigs[type] || paintConfigs.boeing737;
   const gradient = ctx.createLinearGradient(0, 0, 0, 512);
   gradient.addColorStop(0, "#c9ced0");
   gradient.addColorStop(0.28, config.base);
@@ -479,117 +489,12 @@ function makeAirliner(type = "boeing737") {
   return { group: plane, propeller: null, engineFans, wheels, flaps, ailerons, elevator, rudder, gearParts };
 }
 
-function makeF16() {
-  const plane = new THREE.Group();
-  const body = material("#778277", .47, .32, { map: paintTexture("f16", "#46554d") });
-  const trim = material("#3b4741", .48, .42);
-  const metal = material("#a2acac", .33, .72);
-  const dark = material("#151c21", .78, .2);
-  const glass = new THREE.MeshPhysicalMaterial({
-    color: 0x73a2b8, metalness: .3, roughness: .07, transparent: true,
-    opacity: .46, clearcoat: 1, depthWrite: false, side: THREE.DoubleSide
-  });
-
-  const rings = [
-    [-7.2,.16,.18,.95],[-6.5,.34,.3,.98],[-5.0,.46,.4,1.0],[-3.0,.58,.5,1.02],
-    [-1.0,.68,.58,1.04],[1.4,.67,.57,1.07],[3.4,.52,.45,1.08],
-    [5.6,.33,.31,1.05],[7.3,.10,.14,1.02]
-  ];
-  plane.add(new THREE.Mesh(makeFuselageGeometry(rings, 26), body));
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(.35, 2.7, 18), body);
-  nose.rotation.x = Math.PI / 2;
-  nose.position.set(0, 1.0, 8.5);
-  plane.add(nose);
-
-  // Cropped-delta wing, leading edge root extensions and all-moving tailplanes.
-  addPlanform(plane, [
-    [-5.05,-1.85],[-1.12,3.55],[1.12,3.55],[5.05,-1.85],
-    [5.05,-4.55],[2.05,-4.05],[-2.05,-4.05],[-5.05,-4.55]
-  ], .19, .9, body);
-  addPlanform(plane, [[-2.5,-6.7],[-1.15,-5.2],[1.15,-5.2],[2.5,-6.7],[2.5,-7.2],[-2.5,-7.2]], .13, 1.1, trim);
-
-  const tailFins = [];
-  for (const side of [-1, 1]) {
-    const fin = addBox(plane, trim, .14, 1.7, 2.15, side * .36, 1.9, -5.0);
-    fin.rotation.z = side * .1;
-    tailFins.push(fin);
-  }
-
-  const canopy = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 14, 0, Math.PI * 2, 0, Math.PI * .52), glass);
-  canopy.scale.set(.48, .58, 1.58);
-  canopy.position.set(0, 1.57, 2.55);
-  plane.add(canopy);
-  addBox(plane, metal, .035, .96, .06, 0, 1.66, 3.55);
-  addBox(plane, dark, 1.0, .5, 1.05, 0, .55, -6.25);
-
-  // Chin intake with a dark recessed throat.
-  const intakeLip = new THREE.Mesh(new THREE.TorusGeometry(.52, .1, 10, 28), metal);
-  intakeLip.scale.set(1.0, .7, 1.0);
-  intakeLip.position.set(0, .88, 3.3);
-  plane.add(intakeLip);
-  addCylinder(plane, .46, .42, .7, 24, dark, 0, .88, 2.98);
-
-  const elevator = new THREE.Group();
-  elevator.position.set(0, 1.5, -5.55);
-  plane.add(elevator);
-  addBox(elevator, body, 4.4, .08, 1.25, 0, 0, -.1);
-  const ailerons = [];
-  for (const side of [-1, 1]) {
-    const aileron = new THREE.Group();
-    aileron.position.set(side * 3.75, 1.05, -3.85);
-    plane.add(aileron);
-    addBox(aileron, trim, 1.15, .07, 1.0, 0, 0, -.15);
-    ailerons.push({ pivot: aileron, side });
-  }
-  const rudder = new THREE.Group();
-  rudder.position.set(0, 2.5, -5.75);
-  plane.add(rudder);
-  addBox(rudder, trim, .08, .92, 1.1, 0, 0, 0);
-
-  // Main landing gear, nose gear, doors and wheel wells.
-  const rubber = material("#121719", .95, .02);
-  const wheels = [];
-  const gearParts = [];
-  for (const side of [-1, 1]) {
-    addBox(plane, dark, 1.1, .12, 1.7, side * 1.15, -.05, -1.1);
-    wheels.push(addWheel(plane, side * .95, -.05, -1.25, .28, rubber, metal, gearParts));
-    const door = addBox(plane, body, .75, .045, 1.4, side * 1.0, .06, -1.3);
-    gearParts.push(door);
-  }
-  wheels.push(addWheel(plane, 0, .03, -5.7, .22, rubber, metal, gearParts));
-  const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(.47, .56, 1.1, 24), metal);
-  exhaust.rotation.x = Math.PI / 2;
-  exhaust.position.set(0, .98, -7.35);
-  plane.add(exhaust);
-
-  const afterburner = new THREE.Mesh(
-    new THREE.ConeGeometry(.32, 2.2, 18),
-    new THREE.MeshBasicMaterial({ color: 0xff7e2f, transparent: true, opacity: 0, depthWrite: false })
-  );
-  afterburner.rotation.x = -Math.PI / 2;
-  afterburner.position.set(0, .98, -8.9);
-  afterburner.visible = false;
-  plane.add(afterburner);
-
-  const navLights = [];
-  for (const side of [-1, 1]) {
-    const light = new THREE.Mesh(new THREE.SphereGeometry(.065, 9, 6),
-      new THREE.MeshBasicMaterial({ color: side < 0 ? 0xff3535 : 0x33ff82 }));
-    light.position.set(side * 4.95, .98, -1.8);
-    plane.add(light);
-    navLights.push(light);
-  }
-  addRivets(plane, 10, .9, -2.6, 15);
-
-  return { group: plane, propeller: null, engineFans: [], wheels, flaps: [], ailerons, elevator, rudder, gearParts, afterburner };
-}
-
 export function createAircraft(type = "cessna172") {
   const key = aircraftCatalog[type] ? type : "cessna172";
   let parts;
   if (key === "cessna172") parts = makeCessna();
   else if (key === "boeing737" || key === "airbusA320") parts = makeAirliner(key);
-  else parts = makeF16();
+  else parts = makeAirliner("boeing737");
 
   parts.group.name = key;
   parts.group.scale.setScalar(1);
