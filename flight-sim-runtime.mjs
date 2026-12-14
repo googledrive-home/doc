@@ -270,6 +270,25 @@ export function installFlightSimulator(map,maplibregl){
     if($("airspeedReadout"))$("airspeedReadout").textContent=Math.round(speed*1.943844);
     if($("altitudeReadout"))$("altitudeReadout").textContent=Math.round(agl);
     if($("headingReadout"))$("headingReadout").textContent=String(Math.round((degrees(state.heading)+360)%360)).padStart(3,"0")+"°";
+    if($("cockpitAirspeed"))$("cockpitAirspeed").textContent=String(Math.round(speed*1.943844));
+    if($("cockpitAltitude"))$("cockpitAltitude").textContent=String(Math.round(agl));
+    if($("cockpitHeading"))$("cockpitHeading").textContent=String(Math.round((degrees(state.heading)+360)%360)).padStart(3,"0");
+    if($("cockpitVertical"))$("cockpitVertical").textContent=state.verticalSpeed.toFixed(1);
+    if($("cockpitRpm"))$("cockpitRpm").textContent=String(Math.round(state.rpm));
+    if($("cockpitThrottleValue"))$("cockpitThrottleValue").textContent=Math.round(state.throttle*100)+"%";
+    if($("cockpitThrottleReadout"))$("cockpitThrottleReadout").textContent=Math.round(state.throttle*100)+"%";
+    if($("cockpitThrottle")&&document.activeElement!==$("cockpitThrottle"))$("cockpitThrottle").value=String(Math.round(state.throttle*100));
+    if($("mixtureSlider")&&document.activeElement!==$("mixtureSlider"))$("mixtureSlider").value=String(Math.round(state.mixture*100));
+    if($("mixtureReadout"))$("mixtureReadout").textContent=Math.round(state.mixture*100)+"%";
+    if($("engineToggle"))$("engineToggle").textContent=state.engineRunning?"ENGINE SHUTDOWN · I":"ENGINE START · I";
+    if($("cockpitEngineToggle"))$("cockpitEngineToggle").textContent=state.engineRunning?"ENGINE STOP":"ENGINE START";
+    document.querySelectorAll("[data-cockpit-switch]").forEach(button=>{
+      const key=button.dataset.cockpitSwitch;
+      const value=key==="magnetos"?state.magnetos>0:Boolean(state[key]);
+      button.classList.toggle("active",value);
+      button.setAttribute("aria-pressed",String(value));
+      if(key==="fuelValve")button.textContent=value?"FUEL ON":"FUEL OFF";
+    });
     if($("verticalReadout"))$("verticalReadout").textContent=(state.verticalSpeed>=0?"+":"")+state.verticalSpeed.toFixed(1);
     if($("rpmReadout"))$("rpmReadout").textContent=Math.round(state.rpm);
     if($("throttleReadout"))$("throttleReadout").textContent=Math.round(state.throttle*100)+"%";
@@ -617,6 +636,13 @@ export function installFlightSimulator(map,maplibregl){
       updateHUD();
     });
     $("engineToggle")?.addEventListener("click",()=>{
+      if(state.engineRunning){state.engineRunning=false;setStatus("Engine shut down.");}
+      else if(state.batteryOn&&state.masterOn&&state.fuelValve&&state.magnetos>0){
+        state.engineRunning=true;setStatus("Engine started · RPM is spooling up.");
+      }else setStatus("Start sequence: battery ON, master ON, fuel ON and magnetos ON.");
+      updateHUD();
+    });
+    $("cockpitEngineToggle")?.addEventListener("click",()=>{
       if(state.engineRunning){state.engineRunning=false;setStatus("Engine shut down.");}
       else if(state.batteryOn&&state.masterOn&&state.fuelValve&&state.magnetos>0){
         state.engineRunning=true;setStatus("Engine started · RPM is spooling up.");
