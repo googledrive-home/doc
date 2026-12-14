@@ -16,7 +16,7 @@ const AIRCRAFT=[
 
 export function installFlightSimulator(map,maplibregl){
   const state={
-    latitude:47.4438,longitude:-122.3088,altitude:131.2,groundAltitude:130,
+    latitude:47.4438,longitude:-122.3088,altitude:130.25,groundAltitude:130,
     east:0,up:0,north:0,heading:radians(160),pitch:0,bank:0,
     yawRate:0,pitchRate:0,bankRate:0,
     throttle:0,throttleTarget:0,enginePower:0.08,engineRunning:true,
@@ -97,7 +97,7 @@ export function installFlightSimulator(map,maplibregl){
     state.throttle=0;state.throttleTarget=0;state.enginePower=.08;
     state.engineRunning=true;state.parkingBrake=true;
     state.gearDown=true;state.flaps=0;state.onGround=true;
-    state.altitude=state.groundAltitude+.45;
+    state.altitude=state.groundAltitude+(currentSpec().groundClearance||.25);
     state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=900;
     state.parts.update(0,{enginePower:state.enginePower,surfaces:{}});
     drawAircraftCards();
@@ -134,7 +134,7 @@ export function installFlightSimulator(map,maplibregl){
   function updateHUD(){
     const speed=getAirspeed();
     state.airspeed=speed;
-    const agl=Math.max(0,state.altitude-state.groundAltitude);
+    const agl=Math.max(0,state.altitude-state.groundAltitude-(currentSpec().groundClearance||.25));
     if($("airspeedReadout"))$("airspeedReadout").textContent=Math.round(speed*1.943844);
     if($("altitudeReadout"))$("altitudeReadout").textContent=Math.round(agl);
     if($("headingReadout"))$("headingReadout").textContent=String(Math.round((degrees(state.heading)+360)%360)).padStart(3,"0")+"°";
@@ -215,7 +215,11 @@ export function installFlightSimulator(map,maplibregl){
       state.east*=friction;
       state.north*=friction;
       state.up=0;
-      state.altitude=state.groundAltitude+.45;
+      state.latitude+=state.north*dt/111320;
+      const groundCosine=Math.max(.12,Math.cos(radians(state.latitude)));
+      state.longitude+=state.east*dt/(111320*groundCosine);
+      state.longitude=((state.longitude+180)%360+360)%360-180;
+      state.altitude=state.groundAltitude+(currentSpec().groundClearance||.25);
       state.verticalSpeed=0;
       const liftDemand=result.dynamicPressure*spec.wingArea*result.liftCoefficient;
       if(!state.parkingBrake&&nextSpeed>spec.stallSpeed*1.08&&
@@ -238,8 +242,8 @@ export function installFlightSimulator(map,maplibregl){
         state.pitchRate-=.08*dt;
         state.bankRate+=Math.sin(state.time*17)*.025*dt;
       }
-      if(state.altitude<=state.groundAltitude+.5&&state.up<=0){
-        state.altitude=state.groundAltitude+.45;
+      if(state.altitude<=state.groundAltitude+(currentSpec().groundClearance||.25)&&state.up<=0){
+        state.altitude=state.groundAltitude+(currentSpec().groundClearance||.25);
         state.up=0;state.verticalSpeed=0;state.onGround=true;
         state.pitch*=.3;state.bank*=.35;state.pitchRate=0;state.bankRate=0;
         setStatus("Touchdown · reduce throttle and use the parking brake after slowing.");
@@ -247,7 +251,10 @@ export function installFlightSimulator(map,maplibregl){
     }
     if(state.lastTerrainSample<state.time-.8){
       const sampled=groundHeight();
-      if(Number.isFinite(sampled))state.groundAltitude=sampled;
+      if(Number.isFinite(sampled)){
+        state.groundAltitude=sampled;
+        if(state.onGround)state.altitude=sampled+(currentSpec().groundClearance||.25);
+      }
       state.lastTerrainSample=state.time;
     }
     state.wheelRotation+=nextSpeed*dt/0.35;
@@ -549,7 +556,7 @@ export function installFlightSimulator(map,maplibregl){
   if(!map.getLayer(layer.id))map.addLayer(layer);
   state.layer=layer;
   state.groundAltitude=groundHeight();
-  state.altitude=state.groundAltitude+.45;
+  state.altitude=state.groundAltitude+(currentSpec().groundClearance||.25);
   bindControls();
   drawAircraftCards();
   updateHUD();
