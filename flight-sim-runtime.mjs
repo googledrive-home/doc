@@ -99,12 +99,6 @@ export function installFlightSimulator(map,maplibregl){
         filter:["==",["get","kind"],"taxiway"],
         paint:{"line-color":"#e7c85f","line-width":["interpolate",["linear"],["zoom"],14,.5,18,1.5],"line-opacity":.9}
       });
-      map.addLayer({
-        id:"aerodrome-runway-identifiers",type:"symbol",source:"aerodrome-centres",
-        filter:["all",["==",["get","kind"],"runway"],["!=",["get","ref"],""]],
-        layout:{"symbol-placement":"line-center","text-field":["get","ref"],"text-size":10,"text-font":["Open Sans Semibold","Arial Unicode MS Regular"],"text-allow-overlap":false},
-        paint:{"text-color":"#fffdf3","text-halo-color":"#202426","text-halo-width":1.1}
-      });
     }
     if(!map.getSource("aerodrome-centres")){
       map.addSource("aerodrome-centres",{type:"geojson",data:{type:"FeatureCollection",features:[]}});
@@ -112,6 +106,12 @@ export function installFlightSimulator(map,maplibregl){
         id:"aerodrome-centreline",type:"line",source:"aerodrome-centres",
         filter:["==",["get","kind"],"runway"],
         paint:{"line-color":"#f7f6eb","line-width":1.1,"line-dasharray":[2.2,3.2],"line-opacity":.92}
+      });
+      map.addLayer({
+        id:"aerodrome-runway-identifiers",type:"symbol",source:"aerodrome-centres",
+        filter:["all",["==",["get","kind"],"runway"],["!=",["get","ref"],""]],
+        layout:{"symbol-placement":"line-center","text-field":["get","ref"],"text-size":10,"text-font":["Open Sans Semibold","Arial Unicode MS Regular"],"text-allow-overlap":false},
+        paint:{"text-color":"#fffdf3","text-halo-color":"#202426","text-halo-width":1.1}
       });
     }
     if(!map.getSource("aerodrome-buildings")){
