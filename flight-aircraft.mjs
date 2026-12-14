@@ -4,7 +4,7 @@ export const aircraftCatalog = {
   cessna172: {
     name: "Cessna 172 Skyhawk",
     role: "Light trainer",
-    length: 8.28, wingspan: 11.00, height: 2.72,
+    length: 8.28, wingspan: 11.00, height: 2.72, groundClearance: 0.25,
     mass: 1110, stallSpeed: 24, cruiseSpeed: 58, maxSpeed: 70,
     maxThrust: 2000, wingArea: 16.2, aspectRatio: 7.5, retractableGear: false,
     cl0: 0.42, clSlope: 4.7, clMax: 1.9, criticalAoA: 0.28,
@@ -14,7 +14,7 @@ export const aircraftCatalog = {
   airbusA320: {
     name: "Airbus A320",
     role: "Twin-engine airliner",
-    length: 37.57, wingspan: 35.80, height: 11.76,
+    length: 37.57, wingspan: 35.80, height: 11.76, groundClearance: 1.65,
     mass: 64500, stallSpeed: 63, cruiseSpeed: 225, maxSpeed: 250,
     maxThrust: 240000, wingArea: 122.6, aspectRatio: 9.4, retractableGear: true,
     cl0: 0.25, clSlope: 5.0, clMax: 2.0, criticalAoA: 0.22,
@@ -24,7 +24,7 @@ export const aircraftCatalog = {
   boeing737: {
     name: "Boeing 737-800",
     role: "Twin-engine airliner",
-    length: 39.47, wingspan: 35.79, height: 12.55,
+    length: 39.47, wingspan: 35.79, height: 12.55, groundClearance: 1.65,
     mass: 66000, stallSpeed: 64, cruiseSpeed: 225, maxSpeed: 250,
     maxThrust: 240000, wingArea: 124.6, aspectRatio: 9.4, retractableGear: true,
     cl0: 0.25, clSlope: 5.0, clMax: 2.0, criticalAoA: 0.22,
