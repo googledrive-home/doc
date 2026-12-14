@@ -68,6 +68,7 @@ export function installFlightSimulator(map,maplibregl){
   }
   function groundHeight(){
     try{
+      // Match MapLibre's visible (exaggerated) DEM top, not the raw source height.
       const height=map.queryTerrainElevation([state.longitude,state.latitude],{exaggerated:true});
       if(Number.isFinite(height))return height;
     }catch(_){}
@@ -257,7 +258,7 @@ export function installFlightSimulator(map,maplibregl){
         setStatus("Touchdown · reduce throttle and use the parking brake after slowing.");
       }
     }
-    if(state.lastTerrainSample<state.time-.8){
+    if(state.lastTerrainSample<state.time-.15){
       const sampled=groundHeight();
       if(Number.isFinite(sampled)){
         state.groundAltitude=sampled;
@@ -269,7 +270,13 @@ export function installFlightSimulator(map,maplibregl){
     const surfaces={
       roll:state.rollInput,pitch:state.pitchInput,yaw:state.yawInput,flaps:state.flaps
     };
-    state.parts?.update(dt,{enginePower:state.enginePower,engineRunning:state.engineRunning,gearDown:state.gearDown,surfaces,wheelsRotation:state.wheelRotation,time:state.time});
+    state.parts?.update(dt,{
+      enginePower:state.enginePower,engineRunning:state.engineRunning,rpm:state.rpm,
+      magnetos:state.magnetos>0,fuelValve:state.fuelValve,doorOpen:state.doorOpen,
+      navLights:state.navLights,beaconLights:state.beaconLights,strobeLights:state.strobeLights,
+      landingLights:state.landingLights,gearDown:state.gearDown,
+      surfaces,wheelsRotation:state.wheelRotation,time:state.time
+    });
     state.parts?.group.rotation.set(-state.pitch,state.heading,-state.bank,"YXZ");
     state.parts?.group.position.set(0,0,0);
   }
@@ -288,9 +295,12 @@ export function installFlightSimulator(map,maplibregl){
     state.pitchInput=approach(state.pitchInput,state.targetPitch,7.5,dt);
     state.rollInput=approach(state.rollInput,state.targetRoll,7.5,dt);
     state.yawInput=approach(state.yawInput,state.targetYaw,6.5,dt);
-    state.enginePower=approach(state.enginePower,state.engineRunning?state.throttleTarget:0,1.8,dt);
+    const engineReady=state.batteryOn&&state.masterOn&&state.fuelValve&&state.magnetos>0;
+    if(!engineReady)state.engineRunning=false;
+    state.enginePower=approach(state.enginePower,state.engineRunning?state.throttleTarget*state.mixture:0,1.8,dt);
     state.throttle=state.throttleTarget;
-    state.rpm=state.engineRunning?750+state.enginePower*2300:0;
+    const targetRpm=state.engineRunning?650+state.enginePower*1950:0;
+    state.rpm=approach(state.rpm,targetRpm,state.engineRunning?2.2:3.4,dt);
     sampleControls.lastUpdate=(sampleControls.lastUpdate||0)+dt;
   }
 
@@ -304,20 +314,22 @@ export function installFlightSimulator(map,maplibregl){
       if(mapFollowAt>.033){
         mapFollowAt=0;
         const heading=degrees(state.heading);
-        const ahead=state.cameraMode==="cockpit"?0.0016:0;
+        const ahead=state.cameraMode==="cockpit"?.00024:.00062;
         const targetLat=state.latitude+Math.cos(state.heading)*ahead;
         const targetLon=state.longitude+Math.sin(state.heading)*ahead/Math.max(.2,Math.cos(radians(state.latitude)));
-        const bearing=state.cameraMode==="cockpit"?heading:heading;
-        const pitch=state.cameraMode==="cockpit"?68:58;
-        const current=map.getCenter();
-        const blend=.12;
+        const bearing=heading+state.cameraLookYaw;
+        const pitch=clamp((state.cameraMode==="cockpit"?74:58)+state.cameraLookPitch,42,82);
+        const current=map.getCenter(),blend=.16;
         const lon=current.lng+(targetLon-current.lng)*blend;
         const lat=current.lat+(targetLat-current.lat)*blend;
         const currentBearing=map.getBearing();
         const bearingDelta=((bearing-currentBearing+540)%360)-180;
-        const smoothBearing=currentBearing+clamp(bearingDelta*.16,-2.5,2.5);
-        if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||Math.abs(bearingDelta)>0.12){
-          map.jumpTo({center:[lon,lat],bearing:smoothBearing,pitch});
+        const smoothBearing=currentBearing+clamp(bearingDelta*.18,-3.2,3.2);
+        const zoom=Math.min(state.cameraZoom,map.getMaxZoom());
+        if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||
+           Math.abs(bearingDelta)>.12||Math.abs(map.getZoom()-zoom)>.01||
+           Math.abs(map.getPitch()-pitch)>.15){
+          map.jumpTo({center:[lon,lat],zoom,bearing:smoothBearing,pitch});
         }
       }
     }
@@ -348,6 +360,7 @@ export function installFlightSimulator(map,maplibregl){
         state.parts.group.name="Player aircraft";
         state.scene.add(state.parts.group);
         state.parts.group.rotation.set(0,state.heading,0);
+        if(state.aircraftType==="cessna152")void buildAircraft("cessna152");
       },
       render(gl,matrixOrArgs){
         if(!state.renderer||!state.parts||map.getZoom()<4.6)return;
