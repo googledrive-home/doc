@@ -591,6 +591,7 @@ export function installFlightSimulator(map,maplibregl){
       state.cameraMode=event.target.value==="cockpit"?"cockpit":"chase";
       state.cameraLookYaw=0;state.cameraLookPitch=0;
       if($("cockpitView"))$("cockpitView").hidden=state.cameraMode!=="cockpit";
+      document.body.classList.toggle("cockpit-active",state.cameraMode==="cockpit");
       if($("cockpitToggle"))$("cockpitToggle").classList.toggle("active",state.cameraMode==="cockpit");
       map.jumpTo({center:[state.longitude,state.latitude],zoom:state.cameraZoom,bearing:degrees(state.heading),pitch:state.cameraMode==="cockpit"?74:58});
       setStatus(state.cameraMode==="cockpit"?"Cockpit camera locked · drag the windscreen to look around.":"Chase camera locked to the aircraft.");
@@ -627,16 +628,17 @@ export function installFlightSimulator(map,maplibregl){
       state.cameraMode=cockpit?"cockpit":"chase";
       if($("cameraSelect"))$("cameraSelect").value=state.cameraMode;
       if($("cockpitView"))$("cockpitView").hidden=!cockpit;
+      document.body.classList.toggle("cockpit-active",cockpit);
       $("cockpitToggle").classList.toggle("active",cockpit);
       state.cameraLookYaw=0;state.cameraLookPitch=0;
       map.jumpTo({center:[state.longitude,state.latitude],zoom:state.cameraZoom,bearing:degrees(state.heading),pitch:cockpit?74:58});
     });
-    $("cockpitView")?.addEventListener("pointerdown",event=>{
+    $("cockpitWindscreen")?.addEventListener("pointerdown",event=>{
       if(event.button!==0)return;
       state.lookPointer=event.pointerId;state.lookStart={x:event.clientX,y:event.clientY};
-      $("cockpitView").setPointerCapture?.(event.pointerId);
+      $("cockpitWindscreen").setPointerCapture?.(event.pointerId);
     });
-    $("cockpitView")?.addEventListener("pointermove",event=>{
+    $("cockpitWindscreen")?.addEventListener("pointermove",event=>{
       if(state.lookPointer!==event.pointerId)return;
       const dx=event.clientX-state.lookStart.x,dy=event.clientY-state.lookStart.y;
       state.lookStart={x:event.clientX,y:event.clientY};
@@ -644,8 +646,8 @@ export function installFlightSimulator(map,maplibregl){
       state.cameraLookPitch=clamp(state.cameraLookPitch-dy*.08,-14,10);
     });
     const releaseLook=()=>{state.lookPointer=null;};
-    $("cockpitView")?.addEventListener("pointerup",releaseLook);
-    $("cockpitView")?.addEventListener("pointercancel",releaseLook);
+    $("cockpitWindscreen")?.addEventListener("pointerup",releaseLook);
+    $("cockpitWindscreen")?.addEventListener("pointercancel",releaseLook);
     document.querySelectorAll("[data-cockpit-switch]").forEach(button=>button.addEventListener("click",()=>{
       const key=button.dataset.cockpitSwitch;
       if(!(key in state))return;
@@ -666,6 +668,27 @@ export function installFlightSimulator(map,maplibregl){
     const releaseStarter=()=>{state.starter=false;};
     $("starterButton")?.addEventListener("pointerup",releaseStarter);
     $("starterButton")?.addEventListener("pointerleave",releaseStarter);
+    $("cockpitParkingBrake")?.addEventListener("click",()=>{
+      state.parkingBrake=!state.parkingBrake;
+      $("cockpitParkingBrake").classList.toggle("active",state.parkingBrake);
+      $("cockpitParkingBrake").textContent=state.parkingBrake?"PARK BRAKE":"BRAKE RELEASED";
+      updateHUD();
+    });
+    $("cockpitFlaps")?.addEventListener("click",()=>{
+      state.flaps=state.flaps>.5?0:1;
+      $("cockpitFlaps").classList.toggle("active",state.flaps>.5);
+      $("cockpitFlaps").textContent=state.flaps>.5?"FLAPS 20°":"FLAPS UP";
+      updateHUD();
+    });
+    const exitCockpit=()=>{
+      state.cameraMode="chase";
+      if($("cameraSelect"))$("cameraSelect").value="chase";
+      if($("cockpitView"))$("cockpitView").hidden=true;
+      document.body.classList.remove("cockpit-active");
+      if($("cockpitToggle"))$("cockpitToggle").classList.remove("active");
+    };
+    $("cockpitChase")?.addEventListener("click",exitCockpit);
+    $("cockpitClose")?.addEventListener("click",exitCockpit);
     $("doorButton")?.addEventListener("click",()=>{
       state.doorOpen=!state.doorOpen;
       $("doorButton").classList.toggle("active",state.doorOpen);
