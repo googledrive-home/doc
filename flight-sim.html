@@ -375,13 +375,266 @@
       if (map && map.getLayer("terrain-hillshade")) map.removeLayer("terrain-hillshade");
     }
 
+    function mercatorXY(lon, lat) {
+      const clamped = Math.max(-85.05112878, Math.min(85.05112878, lat));
+      const radians = clamped * Math.PI / 180;
+      return {
+        x: EARTH_RADIUS * lon * Math.PI / 180,
+        y: EARTH_RADIUS * Math.log(Math.tan(Math.PI / 4 + radians / 2))
+      };
+    }
+
+    function tileForPoint(point, z) {
+      const count = 2 ** z;
+      const lon = ((point[0] + 180) % 360 + 360) % 360 - 180;
+      const lat = Math.max(-85.05112878, Math.min(85.05112878, point[1]));
+      const xFloat = (lon + 180) / 360 * count;
+      const sinLat = Math.sin(lat * Math.PI / 180);
+      const yFloat = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * count;
+      return {
+        x: Math.max(0, Math.min(count - 1, Math.floor(xFloat))),
+        y: Math.max(0, Math.min(count - 1, Math.floor(yFloat))),
+        px: Math.max(0, Math.min(255, Math.floor((xFloat - Math.floor(xFloat)) * 256))),
+        py: Math.max(0, Math.min(255, Math.floor((yFloat - Math.floor(yFloat)) * 256)))
+      };
+    }
+
+    function makeCanvas(width, height) {
+      if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(width, height);
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      return canvas;
+    }
+
+    async function decodePngTile(bytes) {
+      if (typeof createImageBitmap !== "function") throw new Error("Image decoding is unavailable.");
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      const canvas = makeCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      context.drawImage(bitmap, 0, 0);
+      if (bitmap.close) bitmap.close();
+      return { canvas, context, image: context.getImageData(0, 0, canvas.width, canvas.height) };
+    }
+
+    async function canvasToBytes(canvas) {
+      let blob;
+      if (typeof canvas.convertToBlob === "function") {
+        blob = await canvas.convertToBlob({ type: "image/png" });
+      } else {
+        blob = await new Promise((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error("PNG encoding failed.")), "image/png"));
+      }
+      return await blob.arrayBuffer();
+    }
+
+    function decodeTerrariumPixel(data, offset) {
+      return data[offset] * 256 + data[offset + 1] + data[offset + 2] / 256 - 32768;
+    }
+
+    function encodeTerrariumHeight(data, offset, elevation) {
+      const value = Math.max(0, Math.min(65535.99, elevation + 32768));
+      const red = Math.floor(value / 256);
+      const green = Math.floor(value - red * 256);
+      const blue = Math.max(0, Math.min(255, Math.round((value - Math.floor(value)) * 256)));
+      data[offset] = red;
+      data[offset + 1] = green;
+      data[offset + 2] = blue;
+      data[offset + 3] = 255;
+    }
+
+    async function makeFlatDemTile(elevation) {
+      const cacheKey = Math.round(elevation);
+      if (flatDemTiles.has(cacheKey)) return flatDemTiles.get(cacheKey);
+      const canvas = makeCanvas(256, 256);
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      const image = context.createImageData(256, 256);
+      for (let offset = 0; offset < image.data.length; offset += 4) {
+        encodeTerrariumHeight(image.data, offset, cacheKey);
+      }
+      context.putImageData(image, 0, 0);
+      const bytes = await canvasToBytes(canvas);
+      flatDemTiles.set(cacheKey, bytes);
+      if (flatDemTiles.size > 12) flatDemTiles.delete(flatDemTiles.keys().next().value);
+      return bytes;
+    }
+
+    function tileIntersectsDetailRadius(z, x, y) {
+      const count = 2 ** z;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || z < 0 || z > 20 || y < 0 || y >= count) return false;
+      const tileX = ((x % count) + count) % count;
+      const size = WORLD_METRES / count;
+      const left = -WORLD_METRES / 2 + tileX * size;
+      const right = left + size;
+      const top = WORLD_METRES / 2 - y * size;
+      const bottom = top - size;
+      const centre = mercatorXY(terrainAnchor[0], terrainAnchor[1]);
+      const latScale = Math.max(0.02, Math.cos(terrainAnchor[1] * Math.PI / 180));
+      const radius = settings.detailRadiusKm * 1000 / latScale;
+      let nearestSquared = Infinity;
+      for (const wrap of [-WORLD_METRES, 0, WORLD_METRES]) {
+        const cx = centre.x + wrap;
+        const nearestX = Math.max(left, Math.min(right, cx));
+        const nearestY = Math.max(bottom, Math.min(top, centre.y));
+        const dx = cx - nearestX;
+        const dy = centre.y - nearestY;
+        nearestSquared = Math.min(nearestSquared, dx * dx + dy * dy);
+      }
+      return nearestSquared <= radius * radius;
+    }
+
+    async function fetchDemTile(z, x, y) {
+      const response = await fetch("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + z + "/" + x + "/" + y + ".png", {
+        mode: "cors",
+        cache: "force-cache"
+      });
+      if (!response.ok) throw new Error("Elevation tile request failed (" + response.status + ").");
+      return await response.arrayBuffer();
+    }
+
+    async function getCentreDemRecord(z) {
+      const tile = tileForPoint(terrainAnchor, z);
+      const key = terrainEpoch + ":" + z + ":" + tile.x + ":" + tile.y;
+      if (centreDemPromises.has(key)) return centreDemPromises.get(key);
+      const promise = (async () => {
+        const bytes = await fetchDemTile(z, tile.x, tile.y);
+        const decoded = await decodePngTile(bytes);
+        const offset = (tile.py * decoded.canvas.width + tile.px) * 4;
+        return { bytes, elevation: decodeTerrariumPixel(decoded.image.data, offset), tile };
+      })();
+      centreDemPromises.set(key, promise);
+      try { return await promise; }
+      catch (error) { centreDemPromises.delete(key); throw error; }
+    }
+
+    async function flattenDemTile(bytes, z, x, y, baseElevation) {
+      const decoded = await decodePngTile(bytes);
+      const width = decoded.canvas.width;
+      const height = decoded.canvas.height;
+      const data = decoded.image.data;
+      const count = 2 ** z;
+      const centreLat = terrainAnchor[1];
+      const centreLon = terrainAnchor[0];
+      const centreMercator = mercatorXY(centreLon, centreLat);
+      const latScale = Math.cos(centreLat * Math.PI / 180);
+      const worldPixels = count * 256;
+      const radius = settings.detailRadiusKm * 1000;
+      const fadeStart = radius * 0.72;
+      const xDistances = new Float64Array(width);
+      const yDistances = new Float64Array(height);
+
+      for (let px = 0; px < width; px++) {
+        const globalX = (((x % count) + count) % count) * 256 + px + 0.5;
+        const lon = globalX / worldPixels * 360 - 180;
+        let deltaLon = lon - centreLon;
+        if (deltaLon > 180) deltaLon -= 360;
+        if (deltaLon < -180) deltaLon += 360;
+        xDistances[px] = deltaLon * Math.PI / 180 * EARTH_RADIUS * latScale;
+      }
+      for (let py = 0; py < height; py++) {
+        const globalY = y * 256 + py + 0.5;
+        const normalizedY = Math.PI * (1 - 2 * globalY / worldPixels);
+        const lat = Math.atan(Math.sinh(normalizedY)) * 180 / Math.PI;
+        yDistances[py] = (mercatorXY(centreLon, lat).y - centreMercator.y) * latScale;
+      }
+
+      for (let py = 0; py < height; py++) {
+        const dy = yDistances[py];
+        for (let px = 0; px < width; px++) {
+          const distance = Math.hypot(xDistances[px], dy);
+          if (distance <= fadeStart) continue;
+          const offset = (py * width + px) * 4;
+          const realHeight = decodeTerrariumPixel(data, offset);
+          const blend = Math.min(1, (distance - fadeStart) / Math.max(1, radius - fadeStart));
+          encodeTerrariumHeight(data, offset, realHeight + (baseElevation - realHeight) * blend);
+        }
+      }
+      decoded.context.putImageData(decoded.image, 0, 0);
+      return await canvasToBytes(decoded.canvas);
+    }
+
+    maplibregl.addProtocol("proximity-dem", async (params, abortController) => {
+      const parts = params.url.slice("proximity-dem://".length).split("/");
+      const z = Number(parts[0]);
+      const x = Number(parts[1]);
+      const y = Number(String(parts[2] || "").replace(/\.png.*$/, ""));
+      if (!Number.isInteger(z) || !Number.isFinite(x) || !Number.isFinite(y) || z < 0 || z > 20) {
+        return { data: await makeFlatDemTile(0) };
+      }
+      try {
+        const centreRecord = await getCentreDemRecord(z);
+        if (!tileIntersectsDetailRadius(z, x, y)) {
+          return { data: await makeFlatDemTile(centreRecord.elevation) };
+        }
+        const normalizedX = ((x % (2 ** z)) + (2 ** z)) % (2 ** z);
+        const bytes = normalizedX === centreRecord.tile.x && y === centreRecord.tile.y
+          ? centreRecord.bytes
+          : await fetchDemTile(z, normalizedX, y);
+        return { data: await flattenDemTile(bytes, z, normalizedX, y, centreRecord.elevation) };
+      } catch (error) {
+        if (error && error.name === "AbortError") throw error;
+        setStatus("A local elevation tile was unavailable; nearby terrain is using a flat fallback.", true);
+        return { data: await makeFlatDemTile(0) };
+      }
+    });
+
+    function removeElevationSource() {
+      if (!map || !map.isStyleLoaded()) return;
+      map.setTerrain(null);
+      removeHillshade();
+      if (map.getSource("elevation")) map.removeSource("elevation");
+    }
+
+    function addElevationSource() {
+      if (!map || !map.isStyleLoaded() || map.getSource("elevation")) return;
+      const profile = PRESETS[settings.quality];
+      map.addSource("elevation", {
+        type: "raster-dem",
+        tiles: ["proximity-dem://{z}/{x}/{y}.png"],
+        tileSize: 256,
+        minzoom: 4,
+        maxzoom: profile.demMaxZoom,
+        encoding: "terrarium",
+        attribution: 'Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles (Terrarium)</a>'
+      });
+      map.setSourceTileLodParams(profile.lodLevels, profile.tileRatio, "elevation");
+    }
+
+    function rebuildElevationSource() {
+      if (!map || !map.isStyleLoaded()) return;
+      terrainAnchor = [map.getCenter().lng, map.getCenter().lat];
+      terrainEpoch++;
+      centreDemPromises.clear();
+      removeElevationSource();
+      if (localMode && settings.terrain) applyTerrain();
+      updateReadouts();
+    }
+
+    function updateTerrainAnchor() {
+      if (!map || !localMode || !settings.terrain) return;
+      const centre = map.getCenter();
+      const moved = surfaceDistance(terrainAnchor, [centre.lng, centre.lat]);
+      const threshold = Math.max(40, settings.detailRadiusKm * 1000 * 0.75);
+      if (moved > threshold) rebuildElevationSource();
+    }
+
+    function surfaceDistance(a, b) {
+      const radians = Math.PI / 180;
+      const lat1 = a[1] * radians;
+      const lat2 = b[1] * radians;
+      const dLat = lat2 - lat1;
+      const dLon = (b[0] - a[0]) * radians;
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+      return EARTH_RADIUS * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+    }
+
     function applyTerrain() {
       if (!map || !map.isStyleLoaded() || !localMode || !settings.terrain) {
-        if (map) map.setTerrain(null);
-        removeHillshade();
+        if (map && map.isStyleLoaded()) removeElevationSource();
         $("terrainReadout").textContent = settings.terrain ? "READY ON ZOOM" : "OFF";
         return;
       }
+      terrainAnchor = [map.getCenter().lng, map.getCenter().lat];
+      addElevationSource();
       map.setTerrain({ source: "elevation", exaggeration: PRESETS[settings.quality].exaggeration });
       if (!map.getLayer("terrain-hillshade")) {
         map.addLayer({
