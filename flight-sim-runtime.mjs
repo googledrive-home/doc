@@ -140,6 +140,23 @@ export function installFlightSimulator(map,maplibregl){
     const ring=left.concat(right.reverse());ring.push(ring[0]);return ring;
   }
 
+  function centrelineFromArea(coords,latitude){
+    const latScale=111320,lonScale=111320*Math.max(.12,Math.cos(radians(latitude)));
+    const points=coords.slice(0,-1).map(([lon,lat])=>({x:lon*lonScale,y:lat*latScale}));
+    if(points.length<3)return coords;
+    const mx=points.reduce((sum,p)=>sum+p.x,0)/points.length;
+    const my=points.reduce((sum,p)=>sum+p.y,0)/points.length;
+    let xx=0,yy=0,xy=0;
+    for(const point of points){const x=point.x-mx,y=point.y-my;xx+=x*x;yy+=y*y;xy+=x*y;}
+    const angle=.5*Math.atan2(2*xy,xx-yy),ux=Math.cos(angle),uy=Math.sin(angle);
+    const along=points.map(p=>(p.x-mx)*ux+(p.y-my)*uy);
+    const across=points.map(p=>-(p.x-mx)*uy+(p.y-my)*ux);
+    const low=Math.min(...along),high=Math.max(...along);
+    const mid=(Math.min(...across)+Math.max(...across))*.5;
+    return [[mx+(ux*low-uy*mid),my+(uy*low+ux*mid)],[mx+(ux*high-uy*mid),my+(uy*high+ux*mid)]]
+      .map(([x,y])=>[x/lonScale,y/latScale]);
+  }
+
   function parseAirportSurfaceElements(elements,centreLat){
     const surfaces=[],centres=[],buildings=[];
     for(const element of elements||[]){
@@ -151,13 +168,16 @@ export function installFlightSimulator(map,maplibregl){
         const widthRaw=parseFloat(String(tags.width||"").replace(/[^0-9.]/g,""));
         const defaultWidth=aeroway==="runway"?42:aeroway==="taxiway"?18:0;
         const width=Math.max(aeroway==="runway"?18:6,Math.min(100,widthRaw||defaultWidth));
-        let ring=null;
-        if(aeroway==="runway"||aeroway==="taxiway")ring=offsetRunwayPolygon(coords,width,centreLat);
-        else if(coords.length>3&&coords[0][0]===coords[coords.length-1][0]&&coords[0][1]===coords[coords.length-1][1])ring=coords;
+        const closed=coords.length>3&&coords[0][0]===coords[coords.length-1][0]&&coords[0][1]===coords[coords.length-1][1];
+        let ring=null,centreCoords=null;
+        if(aeroway==="runway"||aeroway==="taxiway"){
+          if(closed){ring=coords;centreCoords=centrelineFromArea(coords,centreLat);}
+          else{ring=offsetRunwayPolygon(coords,width,centreLat);centreCoords=coords;}
+        }else if(closed)ring=coords;
         if(ring)surfaces.push({type:"Feature",properties:{id:element.id,kind:aeroway,ref:tags.ref||"",surface:tags.surface||"asphalt",width},
           geometry:{type:"Polygon",coordinates:[ring]}});
-        if(aeroway==="runway"||aeroway==="taxiway")centres.push({type:"Feature",properties:{id:element.id,kind:aeroway,ref:tags.ref||""},
-          geometry:{type:"LineString",coordinates:coords}});
+        if(centreCoords)centres.push({type:"Feature",properties:{id:element.id,kind:aeroway,ref:tags.ref||""},
+          geometry:{type:"LineString",coordinates:centreCoords}});
       }
       const buildingKind=tags.building==="hangar"?"hangar":tags.building==="terminal"||tags.amenity==="terminal"?"terminal":null;
       if(buildingKind&&coords.length>3&&coords[0][0]===coords[coords.length-1][0]&&coords[0][1]===coords[coords.length-1][1]){
