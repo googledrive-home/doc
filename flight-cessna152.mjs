@@ -136,6 +136,9 @@ function addCockpitGlazing(root) {
 }
 
 function addAnimatedHardware(root) {
+  root.traverse(object=>{
+    if(object.name.startsWith("Cube.001::"))object.visible=false;
+  });
   const propeller = new THREE.Group();
   propeller.name = "Cessna 152 animated propeller";
   propeller.position.set(0,-.012,.79);
