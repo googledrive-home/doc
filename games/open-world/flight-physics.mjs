@@ -56,7 +56,6 @@ export function computeAircraftForces(input){
  const cl0=(cfg.cl0??.42)+flapSetting*.28;
  const clSlope=cfg.clSlope??4.65;
  const clMax=(cfg.clMax??1.82)+flapSetting*.34;
- const alphaTrim=clamp((.78-cl0)/Math.max(1,clSlope),-.08,.18);
  let liftCoefficient=cl0+angleOfAttack*clSlope;
  const stalled=Boolean(!input.onGround&&airspeed>4&&angleOfAttack>criticalAoA);
  if(angleOfAttack>criticalAoA){
@@ -70,6 +69,8 @@ export function computeAircraftForces(input){
  const wingArea=Math.max(.1,cfg.wingArea||14.9);
  const aspectRatio=Math.max(1,cfg.aspectRatio||6.9);
  const dynamicPressure=.5*density*airspeed*airspeed;
+ const requiredLiftCoefficient=dynamicPressure>1?mass*9.80665/(dynamicPressure*wingArea):clMax*.92;
+ const alphaTrim=clamp((requiredLiftCoefficient-cl0)/Math.max(1,clSlope),-.10,criticalAoA*.86);
  const liftDirection=normalize(cross(velocityDirection,right));
  const liftAxis=length(liftDirection)>.5&&dot(liftDirection,up)<0?scale(liftDirection,-1):up;
  const lift=airspeed>.5?dynamicPressure*wingArea*liftCoefficient:0;
