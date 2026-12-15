@@ -33,7 +33,9 @@ const readState = () => page.evaluate(() => {
     pitch:s.pitch,pitchInput:s.pitchInput,bank:s.bank,rollInput:s.rollInput,
     engineRunning:s.engineRunning,enginePower:s.enginePower,throttle:s.throttle,
     parkingBrake:s.parkingBrake,cameraMode:s.cameraMode,renderedCameraMode:s.renderedCameraMode,
-    cameraWorldPosition:s.cameraWorldPosition,cameraWorldTarget:s.cameraWorldTarget
+    cameraWorldPosition:s.cameraWorldPosition,cameraWorldTarget:s.cameraWorldTarget,
+    textureAssets:s.parts?.textureAssets || [],textureStatus:s.parts?.textureStatus || "missing",
+    textureMeshBindings:s.parts?.textureMeshBindings || []
   };
 });
 
@@ -58,6 +60,31 @@ try {
   }, null, { timeout: 90000 });
   await page.waitForFunction(() => Number.isFinite(window.__FLIGHT_SIMULATOR__?.state?.wheelContactCount), null, {timeout:30000});
   await page.waitForTimeout(600);
+
+  const textureState = await readState();
+  const expectedTextures = [
+    "cessna152-livery.svg",
+    "cessna152-metal.svg",
+    "cessna152-rubber.svg",
+    "cessna152-cabin.svg"
+  ];
+  const expectedBindings = {
+    Oil_Painting: "cessna152-livery.svg",
+    Metal_01_Material: "cessna152-metal.svg",
+    Steel: "cessna152-metal.svg",
+    Elastic_Rubber: "cessna152-rubber.svg",
+    "Material.002": "cessna152-cabin.svg"
+  };
+  const hasEveryBinding = Object.entries(expectedBindings).every(([group, texture]) =>
+    textureState?.textureMeshBindings?.some(binding =>
+      binding.group === group && binding.texture === texture
+    )
+  );
+  if (!textureState || textureState.textureStatus !== "complete" ||
+      expectedTextures.some(file => !textureState.textureAssets.includes(file)) ||
+      !hasEveryBinding) {
+    throw new Error("The Cessna GLB did not receive every UV texture/material-group binding: " + JSON.stringify(textureState));
+  }
 
   const mapReady = await page.evaluate(() => ({
     mapCanvas: Boolean(document.querySelector("#map canvas")),

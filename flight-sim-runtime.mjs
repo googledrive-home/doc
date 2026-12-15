@@ -279,7 +279,10 @@ export function installFlightSimulator(map,maplibregl){
         if(object.geometry)object.geometry.dispose();
         if(object.material){
           const materials=Array.isArray(object.material)?object.material:[object.material];
-          for(const material of materials){if(material.map)material.map.dispose();material.dispose();}
+          for(const material of materials){
+            if(material.map && !material.map.userData?.sharedFlightAssetTexture)material.map.dispose();
+            material.dispose();
+          }
         }
       });
     }

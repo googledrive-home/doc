@@ -57,6 +57,131 @@ function parseMtl(source) {
   })]));
 }
 
+const SURFACE_TEXTURE_FILES = [
+  "cessna152-livery.svg",
+  "cessna152-metal.svg",
+  "cessna152-rubber.svg",
+  "cessna152-cabin.svg"
+];
+let surfaceTexturePromise = null;
+
+async function loadSurfaceTextures() {
+  if (!surfaceTexturePromise) {
+    surfaceTexturePromise = (async () => {
+      const textureLoader = new THREE.TextureLoader();
+      const root = new URL("./assets/aircraft/cessna-152/textures/", import.meta.url);
+      const [livery, metal, rubber, cabin] = await Promise.all(
+        SURFACE_TEXTURE_FILES.map(file =>
+          textureLoader.loadAsync(new URL(file, root).href)
+        )
+      );
+      const textures = { livery, metal, rubber, cabin };
+      for (const texture of Object.values(textures)) {
+        // GLTF UVs use their native image orientation. TextureLoader defaults
+        // flipY=true, so disable it to keep every authored UV island aligned.
+        texture.flipY = false;
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.wrapS = THREE.ClampToEdgeWrapping;
+        texture.wrapT = THREE.ClampToEdgeWrapping;
+        texture.anisotropy = 8;
+        texture.generateMipmaps = true;
+        texture.minFilter = THREE.LinearMipmapLinearFilter;
+        texture.magFilter = THREE.LinearFilter;
+        texture.userData.sharedFlightAssetTexture = true;
+        texture.needsUpdate = true;
+      }
+      return textures;
+    })();
+  }
+  return surfaceTexturePromise;
+}
+
+function applyCessnaSurfaceTextures(model, textures) {
+  const surfaces = {
+    Oil_Painting: { texture: textures.livery, asset: SURFACE_TEXTURE_FILES[0], roughness: .62, metalness: .04 },
+    Metal_01_Material: { texture: textures.metal, asset: SURFACE_TEXTURE_FILES[1], roughness: .44, metalness: .32 },
+    Steel: { texture: textures.metal, asset: SURFACE_TEXTURE_FILES[1], roughness: .38, metalness: .48 },
+    Elastic_Rubber: { texture: textures.rubber, asset: SURFACE_TEXTURE_FILES[2], roughness: .94, metalness: 0 },
+    "Material.002": { texture: textures.cabin, asset: SURFACE_TEXTURE_FILES[3], roughness: .84, metalness: .03 }
+  };
+  const applied = new Set();
+  const bindings = [];
+  model.traverse(object => {
+    if (!object.isMesh) return;
+    const candidateNames = [];
+    for (let node = object; node && node !== model; node = node.parent) {
+      if (node.name) candidateNames.push(node.name);
+      if (node.geometry?.name) candidateNames.push(node.geometry.name);
+    }
+    const normalizeSurfaceName = value =>
+      String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const surfaceName = Object.keys(surfaces).find(name => {
+      const normalizedName = normalizeSurfaceName(name);
+      return candidateNames.some(candidate => {
+        const normalizedCandidate = normalizeSurfaceName(candidate);
+        return normalizedCandidate === normalizedName ||
+          normalizedCandidate.startsWith(normalizedName);
+      });
+    });
+    const surface = surfaceName ? surfaces[surfaceName] : null;
+    if (!surface) {
+      bindings.push({ mesh: object.name || "(unnamed mesh)", texture: null, candidates: candidateNames });
+      return;
+    }
+    const decorate = original => {
+      const material = original?.clone
+        ? original.clone()
+        : new THREE.MeshStandardMaterial();
+      material.map = surface.texture;
+      material.color.set(0xffffff);
+      material.roughness = surface.roughness;
+      material.metalness = surface.metalness;
+      material.side = THREE.DoubleSide;
+      if ("clearcoat" in material) material.clearcoat = surface.metalness < .1 ? .28 : .12;
+      material.needsUpdate = true;
+      return material;
+    };
+    object.material = Array.isArray(object.material)
+      ? object.material.map(decorate)
+      : decorate(object.material);
+    object.userData.surfaceTexture = surface.asset;
+    bindings.push({ mesh: object.name || "(unnamed mesh)", group: surfaceName, texture: surface.asset });
+    applied.add(surface.asset);
+  });
+  model.userData.surfaceTextures = [...applied].sort();
+  model.userData.surfaceTextureBindings = bindings;
+  model.userData.surfaceTextureStatus = applied.size === SURFACE_TEXTURE_FILES.length
+    ? "complete"
+    : "partial";
+  return model.userData.surfaceTextures;
+}
+
+function applyFallbackSurfaceColours(model) {
+  const fallback = {
+    Oil_Painting: 0xe7edf0,
+    Metal_01_Material: 0xc4cdd2,
+    Steel: 0xaeb9bf,
+    Elastic_Rubber: 0x252b2f,
+    "Material.002": 0x394750
+  };
+  model.traverse(object => {
+    if (!object.isMesh || !(object.name in fallback)) return;
+    const decorate = original => {
+      const material = original?.clone ? original.clone() : new THREE.MeshStandardMaterial();
+      material.color.setHex(fallback[object.name]);
+      material.roughness = object.name === "Elastic_Rubber" ? .94 : .7;
+      material.metalness = object.name === "Steel" ? .42 : .04;
+      material.needsUpdate = true;
+      return material;
+    };
+    object.material = Array.isArray(object.material)
+      ? object.material.map(decorate)
+      : decorate(object.material);
+  });
+  model.userData.surfaceTextures = [];
+  model.userData.surfaceTextureStatus = "colour-fallback";
+}
+
 async function loadGlbModel(url, assetVariant) {
   const loader = new GLTFLoader();
   const gltf = await loader.loadAsync(url.href);
@@ -95,6 +220,13 @@ async function loadGlbModel(url, assetVariant) {
     object.receiveShadow = true;
     object.frustumCulled = false;
   });
+  try {
+    const textures = await loadSurfaceTextures();
+    applyCessnaSurfaceTextures(model, textures);
+  } catch (error) {
+    console.warn("Cessna surface textures could not be loaded; applying bright material-colour fallbacks.", error);
+    applyFallbackSurfaceColours(model);
+  }
   return model;
 }
 
@@ -401,6 +533,9 @@ export async function loadCessna152() {
     type: "cessna152",
     modelSource: mesh.userData?.assetVariant || mesh.userData?.sourceFormat || "unknown",
     modelDimensionsMetres: mesh.userData?.measuredDimensionsMetres || null,
+    textureAssets: mesh.userData?.surfaceTextures || [],
+    textureStatus: mesh.userData?.surfaceTextureStatus || "legacy-materials",
+    textureMeshBindings: mesh.userData?.surfaceTextureBindings || [],
     attachmentStatus: isBakedGlb ? "wheel-and-control-attachments-unverified" : "legacy",
     update(dt, state = {}) {
       hardware.update(dt, state);
