@@ -275,3 +275,20 @@ test("backup Cessna GLB is independently addressable and matches the primary saf
  assert.equal(manifest.backupModel.file, "cessna152-backup.glb");
  assert.match(manifest.backupModel.strategy, /separate URL/i);
 });
+
+test("Cessna 152 UV albedo texture set exists and matches the loader material groups", async () => {
+ const root = new URL("../assets/aircraft/cessna-152/textures/", import.meta.url);
+ const files = [
+  ["cessna152-livery.svg", "#f7f8f5", "#17324b"],
+  ["cessna152-metal.svg", "#c8d1d6", "#2b526c"],
+  ["cessna152-rubber.svg", "#30363a", "#111619"],
+  ["cessna152-cabin.svg", "#46545e", "#111c25"]
+ ];
+ for (const [file, ...colours] of files) {
+  const source = await readFile(new URL(file, root), "utf8");
+  assert.match(source, /^<\?xml/);
+  assert.match(source, /<svg\s/);
+  for (const colour of colours) assert.ok(source.includes(colour), file + " is missing expected palette colour " + colour);
+  assert.match(source, /viewBox="0 0 /);
+ }
+});

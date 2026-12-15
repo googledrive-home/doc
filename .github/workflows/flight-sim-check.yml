@@ -210,6 +210,29 @@ jobs:
               if feature not in physics:
                   raise SystemExit("Flight dynamics feature missing: " + feature)
 
+          cessna_texture_required = [
+              "applyCessnaSurfaceTextures",
+              "loadSurfaceTextures",
+              "cessna152-livery.svg",
+              "cessna152-metal.svg",
+              "cessna152-rubber.svg",
+              "cessna152-cabin.svg",
+              "texture.flipY = false",
+          ]
+          for feature in cessna_texture_required:
+              if feature not in cockpit:
+                  raise SystemExit("Cessna 152 surface texture integration missing: " + feature)
+          texture_dir = Path("assets/aircraft/cessna-152/textures")
+          for filename in [
+              "cessna152-livery.svg",
+              "cessna152-metal.svg",
+              "cessna152-rubber.svg",
+              "cessna152-cabin.svg",
+          ]:
+              asset = texture_dir / filename
+              if not asset.is_file() or asset.stat().st_size < 256:
+                  raise SystemExit("Missing or incomplete Cessna texture asset: " + str(asset))
+
           cockpit_required = [
               'DecompressionStream("gzip")',
               'model.obj.gz.part-',

@@ -33,7 +33,8 @@ const readState = () => page.evaluate(() => {
     pitch:s.pitch,pitchInput:s.pitchInput,bank:s.bank,rollInput:s.rollInput,
     engineRunning:s.engineRunning,enginePower:s.enginePower,throttle:s.throttle,
     parkingBrake:s.parkingBrake,cameraMode:s.cameraMode,renderedCameraMode:s.renderedCameraMode,
-    cameraWorldPosition:s.cameraWorldPosition,cameraWorldTarget:s.cameraWorldTarget
+    cameraWorldPosition:s.cameraWorldPosition,cameraWorldTarget:s.cameraWorldTarget,
+    textureAssets:s.parts?.textureAssets || [],textureStatus:s.parts?.textureStatus || "missing"
   };
 });
 
@@ -58,6 +59,18 @@ try {
   }, null, { timeout: 90000 });
   await page.waitForFunction(() => Number.isFinite(window.__FLIGHT_SIMULATOR__?.state?.wheelContactCount), null, {timeout:30000});
   await page.waitForTimeout(600);
+
+  const textureState = await readState();
+  const expectedTextures = [
+    "cessna152-livery.svg",
+    "cessna152-metal.svg",
+    "cessna152-rubber.svg",
+    "cessna152-cabin.svg"
+  ];
+  if (!textureState || textureState.textureStatus !== "complete" ||
+      expectedTextures.some(file => !textureState.textureAssets.includes(file))) {
+    throw new Error("The Cessna GLB did not receive its complete UV texture set: " + JSON.stringify(textureState));
+  }
 
   const mapReady = await page.evaluate(() => ({
     mapCanvas: Boolean(document.querySelector("#map canvas")),
