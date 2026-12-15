@@ -28,6 +28,19 @@ function calculateWheelLoadShares(points,cgZ=0){
  return shares;
 }
 
+export function sampleRunwayElevation(runway,east,north){
+ if(!runway||![east,north,runway.heading,runway.lengthMetres,runway.widthMetres,runway.elevationM,runway.farElevationM].every(Number.isFinite))return NaN;
+ const lengthMetres=Math.max(1,runway.lengthMetres);
+ const along=east*Math.sin(runway.heading)+north*Math.cos(runway.heading);
+ const across=east*Math.cos(runway.heading)-north*Math.sin(runway.heading);
+ // The OurAirports runway coordinate stored by the sim is the midpoint of
+ // the two thresholds. Elevation must therefore interpolate over +/- L/2.
+ if(along < -lengthMetres*.5-55 || along > lengthMetres*.5+55 ||
+    Math.abs(across) > runway.widthMetres*.5+18)return NaN;
+ const fraction=clamp((along+lengthMetres*.5)/lengthMetres,0,1);
+ return runway.elevationM+(runway.farElevationM-runway.elevationM)*fraction;
+}
+
 export function rotateLandingPoint(point,pitch=0,bank=0,heading=0){
  const cp=Math.cos(pitch),sp=Math.sin(pitch),cb=Math.cos(bank),sb=Math.sin(bank);
  const ch=Math.cos(heading),sh=Math.sin(heading);
