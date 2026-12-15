@@ -58,6 +58,15 @@ test("control inputs generate finite aerodynamic moments",()=>{
  assert.ok(result.yawMoment>0);
  for(const axis of ["x","y","z"])assert.ok(Number.isFinite(result.torque[axis]));
 });
+test("weathercock stability yaws the nose toward the flight path instead of diverging",()=>{
+ const rightSlip=computeAircraftForces(input({velocity:{x:8,y:0,z:25}}));
+ const leftSlip=computeAircraftForces(input({velocity:{x:-8,y:0,z:25}}));
+ assert.ok(rightSlip.sideslip>0);
+ assert.ok(leftSlip.sideslip<0);
+ assert.ok(rightSlip.yawMoment>0,"rightward path slip should yaw the nose right toward the path");
+ assert.ok(leftSlip.yawMoment<0,"leftward path slip should yaw the nose left toward the path");
+});
+
 test("pitch torque is integrated into the aircraft attitude, not just displayed",()=>{
  const state={velocity:{x:0,y:0,z:30},pitch:0,bank:0,heading:0,pitchRate:0,bankRate:0,yawRate:0};
  const result=integrateAircraftState(state,input({pitchInput:.7}),.5);
@@ -109,13 +118,13 @@ test("a trimmed Cessna configuration can remain approximately level",()=>{
  }
  assert.ok(Math.abs(altitude)<2,"near-trim flight should not create an arbitrary climb or dive");
 });
-test("runway elevation interpolates between threshold elevations around its midpoint",()=>{
+test("runway elevation interpolates from the low-end threshold coordinate",()=>{
  const runway={heading:0,lengthMetres:1000,widthMetres:30,elevationM:100,farElevationM:110};
- assert.equal(sampleRunwayElevation(runway,0,-500),100);
- assert.equal(sampleRunwayElevation(runway,0,0),105);
- assert.equal(sampleRunwayElevation(runway,0,500),110);
- assert.ok(Number.isNaN(sampleRunwayElevation(runway,40,0)),"outside the runway width must not use runway elevation");
- assert.ok(Number.isNaN(sampleRunwayElevation(runway,0,600)),"outside the runway length must not use runway elevation");
+ assert.equal(sampleRunwayElevation(runway,0,0),100);
+ assert.equal(sampleRunwayElevation(runway,0,500),105);
+ assert.equal(sampleRunwayElevation(runway,0,1000),110);
+ assert.ok(Number.isNaN(sampleRunwayElevation(runway,40,500)),"outside the runway width must not use runway elevation");
+ assert.ok(Number.isNaN(sampleRunwayElevation(runway,0,1200)),"beyond the far threshold must not use runway elevation");
 });
 test("three gear contact points define a zero-height runway datum",()=>{
  const points=[
