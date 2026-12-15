@@ -1,5 +1,6 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 import { createCameraDampingState, dampCameraPose } from "./games/open-world/camera-rig.mjs";
+import { sampleRunwayElevation } from "./games/open-world/flight-ground.mjs";
 
 const $ = id => document.getElementById(id);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -612,9 +613,14 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       farElevationM: Number.isFinite(runway.farElevationFt) ? runway.farElevationFt * .3048 : elevationM,
       elevationM
     } : null;
-    state.groundAltitude = elevationM;
-    state.altitude = state.groundAltitude;
-    state.cgAltitude = state.altitude + (Number(state.cgHeight) || 1.08);
+    const spawnRunwayHeight=runway
+      ?sampleRunwayElevation(state.runwaySurface,Math.sin(radians(runway.heading))*100,Math.cos(radians(runway.heading))*100)
+      :NaN;
+    state.groundAltitude=Number.isFinite(spawnRunwayHeight)?spawnRunwayHeight:elevationM;
+    state.altitude=state.groundAltitude;
+    state.wheelGroundAltitudes=[];
+    state.lastTerrainSample=-Infinity;
+    state.cgAltitude=state.altitude+(Number(state.cgHeight)||1.08);
     state.agl = Math.max(0, state.cgAltitude - state.groundAltitude);
     state.heading = heading;
     state.east = 0; state.up = 0; state.north = 0;
