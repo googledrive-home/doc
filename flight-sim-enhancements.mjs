@@ -615,8 +615,11 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       el.append(title, details);
       const runwayInfo = document.createElement("div");
       runwayInfo.className = "muted";
-      runwayInfo.textContent = longest
-        ? "Longest mapped runway: " + longest.ident + " · " + Math.round(longest.lengthFt).toLocaleString() + " ft · " + longest.surface + " · heading " + Math.round(longest.heading) + "°"
+      runwayInfo.textContent = runways.length
+        ? "Mapped runways (" + runways.length + "): " + runways.slice(0,5).map(item =>
+            item.ident + " · " + Math.round(item.lengthFt).toLocaleString() + " ft · " + item.surface +
+            (item.headingKnown ? " · heading " + Math.round(item.heading) + "°" : " · heading unavailable")
+          ).join(" | ") + (runways.length > 5 ? " · +" + (runways.length - 5) + " more" : "")
         : "Runway details are not yet available for this airport. The aircraft will use the airport reference coordinates.";
       el.appendChild(runwayInfo);
     }
