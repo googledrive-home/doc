@@ -73,7 +73,7 @@ function buildInstrument(parent, x, y, z, label, min, max) {
   const hub = new THREE.Mesh(new THREE.SphereGeometry(.009, 12, 8), metal);
   hub.position.z = -.035;
   root.add(hub);
-  const labelMesh = new THREE.Mesh(new THREE.PlaneGeometry(.14, .024), new THREE.MeshBasicMaterial({ color: 0x172126 }));
+  const labelMesh = new THREE.Mesh(new THREE.PlaneGeometry(.14, .024), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   labelMesh.position.set(0, -.078, -.022);
   labelMesh.rotation.y = Math.PI;
   labelMesh.scale.x = -1;
