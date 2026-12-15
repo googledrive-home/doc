@@ -40,7 +40,9 @@ const readState = () => page.evaluate(() => {
     contactPoints:s.contactPoints,cgZ:s.parts?.contactCGZ||0,
     noseWheel:Boolean(s.parts?.noseWheel),
     cameraOrbitBearing:s.cameraOrbitBearing,cameraOrbitPitch:s.cameraOrbitPitch,
-    cameraMapBearing:s.cameraMapBearing,cameraMapPitch:s.cameraMapPitch
+    cameraMapBearing:s.cameraMapBearing,cameraMapPitch:s.cameraMapPitch,
+    cameraMapMaxPitch:s.cameraMapMaxPitch,
+    aircraftVisible:Boolean(s.parts?.group?.visible)
   };
 });
 
@@ -97,12 +99,15 @@ try {
     initialCamera: document.querySelector("#cameraSelect")?.value || null,
     overlayActive: document.querySelector("canvas.flight-3d-view")?.classList.contains("active") || false,
     phase: document.querySelector("#flightPhase")?.textContent || "",
-    cameraMapPitch:window.__FLIGHT_SIMULATOR__?.state?.cameraMapPitch||0
+    cameraMapPitch:window.__FLIGHT_SIM_MAP__?.getPitch() ?? -1,
+    cameraMapMaxPitch:window.__FLIGHT_SIM_MAP__?.getMaxPitch() ?? -1,
+    aircraftVisible:Boolean(window.__FLIGHT_SIMULATOR__?.state?.parts?.group?.visible)
   }));
   if (!mapReady.mapCanvas || !mapReady.aircraftCanvas ||
       mapReady.initialCamera!=="orbit" || mapReady.overlayActive ||
-      mapReady.cameraMapPitch<58 || mapReady.cameraMapPitch>78) {
-    throw new Error("The initial world-orbit camera did not initialise at an oblique map angle: " + JSON.stringify(mapReady));
+      mapReady.cameraMapPitch<60 || mapReady.cameraMapPitch>75 ||
+      mapReady.cameraMapMaxPitch<60 || !mapReady.aircraftVisible) {
+    throw new Error("The real world orbit camera was clamped, top-down, or did not render the aircraft: " + JSON.stringify(mapReady));
   }
   await page.screenshot({ path: "test-results/default-aircraft-view.png" });
 
@@ -209,8 +214,11 @@ try {
          Math.abs(after.longitude-before.longitude)>.000001){
         throw new Error("Orbit drag changed the aircraft attitude or position: before="+JSON.stringify(before)+" after="+JSON.stringify(after));
       }
-      if(after.cameraMapPitch<58||after.cameraMapPitch>78){
-        throw new Error("Orbit camera is too close to a straight-down view: "+after.cameraMapPitch);
+      if(after.cameraMapPitch<62||after.cameraMapPitch>75){
+        throw new Error("Orbit camera fell below its oblique-angle limit: "+after.cameraMapPitch);
+      }
+      if(!after.aircraftVisible){
+        throw new Error("Aircraft disappeared from the shared world renderer during orbit drag.");
       }
       await page.screenshot({ path:"test-results/orbit-camera.png" });
     } else if (!state?.cameraWorldPosition ||
