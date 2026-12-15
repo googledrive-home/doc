@@ -1,4 +1,7 @@
 import { chromium } from "playwright";
+import { mkdirSync } from "node:fs";
+
+mkdirSync("test-results", { recursive: true });
 
 const browser = await chromium.launch({
   headless: true,
@@ -43,6 +46,7 @@ try {
   if (!mapReady.mapCanvas || !mapReady.aircraftCanvas) {
     throw new Error("Map or aircraft renderer was not created: " + JSON.stringify(mapReady));
   }
+  await page.screenshot({ path: "test-results/chase-world.png" });
 
   await page.locator("#flightTab").click();
   const inspectionModes = ["close","far","leftWing","rightWing","tail","nose","overhead","orbit","free"];
@@ -54,6 +58,7 @@ try {
       { timeout: 10000 }
     );
     await page.waitForTimeout(90);
+    if (mode === "close") await page.screenshot({ path: "test-results/close-chase.png" });
   }
   await page.locator("#cameraSelect").selectOption("cockpit");
   await page.waitForFunction(
@@ -63,6 +68,7 @@ try {
     { timeout: 10000 }
   );
   await page.waitForTimeout(650);
+  await page.screenshot({ path: "test-results/cockpit.png" });
   // Cockpit mode intentionally hides the dock to maximise the view. Exit
   // through the persistent top-bar cockpit toggle, just as a player does.
   await page.locator("#cockpitToggle").click();
