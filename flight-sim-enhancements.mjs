@@ -1066,8 +1066,9 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (!renderer || !state.scene || !state.parts?.group) return;
     const group = state.parts.group;
     if (state.cameraMode === "chase") {
-      // Chase is drawn by the map custom layer with true Mercator altitude.
-      group.visible = false;
+      // MapLibre owns visibility and drawing in this mode. Do not race its
+      // custom-layer render by mutating the shared aircraft group's visibility
+      // from this independent requestAnimationFrame loop.
       return;
     }
     if (state.cameraMode === "cockpit" && !cockpitRig) return;
