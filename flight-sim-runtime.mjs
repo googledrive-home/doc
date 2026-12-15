@@ -951,6 +951,7 @@ export function installFlightSimulator(map,maplibregl){
   return {
     state,
     selectAircraft:buildAircraft,
+    getMiniMap:()=>miniMapInstance,
     setCameraMode:mode=>{state.cameraMode=mode;},
     center:()=>map.easeTo({center:[state.longitude,state.latitude],zoom:Math.max(map.getZoom(),15.5),bearing:degrees(state.heading),pitch:58,duration:700}),
     stop:()=>{
