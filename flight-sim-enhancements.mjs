@@ -7,6 +7,15 @@ const radians = degrees => degrees * Math.PI / 180;
 const AIRPORTS_URL = "https://davidmegginson.github.io/ourairports-data/airports.csv";
 const RUNWAYS_URL = "https://davidmegginson.github.io/ourairports-data/runways.csv";
 
+function firstFiniteNumber(...values) {
+  for (const value of values) {
+    if (value == null || String(value).trim() === "") continue;
+    const number = Number(value);
+    if (Number.isFinite(number)) return number;
+  }
+  return NaN;
+}
+
 function parseCsv(source) {
   const rows = [];
   let row = [], field = "", quoted = false;
@@ -560,8 +569,8 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
           lat: Number.isFinite(lat) ? lat : NaN, lon: Number.isFinite(lon) ? lon : NaN,
           surface: row.surface || "unknown", ident: [row.le_ident, row.he_ident].filter(Boolean).join(" / "),
           widthFt: Number(row.width_ft) || 0,
-          elevationFt: Number(row.le_elevation_ft ?? row.elevation_ft ?? row.elevation_ft_msl),
-          farElevationFt: Number(row.he_elevation_ft)
+          elevationFt: firstFiniteNumber(row.le_elevation_ft, row.elevation_ft, row.elevation_ft_msl),
+          farElevationFt: firstFiniteNumber(row.he_elevation_ft)
         });
       }
     } catch (error) {
