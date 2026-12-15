@@ -354,7 +354,7 @@ function makeCessna() {
   addCylinder(plane, .018, .018, .52, 6, metal, 0, 2.53, -1.8, "y");
   addRivets(plane, 11, 2.05, -.55, 18);
 
-  return { group: plane, propeller, engineFans: [], wheels, flaps, ailerons, elevator, rudder, gearParts };
+  return { group: plane, propeller, engineFans: [], wheels, noseWheel: wheels[2], flaps, ailerons, elevator, rudder, gearParts };
 }
 
 function makeAirliner(type = "boeing737") {
@@ -534,6 +534,7 @@ export function createAircraft(type = "cessna172") {
     if (parts.elevator) parts.elevator.rotation.x = -(surfaces.pitch || 0) * .28;
     if (parts.rudder) parts.rudder.rotation.y = (surfaces.yaw || 0) * .22;
     if (state.wheelsRotation) for (const wheel of parts.wheels || []) wheel.rotation.x = state.wheelsRotation;
+    if (parts.noseWheel) parts.noseWheel.rotation.y = clamp(surfaces.steering || 0, -1, 1) * 0.42;
     if (Array.isArray(state.gearCompression) && !parts.spec.retractableGear) {
       (parts.wheels || []).forEach((wheel,index) => {
         const baseline = Array.isArray(state.gearStaticCompression)
