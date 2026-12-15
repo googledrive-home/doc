@@ -503,10 +503,20 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       heading = h;
       description = runway.ident + " · " + Math.round(runway.lengthFt).toLocaleString() + " ft · " + runway.surface;
     }
-    const altitude = Number.isFinite(airport.elevationFt) ? airport.elevationFt * .3048 : state.groundAltitude;
     state.latitude = clamp(lat, -85, 85);
     state.longitude = ((lon + 180) % 360 + 360) % 360 - 180;
-    state.groundAltitude = Math.max(0, altitude);
+    let altitude = Number.isFinite(airport.elevationFt) ? airport.elevationFt * .3048 : NaN;
+    if (!Number.isFinite(altitude)) {
+      try {
+        const terrainHeight = map.queryTerrainElevation([state.longitude, state.latitude], { exaggerated: true });
+        if (Number.isFinite(terrainHeight)) altitude = terrainHeight;
+      } catch (_) {}
+    }
+    if (!Number.isFinite(altitude)) {
+      altitude = Number(state.groundAltitude) || 0;
+      description += " · elevation unavailable; retained current ground elevation as a safe fallback";
+    }
+    state.groundAltitude = altitude;
     state.altitude = state.groundAltitude + clearance;
     state.heading = heading;
     state.east = 0; state.up = 0; state.north = 0;
