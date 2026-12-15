@@ -1,5 +1,7 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 
+const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+
 export const aircraftCatalog = {
   cessna152: {
     name: "Cessna 152",
