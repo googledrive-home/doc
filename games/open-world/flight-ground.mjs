@@ -6,6 +6,28 @@ const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
 const cross=(a,b)=>({x:a.y*b.z-a.z*b.y,y:a.z*b.x-a.x*b.z,z:a.x*b.y-a.y*b.x});
 const length=a=>Math.hypot(a.x,a.y,a.z);
 
+function calculateWheelLoadShares(points,cgZ=0){
+ const shares=Array(points.length).fill(1/Math.max(1,points.length));
+ if(points.length!==3)return shares;
+ let pair=null;
+ for(let i=0;i<3;i++)for(let j=i+1;j<3;j++){
+  const difference=Math.abs(points[i].z-points[j].z);
+  if(!pair||difference<pair.difference)pair={i,j,difference};
+ }
+ if(!pair||pair.difference>.3)return shares;
+ const single=[0,1,2].find(index=>index!==pair.i&&index!==pair.j);
+ const mainZ=(points[pair.i].z+points[pair.j].z)*.5;
+ const noseZ=points[single].z;
+ const separation=noseZ-mainZ;
+ if(Math.abs(separation)<.6)return shares;
+ const noseShare=clamp((cgZ-mainZ)/separation,.05,.45);
+ const mainShare=(1-noseShare)*.5;
+ shares[pair.i]=mainShare;
+ shares[pair.j]=mainShare;
+ shares[single]=noseShare;
+ return shares;
+}
+
 export function rotateLandingPoint(point,pitch=0,bank=0,heading=0){
  const cp=Math.cos(pitch),sp=Math.sin(pitch),cb=Math.cos(bank),sb=Math.sin(bank);
  const ch=Math.cos(heading),sh=Math.sin(heading);
@@ -41,9 +63,9 @@ export function solveLandingGearContact(input){
  const springRate=Math.max(10000,Number(input.springRate)||185000);
  const damperRate=Math.max(1000,Number(input.damperRate)||23500);
  const maxCompression=Math.max(.04,Number(input.maxCompression)||.24);
- const count=Math.max(1,points.length);
  const supportLoad=clamp(Number(input.supportLoad??mass*9.80665),0,mass*9.80665*1.15);
- const preload=supportLoad/(count*springRate);
+ const loadShares=calculateWheelLoadShares(points,Number(input.cgZ)||0);
+ const staticCompression=loadShares.map(share=>supportLoad*share/springRate);
  const pitch=Number(input.pitch)||0,bank=Number(input.bank)||0,heading=Number(input.heading)||0;
  const pitchRate=Number(input.pitchRate)||0,bankRate=Number(input.bankRate)||0;
  const altitude=Number(input.altitude)||0,groundAltitude=Number(input.groundAltitude)||0;
@@ -60,6 +82,7 @@ export function solveLandingGearContact(input){
   const pPitch=rotateLandingPoint(point,pitch+epsilon,bank,heading).y;
   const pBank=rotateLandingPoint(point,pitch,bank+epsilon,heading).y;
   const yRate=verticalSpeed+((pPitch-rotated.y)/epsilon)*pitchRate+((pBank-rotated.y)/epsilon)*bankRate;
+  const preload=staticCompression[compression.length]||0;
   const deflection=clamp(preload-gap,0,maxCompression);
   const spring=springRate*deflection;
   const damper=-damperRate*yRate;
@@ -89,6 +112,6 @@ export function solveLandingGearContact(input){
   onGround,contactCount:loads.filter(load=>load>1).length,minGap,
   compression,gaps,loads,normalForce:normalTotal,groundForce,
   moments:{pitch:-torque.x,roll:-torque.z,yaw:yawMoment},
-  frictionForce,staticCompression:preload
+  frictionForce,staticCompression,loadShares
  };
 }
