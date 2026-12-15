@@ -27,7 +27,7 @@ export function installFlightSimulator(map,maplibregl){
     batteryOn:false,masterOn:false,magnetos:0,fuelValve:true,starter:false,carbHeat:false,
     navLights:false,beaconLights:false,strobeLights:false,landingLights:false,doorOpen:false,
     parkingBrake:true,gearDown:true,flaps:0,onGround:true,stall:false,
-    airspeed:0,rpm:900,verticalSpeed:0,fuelRemaining:100,wind:{x:0,y:0,z:0},turbulence:0,flightAssist:false,stallAssist:false,
+    airspeed:0,rpm:0,verticalSpeed:0,fuelRemaining:100,wind:{x:0,y:0,z:0},turbulence:0,flightAssist:false,stallAssist:false,
     pitchInput:0,rollInput:0,yawInput:0,
     targetPitch:0,targetRoll:0,targetYaw:0,
     mousePitch:0,mouseRoll:0,mouseActive:false,
@@ -265,11 +265,11 @@ export function installFlightSimulator(map,maplibregl){
     state.aircraftType=aircraftCatalog[type]?type:"cessna152";
     let nextParts,modelLoaded=true;
     if(state.aircraftType==="cessna152"){
-      setStatus("Preparing Cessna 152 · checking supplied OBJ/MTL assets and validating the 3D model…");
+      setStatus("Preparing Cessna 152 · loading the supplied GLB and checking its baked metre-scale transform…");
       try{nextParts=await loadCessna152();}
       catch(error){
         modelLoaded=false;
-        console.warn("Cessna 152 model assets are not yet installed.",error);
+        console.warn("Primary and backup Cessna GLB/legacy model loading failed; using the built-in emergency aircraft.",error);
         nextParts=createBackupCessna152();
       }
     }else nextParts=createAircraft(state.aircraftType);
@@ -310,8 +310,8 @@ export function installFlightSimulator(map,maplibregl){
     state.parts.update(0,{enginePower:0,engineRunning:false,surfaces:{}});
     drawAircraftCards();updateHUD();
     setStatus(modelLoaded
-      ?"Cessna 152 model loaded · battery, master, fuel and magnetos first; then hold START."
-      :"Backup 3D Cessna 152 active · the optional supplied OBJ/GLB asset was unavailable, so the simulator continued with its independent detailed aircraft model.");
+      ?`Cessna 152 ${nextParts.modelSource || "3D"} model loaded · battery, master, fuel and magnetos first; then hold START.`
+      :"Emergency procedural Cessna 152 active · both supplied GLB paths and the legacy model failed to load.");
     map.triggerRepaint();
   }
   function drawAircraftCards(){

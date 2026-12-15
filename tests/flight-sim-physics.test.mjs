@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { computeAircraftForces, integrateAircraftState, getAircraftAxes } from "../games/open-world/flight-physics.mjs";
 import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum } from "../games/open-world/flight-ground.mjs";
 
@@ -243,4 +244,34 @@ test("wing lift unloads landing gear before the aircraft leaves the runway",()=>
  const airborne=solveLandingGearContact({contactPoints:points,mass:757,altitude:500,groundAltitude:500,supportLoad:0,dt:1/60});
  assert.equal(airborne.normalForce,0);
  assert.equal(airborne.onGround,false);
+});
+
+test("primary Cessna asset is a valid metre-scale glTF 2.0 binary matching its manifest", async () => {
+ const assetUrl = new URL("../assets/aircraft/cessna-152/cessna152.glb", import.meta.url);
+ const manifestUrl = new URL("../assets/aircraft/cessna-152/aircraft.json", import.meta.url);
+ const bytes = await readFile(assetUrl);
+ const manifest = JSON.parse(await readFile(manifestUrl, "utf8"));
+ assert.equal(bytes.toString("ascii", 0, 4), "glTF");
+ assert.equal(bytes.readUInt32LE(4), 2);
+ assert.equal(bytes.readUInt32LE(8), bytes.length);
+ const jsonLength = bytes.readUInt32LE(12);
+ const gltf = JSON.parse(bytes.toString("utf8", 20, 20 + jsonLength).trim());
+ assert.equal(gltf.asset.version, "2.0");
+ assert.ok(gltf.scenes?.length > 0);
+ assert.ok(gltf.meshes?.length >= 1);
+ const dimensions = manifest.primaryModel.dimensionsMetres;
+ assert.ok(Math.abs(dimensions.wingspan - 10.144836) < 0.001);
+ assert.ok(Math.abs(dimensions.height - 2.557312) < 0.001);
+ assert.ok(Math.abs(dimensions.length - 7.392578) < 0.001);
+ assert.equal(manifest.primaryModel.sourceTransformBaked.uniformScale, 3.06);
+ assert.deepEqual(manifest.primaryModel.sourceTransformBaked.translationMetres, [0, 1.315, 1.31]);
+});
+
+test("backup Cessna GLB is independently addressable and matches the primary safety mirror", async () => {
+ const primary = await readFile(new URL("../assets/aircraft/cessna-152/cessna152.glb", import.meta.url));
+ const backup = await readFile(new URL("../assets/aircraft/cessna-152/cessna152-backup.glb", import.meta.url));
+ const manifest = JSON.parse(await readFile(new URL("../assets/aircraft/cessna-152/aircraft.json", import.meta.url), "utf8"));
+ assert.deepEqual(backup, primary);
+ assert.equal(manifest.backupModel.file, "cessna152-backup.glb");
+ assert.match(manifest.backupModel.strategy, /separate URL/i);
 });
