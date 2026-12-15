@@ -46,11 +46,18 @@
     .aircraft-card-tag{color:#77e2f5;font-size:7px;font-weight:950;letter-spacing:.1em}
     .dock-field{display:block;margin:8px 0 5px;color:#c4d8e3;font-size:8px;font-weight:900;letter-spacing:.06em}
     .dock-input{width:100%;height:34px;padding:0 9px;border:1px solid #9cc9df43;border-radius:8px;background:#04121d;color:#f2fbff;font:700 10px ui-monospace,monospace}
-    .mini-map-panel{position:fixed;z-index:8;right:12px;bottom:12px;width:min(235px,calc(100vw - 24px));padding:9px;border:1px solid #a9d8ed42;border-radius:12px;background:linear-gradient(145deg,#081a27f5,#0a1c2be8);backdrop-filter:blur(16px);box-shadow:0 18px 48px #03101d70}
-    .mini-map-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
-    .mini-map-head strong{font-size:8px;letter-spacing:.13em}
-    #miniMapCanvas{width:100%;height:115px;display:block;border:1px solid #9acfe529;border-radius:8px;background:#071a27}
-    .mini-map-caption{margin-top:5px;color:#9bb5c7;font-size:7px}
+    .mini-map-panel{position:fixed;z-index:8;right:12px;bottom:12px;width:min(360px,calc(100vw - 24px));padding:9px;border:1px solid #a9d8ed42;border-radius:12px;background:linear-gradient(145deg,#081a27f5,#0a1c2be8);backdrop-filter:blur(16px);box-shadow:0 18px 48px #03101d70}
+    .mini-map-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:7px}
+    .mini-map-head strong{font-size:8px;letter-spacing:.13em;white-space:nowrap}
+    .mini-map-actions{display:flex;gap:4px;align-items:center}
+    .mini-map-actions button{min-height:23px;padding:0 7px;border:1px solid #9acfe52e;border-radius:6px;background:#173344;color:#dff5ff;font-size:7px;font-weight:950;letter-spacing:.06em}
+    .mini-map-actions button:hover{border-color:#64def8;background:#214b5e}
+    .mini-map-world{width:100%;height:235px;overflow:hidden;border:1px solid #9acfe529;border-radius:8px;background:#071a27}
+    .mini-map-world .maplibregl-ctrl-group{border:1px solid #b9ddeb55!important;background:#071722e8!important}
+    .mini-map-world .maplibregl-ctrl-scale{background:#071722d9!important;color:#fff!important}
+    .mini-map-caption{display:flex;justify-content:space-between;gap:8px;margin-top:6px;color:#9bb5c7;font-size:7px}
+    .aircraft-position-marker,.mini-map-aircraft-marker{display:grid;place-items:center;width:20px;height:20px;border:1px solid #fff;border-radius:50%;background:#0a3448;color:#fff;font-size:13px;line-height:1;box-shadow:0 2px 8px #000a;text-shadow:0 1px 2px #000}
+    .mini-map-aircraft-marker{width:19px;height:19px;background:#0c5168;font-size:12px}
     .flight-hud{position:fixed;z-index:7;left:12px;bottom:12px;width:min(330px,calc(100vw - 24px));padding:9px;border:1px solid #a9d8ed42;border-radius:12px;background:#071722ed;backdrop-filter:blur(15px);box-shadow:0 14px 40px #03101d70}
     .flight-hud-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:7px}
     .flight-hud-head strong{font-size:9px;letter-spacing:.12em}
@@ -209,15 +216,15 @@
       .game-dock{top:53px;left:7px;width:min(290px,calc(100vw - 14px));max-height:calc(100dvh - 170px);padding:9px}
       .search-panel{top:53px;left:7px;width:min(290px,calc(100vw - 14px));padding:10px}
       .flight-hud{left:7px;bottom:7px;width:min(320px,calc(100vw - 14px));padding:8px}
-      .mini-map-panel{right:7px;bottom:155px;width:min(205px,calc(100vw - 14px));padding:7px}
-      #miniMapCanvas{height:95px}
+      .mini-map-panel{right:7px;bottom:155px;width:min(310px,calc(100vw - 14px));padding:7px}
+      .mini-map-world{height:190px}
       .flight-metric{padding:5px 3px}.flight-metric b{font-size:10px}
       .quality-grid{grid-template-columns:1fr}.quality-option{padding:9px}.quality-option small{margin-top:3px}.option-cap{margin-top:4px}
       .launch-screen{padding:8px}.launch-card{max-height:calc(100dvh - 16px);padding:15px;border-radius:15px}
     }
     @media(max-width:420px){
       .pill{display:none}.flight-metric span{font-size:6px}.flight-metric b{font-size:9px}
-      .mini-map-panel{width:180px}.game-dock{max-height:calc(100dvh - 180px)}
+      .mini-map-panel{width:min(290px,calc(100vw - 14px))}.mini-map-world{height:180px}.game-dock{max-height:calc(100dvh - 180px)}
       .hero-title{font-size:25px}.global-tag{font-size:7px}.tuning-grid{grid-template-columns:1fr}
     }
     @media(prefers-reduced-motion:reduce){#cloudVeil:before,#cloudVeil:after{animation:none}.loader{animation-duration:2s}}
@@ -283,10 +290,17 @@
     </div>
   </section>
 
-  <section class="mini-map-panel" id="miniMapPanel" hidden aria-label="Flight radar minimap">
-    <div class="mini-map-head"><strong>FLIGHT RADAR · TOP DOWN</strong><span class="aircraft-card-tag" id="radarHeading">160°</span></div>
-    <canvas id="miniMapCanvas" width="440" height="250"></canvas>
-    <div class="mini-map-caption">Aircraft heading and relative orientation.</div>
+  <section class="mini-map-panel" id="miniMapPanel" hidden aria-label="Independent world map and aircraft location">
+    <div class="mini-map-head">
+      <strong>WORLD MAP · LIVE AIRCRAFT</strong>
+      <div class="mini-map-actions">
+        <button id="miniMapWorldButton" type="button" title="Show the whole world">WORLD</button>
+        <button id="centerMiniMap" type="button" title="Center the world map on the aircraft">PLANE</button>
+        <button id="closeMiniMap" type="button" aria-label="Close world minimap">✕</button>
+      </div>
+    </div>
+    <div id="miniMapWorld" class="mini-map-world" aria-label="Interactive world map with pan and zoom"></div>
+    <div class="mini-map-caption"><span id="miniMapCoordinates">Aircraft coordinates</span><span>Drag · scroll · + / −</span></div>
   </section>
 
 

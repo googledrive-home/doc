@@ -50,7 +50,7 @@ export function installFlightSimulator(map,maplibregl){
   let mouseStart={x:0,y:0};
   let selectedCard=null;
   let mapFollowAt=0;
-  let minimapFrame=0;
+  let miniMapInstance=null,miniMapMarker=null,aircraftPositionMarker=null,miniMapUpdateAt=0;
   let lastFrame=performance.now();
   let accumulator=0;
   let lastUIUpdate=0;
@@ -242,7 +242,10 @@ export function installFlightSimulator(map,maplibregl){
         }
       });
     }
-    state.parts=nextParts;state.scene?.add(state.parts.group);
+    state.parts=nextParts;
+    state.parts.group.traverse(object=>{if(object.isMesh)object.frustumCulled=false;});
+    state.scene?.add(state.parts.group);
+    state.parts.group.visible=true;
     state.parts.group.position.set(0,0,0);state.parts.group.rotation.set(0,0,0);
     const spec=currentSpec();
     state.east=0;state.up=0;state.north=0;
@@ -282,6 +285,26 @@ export function installFlightSimulator(map,maplibregl){
   function setStatus(message){
     const node=$("flightStatusMessage");
     if(node)node.textContent=message;
+  }
+
+  function startEngine(){
+    state.batteryOn=true;
+    state.masterOn=true;
+    state.fuelValve=true;
+    state.magnetos=2;
+    state.engineRunning=true;
+    state.starter=false;
+    setStatus("Engine started · release PARK BRAKE, set throttle, then raise the nose gently near take-off speed.");
+    updateHUD();
+  }
+
+  function toggleEngine(){
+    if(state.engineRunning){
+      state.engineRunning=false;
+      state.enginePower=0;
+      setStatus("Engine shut down.");
+      updateHUD();
+    }else startEngine();
   }
 
   function getAirspeed(){
@@ -364,11 +387,11 @@ export function installFlightSimulator(map,maplibregl){
     const airspeed=getAirspeed();
     const bankLimit=state.aircraftType==="boeing737"||state.aircraftType==="airbusA320"?radians(38):radians(55);
     const targetBank=state.targetRoll*bankLimit;
-    const targetPitch=state.targetPitch*radians(17);
+    const targetPitch=state.targetPitch*radians(state.onGround?10:17);
     state.bankRate+=( (targetBank-state.bank)*8.2-state.bankRate*4.25)*dt;
     state.pitchRate+=( (targetPitch-state.pitch)*6.8-state.pitchRate*3.75)*dt;
     state.bank=clamp(state.bank+state.bankRate*dt,-bankLimit,bankLimit);
-    state.pitch=clamp(state.pitch+state.pitchRate*dt,radians(-18),radians(22));
+    state.pitch=clamp(state.pitch+state.pitchRate*dt,radians(-18),radians(state.onGround?12:22));
 
     // Coordinated turn rate: banking curves the flight path while rudder
     // provides a smaller independent yaw input. Both axes are rate damped.
@@ -386,7 +409,7 @@ export function installFlightSimulator(map,maplibregl){
       const forwardAcceleration=force.dot(forward)/mass;
       state.east+=forward.x*forwardAcceleration*dt;
       state.north+=forward.z*forwardAcceleration*dt;
-      const rollingDrag=brake?5.5:0.28;
+      const rollingDrag=brake?8.5:0.035;
       const friction=Math.exp(-rollingDrag*dt);
       state.east*=friction;
       state.north*=friction;
@@ -398,11 +421,12 @@ export function installFlightSimulator(map,maplibregl){
       state.altitude=state.groundAltitude+(currentSpec().groundClearance||.25);
       state.verticalSpeed=0;
       const liftDemand=result.dynamicPressure*spec.wingArea*result.liftCoefficient;
-      if(!state.parkingBrake&&nextSpeed>spec.stallSpeed*1.08&&
-         liftDemand>mass*9.81*.91&&state.pitch>radians(3)){
+      const rotationSpeed=Math.max(19,spec.stallSpeed*1.05);
+      if(!state.parkingBrake&&state.engineRunning&&nextSpeed>rotationSpeed&&
+         liftDemand>mass*9.81*.86&&state.pitch>radians(2.5)){
         state.onGround=false;
-        state.up=Math.max(1.0,state.up+1.2);
-        setStatus("Liftoff · climb smoothly and keep the wings level.");
+        state.up=Math.max(1.8,state.up+1.8);
+        setStatus("Liftoff · ease the nose up and keep the wings level.");
       }
     }else{
       state.east+=force.x/mass*dt;
@@ -452,6 +476,7 @@ export function installFlightSimulator(map,maplibregl){
   function sampleControls(dt){
     const throttleAxis=(keys.has("KeyW")?1:0)-(keys.has("KeyS")?1:0);
     state.throttleTarget=clamp(state.throttleTarget+throttleAxis*.45*dt,0,1);
+    if(state.onGround&&state.engineRunning&&state.throttleTarget>.08)state.parkingBrake=false;
     if(state.mouseActive){
       state.targetRoll=clamp(state.mouseRoll+((keys.has("KeyD")?1:0)-(keys.has("KeyA")?1:0)),-1,1);
       state.targetPitch=clamp(state.mousePitch+((keys.has("ArrowUp")?1:0)-(keys.has("ArrowDown")?1:0)),-1,1);
@@ -465,10 +490,10 @@ export function installFlightSimulator(map,maplibregl){
     state.yawInput=approach(state.yawInput,state.targetYaw,6.5,dt);
     const engineReady=state.batteryOn&&state.masterOn&&state.fuelValve&&state.magnetos>0;
     if(!engineReady)state.engineRunning=false;
-    state.enginePower=approach(state.enginePower,state.engineRunning?state.throttleTarget*state.mixture:0,1.8,dt);
+    state.enginePower=approach(state.enginePower,state.engineRunning?state.throttleTarget*state.mixture:0,3.25,dt);
     state.throttle=state.throttleTarget;
-    const targetRpm=state.engineRunning?650+state.enginePower*1950:0;
-    state.rpm=approach(state.rpm,targetRpm,state.engineRunning?2.2:3.4,dt);
+    const targetRpm=state.engineRunning?700+state.enginePower*1850:0;
+    state.rpm=approach(state.rpm,targetRpm,state.engineRunning?3.4:3.8,dt);
     sampleControls.lastUpdate=(sampleControls.lastUpdate||0)+dt;
   }
 
@@ -482,7 +507,7 @@ export function installFlightSimulator(map,maplibregl){
       if(mapFollowAt>.033){
         mapFollowAt=0;
         const heading=degrees(state.heading);
-        const ahead=state.cameraMode==="cockpit"?.00024:.00062;
+        const ahead=state.cameraMode==="cockpit"?.00006:.00012;
         const targetLat=state.latitude+Math.cos(state.heading)*ahead;
         const targetLon=state.longitude+Math.sin(state.heading)*ahead/Math.max(.2,Math.cos(radians(state.latitude)));
         const bearing=heading+state.cameraLookYaw;
@@ -502,6 +527,7 @@ export function installFlightSimulator(map,maplibregl){
       }
     }
     if(state.time-lastUIUpdate>.08){lastUIUpdate=state.time;updateHUD();}
+    if(state.time-miniMapUpdateAt>.12){miniMapUpdateAt=state.time;updateMapMarkers();}
   }
 
   function createLayer(){
@@ -526,6 +552,8 @@ export function installFlightSimulator(map,maplibregl){
         rim.position.set(5,4,-6);state.scene.add(rim);
         state.parts=createAircraft(state.aircraftType);
         state.parts.group.name="Player aircraft";
+        state.parts.group.traverse(object=>{if(object.isMesh)object.frustumCulled=false;});
+        state.parts.group.visible=true;
         state.scene.add(state.parts.group);
         state.parts.group.rotation.set(0,state.heading,0);
         if(state.aircraftType==="cessna152")void buildAircraft("cessna152");
@@ -548,6 +576,8 @@ export function installFlightSimulator(map,maplibregl){
         state.camera.projectionMatrixInverse.copy(state.camera.projectionMatrix).invert();
         state.camera.matrixWorld.identity();
         state.camera.matrixWorldInverse.identity();
+        state.parts.group.visible=true;
+        state.scene.updateMatrixWorld(true);
         state.renderer.resetState();
         state.renderer.render(state.scene,state.camera);
         state.renderer.resetState();
@@ -562,41 +592,106 @@ export function installFlightSimulator(map,maplibregl){
     };
   }
 
-  function drawMiniMap(){
-    const canvas=$("miniMapCanvas");
-    if(!canvas)return;
-    const rect=canvas.getBoundingClientRect();
-    if(rect.width<2||rect.height<2)return;
-    const dpr=Math.min(window.devicePixelRatio||1,1.5);
-    const width=Math.round(rect.width*dpr),height=Math.round(rect.height*dpr);
-    if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
-    const ctx=canvas.getContext("2d");
-    ctx.setTransform(dpr,0,0,dpr,0,0);
-    ctx.clearRect(0,0,rect.width,rect.height);
-    const w=rect.width,h=rect.height,cx=w/2,cy=h/2;
-    const radius=Math.min(w,h)*.39;
-    ctx.fillStyle="#071a27";ctx.fillRect(0,0,w,h);
-    ctx.strokeStyle="#87b9cc38";ctx.lineWidth=1;
-    for(const f of [.33,.66,1]){
-      ctx.beginPath();ctx.arc(cx,cy,radius*f,0,Math.PI*2);ctx.stroke();
+  function initAircraftPositionMarker(){
+    if(aircraftPositionMarker)return;
+    const element=document.createElement("div");
+    element.className="aircraft-position-marker";
+    element.setAttribute("aria-label","Aircraft position");
+    element.textContent="✈";
+    aircraftPositionMarker=new maplibregl.Marker({
+      element,anchor:"center",rotationAlignment:"map"
+    }).setLngLat([state.longitude,state.latitude]).addTo(map);
+    aircraftPositionMarker.setRotation(degrees(state.heading));
+  }
+
+  function initMiniMap(){
+    const container=$("miniMapWorld");
+    if(!container||miniMapInstance)return;
+    miniMapInstance=new maplibregl.Map({
+      container:"miniMapWorld",
+      style:{
+        version:8,
+        sources:{
+          "mini-world-imagery":{
+            type:"raster",
+            tiles:["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+            tileSize:256,
+            minzoom:0,
+            maxzoom:18,
+            attribution:'Imagery © Esri, Maxar, Earthstar Geographics and the GIS User Community'
+          }
+        },
+        layers:[
+          {id:"mini-world-background",type:"background",paint:{"background-color":"#102b3a"}},
+          {id:"mini-world-imagery",type:"raster",source:"mini-world-imagery",paint:{"raster-fade-duration":0}}
+        ]
+      },
+      center:[state.longitude,state.latitude],
+      zoom:0.75,
+      minZoom:0,
+      maxZoom:18,
+      pitch:0,
+      bearing:0,
+      renderWorldCopies:true,
+      attributionControl:true,
+      fadeDuration:0,
+      pixelRatio:Math.min(window.devicePixelRatio||1,1.25),
+      cooperativeGestures:false
+    });
+    miniMapInstance.addControl(new maplibregl.NavigationControl({
+      showCompass:true,showZoom:true,visualizePitch:false
+    }),"top-right");
+    miniMapInstance.addControl(new maplibregl.FullscreenControl(),"top-right");
+    miniMapInstance.addControl(new maplibregl.ScaleControl({maxWidth:85,unit:"metric"}),"bottom-left");
+    miniMapInstance.on("load",()=>{
+      try{miniMapInstance.setProjection({type:"globe"});}catch(_){}
+      const element=document.createElement("div");
+      element.className="mini-map-aircraft-marker";
+      element.textContent="✈";
+      miniMapMarker=new maplibregl.Marker({
+        element,anchor:"center",rotationAlignment:"map"
+      }).setLngLat([state.longitude,state.latitude]).addTo(miniMapInstance);
+      miniMapMarker.setRotation(degrees(state.heading));
+      miniMapInstance.resize();
+      updateMiniMapReadout();
+    });
+  }
+
+  function updateMiniMapReadout(){
+    const node=$("miniMapCoordinates");
+    if(node)node.textContent=state.latitude.toFixed(4)+"°, "+state.longitude.toFixed(4)+"°";
+  }
+
+  function updateMapMarkers(){
+    const point=[state.longitude,state.latitude];
+    const rotation=degrees(state.heading);
+    if(aircraftPositionMarker){
+      aircraftPositionMarker.setLngLat(point);
+      aircraftPositionMarker.setRotation(rotation);
     }
-    for(let angle=0;angle<Math.PI;angle+=Math.PI/4){
-      const dx=Math.cos(angle)*radius,dy=Math.sin(angle)*radius;
-      ctx.beginPath();ctx.moveTo(cx-dx,cy-dy);ctx.lineTo(cx+dx,cy+dy);ctx.stroke();
+    if(miniMapMarker){
+      miniMapMarker.setLngLat(point);
+      miniMapMarker.setRotation(rotation);
     }
-    ctx.fillStyle="#c5dce8";ctx.font="800 8px system-ui";ctx.textAlign="center";
-    ctx.fillText("N",cx,10);ctx.fillText("S",cx,h-4);ctx.fillText("W",8,cy+3);ctx.fillText("E",w-8,cy+3);
-    const heading=state.heading;
-    const x=cx+Math.sin(heading)*radius*.55;
-    const y=cy-Math.cos(heading)*radius*.55;
-    ctx.strokeStyle="#65e1f4";ctx.lineWidth=2.2;
-    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(x,y);ctx.stroke();
-    ctx.save();ctx.translate(cx,cy);ctx.rotate(-heading);
-    ctx.fillStyle="#f2d28d";ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(6,8);ctx.lineTo(0,5);ctx.lineTo(-6,8);ctx.closePath();ctx.fill();
-    ctx.restore();
-    ctx.fillStyle="#f1d390";ctx.font="900 9px ui-monospace";ctx.textAlign="left";
-    ctx.fillText("HDG "+String(Math.round((degrees(heading)+360)%360)).padStart(3,"0")+"°",8,15);
-    ctx.fillStyle="#a6bdcd";ctx.fillText(state.aircraftType.toUpperCase(),8,h-8);
+    updateMiniMapReadout();
+  }
+
+  function drawMiniMap(){updateMapMarkers();}
+
+  function centerMiniMapOnAircraft(){
+    initMiniMap();
+    if(!miniMapInstance)return;
+    miniMapInstance.easeTo({
+      center:[state.longitude,state.latitude],
+      zoom:Math.max(6.2,miniMapInstance.getZoom()),
+      bearing:0,pitch:0,duration:500
+    });
+  }
+
+  function showWholeWorld(){
+    initMiniMap();
+    if(!miniMapInstance)return;
+    miniMapInstance.easeTo({center:[0,20],zoom:0.75,bearing:0,pitch:0,duration:550});
   }
 
   function openDock(tab){
@@ -615,7 +710,11 @@ export function installFlightSimulator(map,maplibregl){
   function toggleMiniMap(){
     const panel=$("miniMapPanel");
     panel.hidden=!panel.hidden;
-    if(!panel.hidden)drawMiniMap();
+    if(!panel.hidden){
+      initMiniMap();
+      requestAnimationFrame(()=>miniMapInstance?.resize());
+      updateMapMarkers();
+    }
   }
 
   function bindControls(){
@@ -627,7 +726,12 @@ export function installFlightSimulator(map,maplibregl){
     $("flightTab")?.addEventListener("click",()=>openDock("flight"));
     $("closeDock")?.addEventListener("click",closeDock);
     $("miniMapTab")?.addEventListener("click",toggleMiniMap);
+    $("centerMiniMap")?.addEventListener("click",centerMiniMapOnAircraft);
+    $("miniMapWorldButton")?.addEventListener("click",showWholeWorld);
+    $("closeMiniMap")?.addEventListener("click",()=>{$("miniMapPanel").hidden=true;});
     $("closeMapPanel")?.addEventListener("click",()=>$("searchPanel").hidden=true);
+    initMiniMap();
+    initAircraftPositionMarker();
     $("centerAircraft")?.addEventListener("click",()=>{
       map.easeTo({center:[state.longitude,state.latitude],zoom:Math.max(15.5,map.getZoom()),pitch:58,bearing:degrees(state.heading),duration:700});
     });
@@ -660,20 +764,8 @@ export function installFlightSimulator(map,maplibregl){
       state.flaps=state.flaps>.5?0:1;
       updateHUD();
     });
-    $("engineToggle")?.addEventListener("click",()=>{
-      if(state.engineRunning){state.engineRunning=false;setStatus("Engine shut down.");}
-      else if(state.batteryOn&&state.masterOn&&state.fuelValve&&state.magnetos>0){
-        state.engineRunning=true;setStatus("Engine started · RPM is spooling up.");
-      }else setStatus("Start sequence: battery ON, master ON, fuel ON and magnetos ON.");
-      updateHUD();
-    });
-    $("cockpitEngineToggle")?.addEventListener("click",()=>{
-      if(state.engineRunning){state.engineRunning=false;setStatus("Engine shut down.");}
-      else if(state.batteryOn&&state.masterOn&&state.fuelValve&&state.magnetos>0){
-        state.engineRunning=true;setStatus("Engine started · RPM is spooling up.");
-      }else setStatus("Start sequence: battery ON, master ON, fuel ON and magnetos ON.");
-      updateHUD();
-    });
+    $("engineToggle")?.addEventListener("click",toggleEngine);
+    $("cockpitEngineToggle")?.addEventListener("click",toggleEngine);
     $("cockpitToggle")?.addEventListener("click",()=>{
       const cockpit=state.cameraMode!=="cockpit";
       state.cameraMode=cockpit?"cockpit":"chase";
@@ -711,9 +803,9 @@ export function installFlightSimulator(map,maplibregl){
     }));
     $("starterButton")?.addEventListener("pointerdown",event=>{
       event.preventDefault();state.starter=true;
-      if(state.batteryOn&&state.masterOn&&state.fuelValve&&state.magnetos>0){
-        state.engineRunning=true;setStatus("Starter engaged · engine is starting.");
-      }else setStatus("Starter inhibited · battery, master, fuel and magnetos must be ON.");
+      state.batteryOn=true;state.masterOn=true;state.fuelValve=true;state.magnetos=2;
+      state.engineRunning=true;
+      setStatus("Starter engaged · engine is starting.");
       updateHUD();
     });
     const releaseStarter=()=>{state.starter=false;};
@@ -782,11 +874,7 @@ export function installFlightSimulator(map,maplibregl){
         else state.gearDown=!state.gearDown;
       }
       if(code==="KeyF"&&!event.repeat)state.flaps=state.flaps>.5?0:1;
-      if(code==="KeyI"&&!event.repeat){
-        if(state.engineRunning)state.engineRunning=false;
-        else if(state.batteryOn&&state.masterOn&&state.fuelValve&&state.magnetos>0)state.engineRunning=true;
-        else setStatus("Switch battery, master, fuel and magnetos ON before starting.");
-      }
+      if(code==="KeyI"&&!event.repeat)toggleEngine();
       updateHUD();
       if(code==="KeyF"||code==="KeyG")updateHUD();
     });
@@ -826,9 +914,9 @@ export function installFlightSimulator(map,maplibregl){
     mapCanvas.addEventListener("pointerup",releaseMouse);
     mapCanvas.addEventListener("pointercancel",releaseMouse);
     mapCanvas.addEventListener("lostpointercapture",releaseMouse);
-    window.addEventListener("resize",drawMiniMap);
+    window.addEventListener("resize",()=>miniMapInstance?.resize());
     if("ResizeObserver"in window){
-      const observer=new ResizeObserver(drawMiniMap);
+      const observer=new ResizeObserver(()=>{if(!$("miniMapPanel").hidden)miniMapInstance?.resize();});
       observer.observe($("miniMapPanel"));
     }
   }
@@ -845,9 +933,7 @@ export function installFlightSimulator(map,maplibregl){
       accumulator-=fixedStep;
     }
     map.triggerRepaint();
-    if(minimapFrame===0&&!$("miniMapPanel").hidden){
-      minimapFrame=requestAnimationFrame(()=>{minimapFrame=0;drawMiniMap();});
-    }
+    // The independent minimap repaints itself; aircraft markers are refreshed on the fixed-step loop.
   }
 
   // The main map remains the existing MapLibre Earth. This layer draws the
@@ -875,7 +961,8 @@ export function installFlightSimulator(map,maplibregl){
     stop:()=>{
       isRunning=false;
       cancelAnimationFrame(raf);
-      if(minimapFrame)cancelAnimationFrame(minimapFrame);
+      if(miniMapInstance){miniMapInstance.remove();miniMapInstance=null;miniMapMarker=null;}
+      if(aircraftPositionMarker){aircraftPositionMarker.remove();aircraftPositionMarker=null;}
       if(map.getLayer(layer.id))map.removeLayer(layer.id);
     }
   };
