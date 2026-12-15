@@ -1,7 +1,7 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 import { createAircraft, createBackupCessna152, aircraftCatalog } from "./flight-aircraft.mjs";
 import { loadCessna152 } from "./flight-cessna152.mjs";
-import { integrateAircraftState } from "./games/open-world/flight-physics.mjs";
+import { computeAircraftForces, integrateAircraftState } from "./games/open-world/flight-physics.mjs";
 import { getContactDatumOffset, solveLandingGearContact } from "./games/open-world/flight-ground.mjs";
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
@@ -389,8 +389,18 @@ export function installFlightSimulator(map,maplibregl){
     const rawContacts=state.contactPoints.length?state.contactPoints:(state.parts?.contactPoints||[]);
     const contactPoints=rawContacts.map(point=>({...point,y:point.y+state.contactDatumOffset}));
     const velocity={x:state.east,y:state.up,z:state.north};
-    const ground=solveLandingGearContact({contactPoints,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43});
     const config={stallSpeed:spec.stallSpeed,criticalAoA:spec.criticalAoA,wingArea:spec.wingArea,aspectRatio:spec.aspectRatio,cl0:spec.cl0,clSlope:spec.clSlope,clMax:spec.clMax,maxThrust:spec.maxThrust,cd0:spec.cd0,propeller:spec.propeller,pitchAcceleration:spec.pitchAcceleration,rollAcceleration:spec.rollAcceleration,yawAcceleration:spec.yawAcceleration,halfX:spec.inertia[0],halfY:spec.inertia[1],halfZ:spec.inertia[2]};
+    const aeroEstimate=computeAircraftForces({
+      position:{x:0,y:Math.max(0,state.altitude-state.groundAltitude+state.cgHeight),z:0},
+      velocity,forward:{x:forward.x,y:forward.y,z:forward.z},
+      right:{x:right.x,y:right.y,z:right.z},up:{x:up.x,y:up.y,z:up.z},
+      mass,throttle:state.engineRunning?state.enginePower:0,
+      pitchInput:state.pitchInput,rollInput:state.rollInput,yawInput:state.yawInput,
+      flaps:state.flaps,wind,onGround:state.onGround,
+      heightAGL:Math.max(0,state.altitude-state.groundAltitude),config
+    });
+    const supportLoad=Math.max(0,mass*9.80665-aeroEstimate.force.y);
+    const ground=solveLandingGearContact({contactPoints,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,supportLoad});
     const previousGround=state.onGround;
     const integrated=integrateAircraftState({velocity,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,yawRate:state.yawRate},{
       position:{x:0,y:Math.max(0,state.altitude-state.groundAltitude+state.cgHeight),z:0},mass,throttle:state.engineRunning?state.enginePower:0,
@@ -404,7 +414,8 @@ export function installFlightSimulator(map,maplibregl){
     state.altitude+=state.up*dt;state.latitude+=state.north*dt/111320;
     const cosine=Math.max(.12,Math.cos(radians(state.latitude)));
     state.longitude+=state.east*dt/(111320*cosine);state.longitude=((state.longitude+180)%360+360)%360-180;
-    const afterGround=solveLandingGearContact({contactPoints,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43});
+    const afterSupport=Math.max(0,mass*9.80665-(result?.force.y||0));
+    const afterGround=solveLandingGearContact({contactPoints,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,supportLoad:afterSupport});
     state.onGround=afterGround.onGround;state.groundContact=afterGround.onGround;state.groundContactForce=afterGround.normalForce;
     state.gearCompression=afterGround.compression;state.gearStaticCompression=afterGround.staticCompression;
     state.airspeed=result?.airspeed||0;state.groundSpeed=getGroundSpeed();
