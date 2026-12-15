@@ -121,7 +121,7 @@ export function computeAircraftForces(input){
  const torque=add(add(scale(right,-pitchMoment),scale(forward,-rollMoment)),scale(up,yawMoment));
  return {
   force,torque,pitchMoment,rollMoment,yawMoment,inertia,
-  airspeed,groundspeed:length(input.velocity),altitude,density,dynamicPressure,
+  airspeed,groundspeed:Math.hypot(input.velocity.x,input.velocity.z),altitude,density,dynamicPressure,
   angleOfAttack,sideslip,lift,drag,thrust,liftCoefficient,dragCoefficient,
   stalled,groundEffect,
   stallWarning:Boolean(!input.onGround&&airspeed>4&&(stalled||angleOfAttack>criticalAoA*.78||airspeed<stallSpeed*1.12))
