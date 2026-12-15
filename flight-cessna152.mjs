@@ -9,6 +9,26 @@ let modelPromise = null;
 
 async function readCompressedObj() {
 
+
+  const responses = await Promise.all(MODEL_PARTS.map(url => fetch(url, { cache: "force-cache" })));
+  for (const response of responses) {
+    if (!response.ok) throw new Error("Cessna 152 model part could not be loaded (" + response.status + ").");
+  }
+  const chunks = await Promise.all(responses.map(response => response.arrayBuffer()));
+  const length = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
+  const packed = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    packed.set(new Uint8Array(chunk), offset);
+    offset += chunk.byteLength;
+  }
+  if (typeof DecompressionStream !== "function") {
+    throw new Error("This browser does not support gzip decompression for the Cessna model.");
+  }
+  const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return await new Response(stream).text();
+}
+
 function parseMtl(source) {
   const definitions = new Map();
   let current = null;
@@ -59,25 +79,6 @@ async function loadPrimaryModel() {
   return parseObj(await readCompressedObj());
 }
 
-
-  const responses = await Promise.all(MODEL_PARTS.map(url => fetch(url, { cache: "force-cache" })));
-  for (const response of responses) {
-    if (!response.ok) throw new Error("Cessna 152 model part could not be loaded (" + response.status + ").");
-  }
-  const chunks = await Promise.all(responses.map(response => response.arrayBuffer()));
-  const length = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
-  const packed = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    packed.set(new Uint8Array(chunk), offset);
-    offset += chunk.byteLength;
-  }
-  if (typeof DecompressionStream !== "function") {
-    throw new Error("This browser does not support gzip decompression for the Cessna model.");
-  }
-  const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));
-  return await new Response(stream).text();
-}
 
 function materialFor(name) {
   const key = String(name || "").toLowerCase();
