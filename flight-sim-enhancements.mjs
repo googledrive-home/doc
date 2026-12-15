@@ -43,37 +43,40 @@ function parseCsv(source) {
 
 function buildInstrument(parent, x, y, z, label, min, max) {
   const root = new THREE.Group();
-  root.position.set(x, y, z);
+  root.position.set(x, y, z - .13);
   parent.add(root);
   const metal = new THREE.MeshStandardMaterial({ color: 0x87969b, metalness: .78, roughness: .28 });
   const dial = new THREE.MeshStandardMaterial({ color: 0xf0eee3, roughness: .82 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x111a1e, roughness: .5 });
   const bezel = new THREE.Mesh(new THREE.CylinderGeometry(.105, .105, .025, 32), metal);
-  bezel.rotation.x = Math.PI / 2;
+  bezel.rotation.x = -Math.PI / 2;
   root.add(bezel);
   const face = new THREE.Mesh(new THREE.CircleGeometry(.092, 32), dial);
-  face.position.z = .014;
+  face.position.z = -.014;
+  face.rotation.y = Math.PI;
   root.add(face);
   const ticks = new THREE.Group();
   for (let i = 0; i <= 10; i++) {
     const angle = -Math.PI * .78 + i / 10 * Math.PI * 1.56;
     const tick = new THREE.Mesh(new THREE.BoxGeometry(.004, i % 5 === 0 ? .020 : .012, .004), dark);
-    tick.position.set(Math.sin(angle) * .073, Math.cos(angle) * .073, .020);
+    tick.position.set(Math.sin(angle) * .073, Math.cos(angle) * .073, -.020);
     tick.rotation.z = -angle;
     ticks.add(tick);
   }
   root.add(ticks);
   const needlePivot = new THREE.Group();
-  needlePivot.position.z = .027;
+  needlePivot.position.z = -.027;
   const needle = new THREE.Mesh(new THREE.BoxGeometry(.007, .066, .006), new THREE.MeshStandardMaterial({ color: 0xb33b2d, roughness: .42 }));
   needle.position.y = .031;
   needlePivot.add(needle);
   root.add(needlePivot);
   const hub = new THREE.Mesh(new THREE.SphereGeometry(.009, 12, 8), metal);
-  hub.position.z = .035;
+  hub.position.z = -.035;
   root.add(hub);
   const labelMesh = new THREE.Mesh(new THREE.PlaneGeometry(.19, .026), new THREE.MeshBasicMaterial({ color: 0x172126 }));
-  labelMesh.position.set(0, -.073, .022);
+  labelMesh.position.set(0, -.073, -.022);
+  labelMesh.rotation.y = Math.PI;
+  labelMesh.scale.x = -1;
   root.add(labelMesh);
   const labelCanvas = document.createElement("canvas");
   labelCanvas.width = 256; labelCanvas.height = 48;
@@ -103,7 +106,7 @@ function make3DCockpit(group) {
   cockpit.name = "Cessna 152 · interactive 3D cockpit";
   group.add(cockpit);
 
-  const panel = new THREE.MeshStandardMaterial({ color: 0x252d30, roughness: .76, metalness: .16 });
+  const panel = new THREE.MeshStandardMaterial({ color: 0x3a454a, roughness: .76, metalness: .16 });
   const trim = new THREE.MeshStandardMaterial({ color: 0xb7c1c0, roughness: .42, metalness: .48 });
   const black = new THREE.MeshStandardMaterial({ color: 0x101619, roughness: .68 });
   const leather = new THREE.MeshStandardMaterial({ color: 0x292b29, roughness: .91 });
@@ -113,6 +116,10 @@ function make3DCockpit(group) {
     depthWrite: false, clearcoat: .8
   });
   const switchMetal = new THREE.MeshStandardMaterial({ color: 0xb4c0c1, metalness: .82, roughness: .24 });
+  cockpit.add(new THREE.HemisphereLight(0xe8f5ff, 0x64717a, 1.7));
+  const cabinFill = new THREE.PointLight(0xd9efff, 2.8, 9, 2);
+  cabinFill.position.set(0, 1.85, .3);
+  cockpit.add(cabinFill);
   const interactables = [];
   const instruments = [];
 
@@ -124,7 +131,7 @@ function make3DCockpit(group) {
   addBox(cockpit, .075, .14, 2.95, -.56, 2.01, .32, trim, "Left roof rail");
   addBox(cockpit, .075, .14, 2.95, .56, 2.01, .32, trim, "Right roof rail");
   addBox(cockpit, 1.10, 1.42, .075, 0, 1.32, -1.39, panel, "Rear cabin bulkhead");
-  addBox(cockpit, 1.10, 1.52, .085, 0, 1.30, 2.22, panel, "Forward firewall");
+  // The instrument fascia is the forward bulkhead; leaving the windshield unobstructed gives a proper pilot sightline.
   addBox(cockpit, .035, .05, 2.88, 0, 2.10, .32, trim, "Roof centre bow");
   // Window-opening frames and two hinged cabin doors, with distinct glazing.
   const doorPivots = [];
@@ -234,8 +241,8 @@ function make3DCockpit(group) {
     ["fuelValve", .08, 1.02], ["carbHeat", .25, 1.02], ["navLights", .42, 1.02]
   ];
   for (const [action, x, y] of switchNames) {
-    const base = addBox(cockpit, .095, .06, .08, x, y, 2.16, black, "Switch base · " + action);
-    const lever = addBox(cockpit, .025, .10, .035, x, y + .075, 2.18, switchMetal, "Switch · " + action);
+    const base = addBox(cockpit, .095, .06, .08, x, y, 1.94, black, "Switch base · " + action);
+    const lever = addBox(cockpit, .025, .10, .035, x, y + .075, 1.92, switchMetal, "Switch · " + action);
     base.userData.action = action; lever.userData.action = action;
     interactables.push(base, lever);
   }
@@ -247,8 +254,8 @@ function make3DCockpit(group) {
   for (const [action, x, y] of buttonSpecs) {
     const button = new THREE.Mesh(new THREE.CylinderGeometry(.047, .052, .045, 16),
       new THREE.MeshStandardMaterial({ color: action === "starter" ? 0x9e3e31 : 0x4a575d, metalness: .4, roughness: .42 }));
-    button.rotation.x = Math.PI / 2;
-    button.position.set(x, y, 2.19);
+    button.rotation.x = -Math.PI / 2;
+    button.position.set(x, y, 1.93);
     button.userData.action = action;
     cockpit.add(button);
     interactables.push(button);
@@ -270,7 +277,7 @@ function make3DCockpit(group) {
 export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const state = simulator.state;
   const defaults = {
-    cameraMode: "chase", chaseZoom: 18.1, cameraFov: 70, lookSensitivity: .12,
+    cameraMode: "close", chaseZoom: 18.1, cameraFov: 70, lookSensitivity: .12,
     lookLimit: 68, flightAssist: false, stallAssist: false,
     windSpeed: 0, windDirection: 270, turbulence: 0, cloudCover: 35,
     visibility: 70, uiScale: 100
@@ -898,11 +905,11 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (mode === "cockpit") {
       const yaw = radians(state.cameraLookYaw || 0);
       const pitch = radians(state.cameraLookPitch || 0);
-      position = [0, 1.54, 1.05];
+      position = [0, 1.58, .15];
       target = [
-        Math.sin(yaw) * Math.cos(pitch) * 5,
-        1.54 + Math.sin(pitch) * 5,
-        1.05 + Math.cos(yaw) * Math.cos(pitch) * 5
+        Math.sin(yaw) * Math.cos(pitch) * 6,
+        1.58 + Math.sin(pitch) * 6,
+        .15 + Math.cos(yaw) * Math.cos(pitch) * 6
       ];
     } else if (mode === "close") { position = [0, 2.4, -9]; target = [0, 1.15, 0]; }
     else if (mode === "far") { position = [0, 5.2, -22]; target = [0, 1.0, 0]; }
