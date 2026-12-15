@@ -499,6 +499,10 @@ export function installFlightSimulator(map,maplibregl){
         const rim=new THREE.DirectionalLight(0x8bc7e4,.75);
         rim.position.set(5,4,-6);state.scene.add(rim);
         state.parts=createAircraft(state.aircraftType);
+        state.contactPoints=state.parts.contactPoints||[];
+        state.contactDatumOffset=getContactDatumOffset(state.contactPoints);
+        state.cgHeight=Number(state.parts.spec?.cgHeight)||1.08;
+        state.parts.group.position.set(0,state.contactDatumOffset,0);
         state.parts.group.name="Player aircraft";
         state.parts.group.traverse(object=>{if(object.isMesh)object.frustumCulled=false;});
         state.parts.group.visible=true;
@@ -875,7 +879,7 @@ export function installFlightSimulator(map,maplibregl){
   state.layer=layer;
   state.groundAltitude=groundHeight();
   void loadNearbyAirportSurfaces(true);
-  state.altitude=state.groundAltitude+(currentSpec().groundClearance||.25);
+  state.altitude=state.groundAltitude;
   bindControls();
   drawAircraftCards();
   updateHUD();
