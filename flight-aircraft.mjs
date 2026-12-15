@@ -7,7 +7,7 @@ export const aircraftCatalog = {
     length: 7.34, wingspan: 10.16, height: 2.59, groundClearance: 0, cgHeight: 1.08,
     mass: 757, stallSpeed: 22, cruiseSpeed: 55, maxSpeed: 65,
     maxThrust: 2300, wingArea: 14.9, aspectRatio: 6.9, retractableGear: false,
-    cl0: 0.42, clSlope: 4.65, clMax: 1.82, criticalAoA: 0.28,
+    cl0: 0.32, clSlope: 4.65, clMax: 1.82, criticalAoA: 0.28,
     cd0: 0.034, pitchAcceleration: 0.78, rollAcceleration: 0.88, yawAcceleration: 0.17,
     inertia: [5.1, 0.62, 4.1], propeller: true
   },
