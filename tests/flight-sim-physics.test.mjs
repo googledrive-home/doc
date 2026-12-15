@@ -217,7 +217,7 @@ test("Cessna 152 contacts follow measured main tyres and a matching nose tyre",(
  assert.ok(Math.abs(left.radius-.187)<.01&&Math.abs(right.radius-.187)<.01);
  assert.ok(nose.x===0&&nose.z>2.5);
  const offset=getContactDatumOffset(gear.contactPoints);
- assert.ok(gear.contactPoints.every(p=>Math.abs(p.y-p.radius+offset-Math.min(...gear.contactPoints.map(q=>q.y-q.radius)))<.015));
+ assert.ok(gear.contactPoints.every(p=>Math.abs(p.y-p.radius+offset)<.015),"all three tyre bottoms must share the ground datum");
  assert.ok(gear.cgZ>left.z&&gear.cgZ<nose.z);
  const grounded=solveLandingGearContact({
   contactPoints:gear.contactPoints.map(p=>({...p,y:p.y+offset})),

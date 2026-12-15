@@ -156,11 +156,20 @@ try {
   const inspectionModes = ["close","far","leftWing","rightWing","tail","nose","overhead","orbit","free"];
   for (const mode of inspectionModes) {
     await page.locator("#cameraSelect").selectOption(mode);
-    await page.waitForFunction(
-      value => window.__FLIGHT_SIMULATOR__?.state?.renderedCameraMode === value,
-      mode,
-      { timeout: 10000 }
-    );
+      if(mode==="orbit"){
+      await page.waitForFunction(
+        value=>window.__FLIGHT_SIMULATOR__?.state?.cameraMode===value&&
+          window.__FLIGHT_SIMULATOR__?.state?.cameraMapPitch>=58,
+        mode,
+        {timeout:10000}
+      );
+    }else{
+      await page.waitForFunction(
+        value => window.__FLIGHT_SIMULATOR__?.state?.renderedCameraMode === value,
+        mode,
+        { timeout: 10000 }
+      );
+    }
     const state = await readState();
     if (mode === "orbit") {
       const before=state;

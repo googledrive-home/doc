@@ -288,7 +288,10 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     const stored = JSON.parse(localStorage.getItem("flightSimAdvancedSettings") || "null");
     if (stored && typeof stored === "object") settings = { ...defaults, ...stored };
   } catch (_) {}
-  settings.cameraMode = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"].includes(settings.cameraMode) ? settings.cameraMode : "chase";
+  settings.cameraMode = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"].includes(settings.cameraMode) ? settings.cameraMode : "orbit";
+  // The old saved overhead preset starts in a near-nadir view; migrate it to
+  // the oblique world-orbit camera while keeping the explicit preset available.
+  if(settings.cameraMode==="overhead")settings.cameraMode="orbit";
 
   let overlay, renderer, camera, activeGroup = null, cockpitRig = null, animationFrame = 0;
   let disposed = false, lookDragging = false, dragAction = null, dragStart = null;
