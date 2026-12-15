@@ -278,7 +278,7 @@ function make3DCockpit(group) {
 export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const state = simulator.state;
   const defaults = {
-    cameraMode: "orbit", chaseZoom: 18.1, cameraFov: 70, lookSensitivity: .12,
+    cameraMode: "orbit", chaseZoom: 18.8, cameraFov: 70, lookSensitivity: .12,
     lookLimit: 68, flightAssist: true, stallAssist: true,
     windSpeed: 0, windDirection: 270, turbulence: 0, cloudCover: 35,
     visibility: 70, uiScale: 100

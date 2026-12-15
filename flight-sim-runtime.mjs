@@ -33,7 +33,10 @@ export function installFlightSimulator(map,maplibregl){
     mousePitch:0,mouseRoll:0,mouseActive:false,
     time:0,lastTerrainSample:0,lastCameraUpdate:0,
     aircraftType:"cessna152",parts:null,layer:null,renderer:null,scene:null,camera:null,
-    cameraMode:"chase",cameraZoom:18.1,cameraLookYaw:0,cameraLookPitch:0,externalCameraRenderer:false,shadowMesh:null,
+    cameraMode:"chase",cameraZoom:18.8,cameraLookYaw:0,cameraLookPitch:0,externalCameraRenderer:false,shadowMesh:null,
+    cameraOrbitBearing:0,cameraOrbitPitch:76,cameraMapBearing:0,cameraMapPitch:76,cameraActualPitch:0,
+    customLayerRenderCount:0,customLayerDrawCalls:0,customLayerLastMode:null,
+    cameraOrbitBearing:0,cameraOrbitPitch:76,cameraMapBearing:0,cameraMapPitch:76,cameraActualPitch:0,
     cameraOrbitBearing:0,cameraOrbitPitch:68,cameraMapBearing:0,cameraMapPitch:0,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
@@ -533,7 +536,7 @@ export function installFlightSimulator(map,maplibregl){
         const bearing=usesWorldChase?degrees(state.heading):
           (usesWorldOrbit?degrees(state.heading)+(Number(state.cameraOrbitBearing)||0):0);
         const pitch=usesWorldChase?70:
-          (usesWorldOrbit?clamp(Number(state.cameraOrbitPitch)||68,58,78):
+          (usesWorldOrbit?clamp(Number(state.cameraOrbitPitch)||76,70,82):
           (state.cameraMode==="cockpit"?22:48));
         const current=map.getCenter(),blend=.16;
         const lon=current.lng+(targetLon-current.lng)*blend;
@@ -551,6 +554,9 @@ export function installFlightSimulator(map,maplibregl){
            Math.abs(map.getPitch()-pitch)>.15){
           map.jumpTo({center:[lon,lat],zoom,bearing:smoothBearing,pitch});
         }
+        // Keep the requested camera pitch and MapLibre's applied pitch distinct.
+        // maxPitch can silently clamp the camera if a graphics preset is too low.
+        state.cameraActualPitch=map.getPitch();
       }
     }
     if(state.time-lastUIUpdate>.08){lastUIUpdate=state.time;updateHUD();}
@@ -605,14 +611,22 @@ export function installFlightSimulator(map,maplibregl){
       },
       render(gl,matrixOrArgs){
         if(!state.renderer||!state.parts||map.getZoom()<4.6)return;
-        if(state.externalCameraRenderer || state.cameraMode!=="chase"){
+        state.customLayerRenderCount++;
+        state.customLayerLastMode=state.cameraMode;
+        const usesMapAircraftCamera=state.cameraMode==="chase"||state.cameraMode==="orbit";
+        if(state.externalCameraRenderer || !usesMapAircraftCamera){
           state.parts.group.visible=false;
           if(state.shadowMesh)state.shadowMesh.visible=false;
           return;
         }
-        let matrix=matrixOrArgs;
-        if(matrixOrArgs?.defaultProjectionData?.mainMatrix)matrix=matrixOrArgs.defaultProjectionData.mainMatrix;
-        if(matrixOrArgs?.modelViewProjectionMatrix)matrix=matrixOrArgs.modelViewProjectionMatrix;
+        // MapLibre 6.x supplies projection data for custom layers. Its
+        // mainMatrix is the Mercator-world-to-clip transform used by the
+        // official Three.js custom-layer example. Prefer it over the newer
+        // modelViewProjectionMatrix, which already represents world-to-clip
+        // space and must not be treated as a second camera projection.
+        const matrix=matrixOrArgs?.defaultProjectionData?.mainMatrix ||
+          (matrixOrArgs?.length===16?matrixOrArgs:null) ||
+          matrixOrArgs?.modelViewProjectionMatrix;
         if(!matrix||matrix.length!==16)return;
         const mercator=maplibregl.MercatorCoordinate.fromLngLat(
           [state.longitude,state.latitude],state.altitude
@@ -620,9 +634,14 @@ export function installFlightSimulator(map,maplibregl){
         const scale=mercator.meterInMercatorCoordinateUnits();
         modelTranslation.makeTranslation(mercator.x,mercator.y,mercator.z);
         modelRotation.makeRotationX(Math.PI/2);
-        modelScale.makeScale(scale,scale,scale);
-        modelOrigin.copy(modelTranslation).multiply(modelRotation).multiply(modelScale);
+        // MapLibre's Mercator world is +X east, +Y south, +Z up. The
+        // negative Y scale and S*R order are essential to map a Y-up GLB
+        // into that frame without reflecting it behind the terrain.
+        modelScale.makeScale(scale,-scale,scale);
+        modelOrigin.copy(modelTranslation).multiply(modelScale).multiply(modelRotation);
         state.camera.projectionMatrix.fromArray(matrix).multiply(modelOrigin);
+        state.customLayerMatrixSource=matrixOrArgs?.defaultProjectionData?.mainMatrix
+          ?"defaultProjectionData.mainMatrix":matrixOrArgs?.length===16?"legacy-matrix":"modelViewProjectionMatrix";
         state.camera.projectionMatrixInverse.copy(state.camera.projectionMatrix).invert();
         state.camera.matrixWorld.identity();
         state.camera.matrixWorldInverse.identity();
@@ -639,6 +658,7 @@ export function installFlightSimulator(map,maplibregl){
         state.scene.updateMatrixWorld(true);
         state.renderer.resetState();
         state.renderer.render(state.scene,state.camera);
+        state.customLayerDrawCalls=state.renderer.info?.render?.calls||0;
         state.renderer.resetState();
       },
       onRemove(){
