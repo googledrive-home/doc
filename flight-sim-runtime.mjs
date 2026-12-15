@@ -81,7 +81,10 @@ export function installFlightSimulator(map,maplibregl){
     const north=(state.latitude-runway.latitude)*latScale;
     const along=east*Math.sin(runway.heading)+north*Math.cos(runway.heading);
     const across=east*Math.cos(runway.heading)-north*Math.sin(runway.heading);
-    if(along>=-55&&along<=runway.lengthMetres+55&&Math.abs(across)<=runway.widthMetres*.5+18)return runway.elevationM;
+    if(along>=-55&&along<=runway.lengthMetres+55&&Math.abs(across)<=runway.widthMetres*.5+18){
+      const fraction=Math.max(0,Math.min(1,along/Math.max(1,runway.lengthMetres)));
+      return runway.elevationM+(runway.farElevationM-runway.elevationM)*fraction;
+    }
     return NaN;
   }
   function groundHeight(){
