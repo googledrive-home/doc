@@ -233,7 +233,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const tmpUp = new THREE.Vector3();
   const airportPanel = document.createElement("aside");
   const settingsPanel = document.createElement("aside");
-  let selectedDeparture = null, selectedDestination = null, runwayIndex = new Map(), airportSearchIndex = null, airportIndexPromise = null;
+  let selectedDeparture = null, selectedDestination = null, runwayIndex = new Map(), airportSearchIndex = null, airportIndexPromise = null, runwayDataReady = Promise.resolve(false);
   const miniMap = simulator.getMiniMap?.() || null;
   let routeLayerReady = false;
   let noticeTimer = 0;
@@ -436,11 +436,17 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     airportPanel.innerHTML = '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span style="color:#64def8;font-size:8px;font-weight:900;letter-spacing:.12em">AIRPORT SELECTOR</span><button id="closeAirportSelection" type="button" style="flex:0 0 auto">CLOSE</button></div><div id="airportSelectionDetails" class="muted">Select an airport marker on the map.</div><div class="actions"><button id="setDepartureAirport" type="button">SET DEPARTURE</button><button id="setDestinationAirport" type="button">SET DESTINATION</button></div><div id="airportRouteSummary" class="muted"></div>';
     document.body.appendChild(airportPanel);
     $("closeAirportSelection").addEventListener("click", () => { airportPanel.hidden = true; });
-    $("setDepartureAirport").addEventListener("click", () => {
+    $("setDepartureAirport").addEventListener("click", async () => {
       if (!selectedAirport) return;
+      const button = $("setDepartureAirport");
+      button.disabled = true;
+      button.textContent = "LOADING RUNWAYS…";
+      await runwayDataReady;
       selectedDeparture = selectedAirport;
       spawnAtAirport(selectedAirport);
       drawRoute();
+      button.disabled = false;
+      button.textContent = "SET DEPARTURE";
     });
     $("setDestinationAirport").addEventListener("click", () => {
       if (!selectedAirport) return;
@@ -474,7 +480,8 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
         const key = row.airport_ident || "";
         if (!key) continue;
         const length = Number(row.length_ft) || 0;
-        let heading = Number(row.le_heading_deg);
+        const headingText = String(row.le_heading_deg || "").trim();
+        let heading = headingText ? Number(headingText) : NaN;
         const lat = Number(row.lat_le_deg || row.le_latitude_deg);
         const lon = Number(row.lon_le_deg || row.le_longitude_deg);
         const highLat = Number(row.he_latitude_deg || row.lat_he_deg);
@@ -500,7 +507,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   }
 
   function spawnAtAirport(airport) {
-    const runways = (runwayIndex.get(airport.ident) || []).filter(item => item.lengthFt >= 1000 && Number.isFinite(item.lat) && Number.isFinite(item.lon));
+    const runways = (runwayIndex.get(airport.ident) || []).filter(item => item.lengthFt >= 1000 && item.headingKnown && Number.isFinite(item.lat) && Number.isFinite(item.lon));
     const runway = runways.sort((a, b) => b.lengthFt - a.lengthFt)[0];
     const clearance = state.parts?.spec?.groundClearance || .32;
     let lat = airport.latitude, lon = airport.longitude, heading = state.heading;
@@ -1022,7 +1029,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   setupMapExpansion();
   setupAirportSearch();
   installMapInteractions();
-  void loadRunwayRegister();
+  runwayDataReady = loadRunwayRegister();
   applySettings();
 
   const existingCameraSelect = $("cameraSelect");
