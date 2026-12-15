@@ -147,11 +147,11 @@ try {
   });
   await page.waitForFunction(() => {
     const s=window.__FLIGHT_SIMULATOR__?.state;
-    return s?.enginePower>.48 && s?.groundSpeed>.8;
+    return s?.enginePower>.48 && s?.groundSpeed>4;
   }, null, {timeout:30000});
   const groundRoll = await readState();
-  if (!groundRoll.engineRunning || groundRoll.groundSpeed < 1 || groundRoll.parkingBrake) {
-    throw new Error("Engine/throttle did not produce a runway ground roll: " + JSON.stringify(groundRoll));
+  if (!groundRoll.engineRunning || groundRoll.groundSpeed < 3.5 || groundRoll.parkingBrake) {
+    throw new Error("Engine/throttle did not produce a sustained runway ground roll: " + JSON.stringify(groundRoll));
   }
   if (!groundRoll.onGround || groundRoll.wheelContactCount < 2 || groundRoll.agl > 2.5) {
     throw new Error("Aircraft left the ground or floated during a low-speed ground roll: " + JSON.stringify(groundRoll));
