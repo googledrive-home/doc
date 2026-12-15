@@ -83,7 +83,8 @@ export function computeAircraftForces(input){
  const drag=dynamicPressure*wingArea*dragCoefficient;
  const sideForce=-dynamicPressure*wingArea*(cfg.sideForceSlope??.52)*sideslip;
  const throttle=clamp(input.throttle||0,0,1);
- const maxThrust=Math.max(0,cfg.maxThrust||2000);
+ const baseThrust=Math.max(0,cfg.maxThrust||2000)*(input.afterburner?1.55:1);
+ const maxThrust=baseThrust;
  // Propeller thrust falls with forward speed; turbofan configurations can opt out.
  const propellerFactor=cfg.propeller===false?clamp(1-airspeed/330,.68,1):clamp(1-airspeed/135,.52,1);
  const thrust=maxThrust*throttle*propellerFactor;
