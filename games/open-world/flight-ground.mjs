@@ -42,7 +42,8 @@ export function solveLandingGearContact(input){
  const damperRate=Math.max(1000,Number(input.damperRate)||23500);
  const maxCompression=Math.max(.04,Number(input.maxCompression)||.24);
  const count=Math.max(1,points.length);
- const preload=mass*9.80665/(count*springRate);
+ const supportLoad=clamp(Number(input.supportLoad??mass*9.80665),0,mass*9.80665*1.15);
+ const preload=supportLoad/(count*springRate);
  const pitch=Number(input.pitch)||0,bank=Number(input.bank)||0,heading=Number(input.heading)||0;
  const pitchRate=Number(input.pitchRate)||0,bankRate=Number(input.bankRate)||0;
  const altitude=Number(input.altitude)||0,groundAltitude=Number(input.groundAltitude)||0;
