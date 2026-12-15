@@ -113,14 +113,16 @@ function applyCessnaSurfaceTextures(model, textures) {
       if (node.name) candidateNames.push(node.name);
       if (node.geometry?.name) candidateNames.push(node.geometry.name);
     }
-    const surfaceName = Object.keys(surfaces).find(name =>
-      candidateNames.some(candidate =>
-        candidate === name ||
-        candidate.startsWith(name + "_") ||
-        candidate.startsWith(name + ":") ||
-        candidate.startsWith(name + ".")
-      )
-    );
+    const normalizeSurfaceName = value =>
+      String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const surfaceName = Object.keys(surfaces).find(name => {
+      const normalizedName = normalizeSurfaceName(name);
+      return candidateNames.some(candidate => {
+        const normalizedCandidate = normalizeSurfaceName(candidate);
+        return normalizedCandidate === normalizedName ||
+          normalizedCandidate.startsWith(normalizedName);
+      });
+    });
     const surface = surfaceName ? surfaces[surfaceName] : null;
     if (!surface) {
       bindings.push({ mesh: object.name || "(unnamed mesh)", texture: null, candidates: candidateNames });

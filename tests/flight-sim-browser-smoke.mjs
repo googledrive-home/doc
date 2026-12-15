@@ -68,9 +68,22 @@ try {
     "cessna152-rubber.svg",
     "cessna152-cabin.svg"
   ];
+  const expectedBindings = {
+    Oil_Painting: "cessna152-livery.svg",
+    Metal_01_Material: "cessna152-metal.svg",
+    Steel: "cessna152-metal.svg",
+    Elastic_Rubber: "cessna152-rubber.svg",
+    "Material.002": "cessna152-cabin.svg"
+  };
+  const hasEveryBinding = Object.entries(expectedBindings).every(([group, texture]) =>
+    textureState?.textureMeshBindings?.some(binding =>
+      binding.group === group && binding.texture === texture
+    )
+  );
   if (!textureState || textureState.textureStatus !== "complete" ||
-      expectedTextures.some(file => !textureState.textureAssets.includes(file))) {
-    throw new Error("The Cessna GLB did not receive its complete UV texture set: " + JSON.stringify(textureState));
+      expectedTextures.some(file => !textureState.textureAssets.includes(file)) ||
+      !hasEveryBinding) {
+    throw new Error("The Cessna GLB did not receive every UV texture/material-group binding: " + JSON.stringify(textureState));
   }
 
   const mapReady = await page.evaluate(() => ({
