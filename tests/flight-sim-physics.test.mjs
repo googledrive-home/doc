@@ -66,6 +66,24 @@ test("weathercock stability yaws the nose toward the flight path instead of dive
  assert.ok(rightSlip.yawMoment>0,"rightward path slip should yaw the nose right toward the path");
  assert.ok(leftSlip.yawMoment<0,"leftward path slip should yaw the nose left toward the path");
 });
+test("uncommanded sideslip damps instead of building a yaw spin",()=>{
+ let state={velocity:{x:8,y:0,z:25},pitch:0,bank:0,heading:0,pitchRate:0,bankRate:0,yawRate:0};
+ const initial=computeAircraftForces(input({velocity:state.velocity}));
+ let maximumYawRate=0;
+ for(let step=0;step<360;step++){
+  const tick=integrateAircraftState(state,input({
+   velocity:state.velocity,position:{x:0,y:100,z:0},throttle:0,
+   pitchInput:0,rollInput:0,yawInput:0
+  }),1/60);
+  state=tick.state;
+  maximumYawRate=Math.max(maximumYawRate,Math.abs(state.yawRate));
+ }
+ const final=computeAircraftForces(input({velocity:state.velocity,position:{x:0,y:100,z:0},onGround:false,
+  ...(()=>{const axes={forward:{x:Math.sin(state.heading),y:Math.sin(state.pitch),z:Math.cos(state.heading)*Math.cos(state.pitch)},right:{x:Math.cos(state.heading),y:0,z:-Math.sin(state.heading)},up:{x:0,y:1,z:0}};return axes;})()
+ }));
+ assert.ok(maximumYawRate<.7,"yaw rate must remain damped rather than racing into a spin");
+ assert.ok(Math.abs(final.sideslip)<Math.abs(initial.sideslip),"weathercock stability should reduce the initial sideslip");
+});
 
 test("pitch torque is integrated into the aircraft attitude, not just displayed",()=>{
  const state={velocity:{x:0,y:0,z:30},pitch:0,bank:0,heading:0,pitchRate:0,bankRate:0,yawRate:0};
