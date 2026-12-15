@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { computeAircraftForces, integrateAircraftState } from "../games/open-world/flight-physics.mjs";
-import { getContactDatumOffset, solveLandingGearContact } from "../games/open-world/flight-ground.mjs";
+import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation } from "../games/open-world/flight-ground.mjs";
 
 const config = {
  stallSpeed:22,criticalAoA:.28,wingArea:14.9,aspectRatio:6.9,
@@ -108,6 +108,14 @@ test("a trimmed Cessna configuration can remain approximately level",()=>{
   altitude+=state.velocity.y/60;
  }
  assert.ok(Math.abs(altitude)<2,"near-trim flight should not create an arbitrary climb or dive");
+});
+test("runway elevation interpolates between threshold elevations around its midpoint",()=>{
+ const runway={heading:0,lengthMetres:1000,widthMetres:30,elevationM:100,farElevationM:110};
+ assert.equal(sampleRunwayElevation(runway,0,-500),100);
+ assert.equal(sampleRunwayElevation(runway,0,0),105);
+ assert.equal(sampleRunwayElevation(runway,0,500),110);
+ assert.ok(Number.isNaN(sampleRunwayElevation(runway,40,0)),"outside the runway width must not use runway elevation");
+ assert.ok(Number.isNaN(sampleRunwayElevation(runway,0,600)),"outside the runway length must not use runway elevation");
 });
 test("three gear contact points define a zero-height runway datum",()=>{
  const points=[
