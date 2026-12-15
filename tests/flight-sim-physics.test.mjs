@@ -52,6 +52,15 @@ test("groundspeed excludes vertical climb and descent speed",()=>{
  assert.equal(result.groundspeed,30);
  assert.ok(result.airspeed>result.groundspeed);
 });
+test("runway roll and near-stall speed do not trigger automatic nose-up trim",()=>{
+ for(const speed of [0,12,22,26]){
+  const runway=computeAircraftForces(input({velocity:{x:0,y:0,z:speed},onGround:true}));
+  assert.ok(Math.abs(runway.pitchMoment)<1e-6,"runway roll must not pitch the nose by itself at "+speed+" m/s");
+ }
+ const slowAirborne=computeAircraftForces(input({velocity:{x:0,y:0,z:22},onGround:false}));
+ assert.equal(slowAirborne.trimAvailable,false);
+ assert.equal(slowAirborne.alphaTrim,0);
+});
 test("control authority is capped above normal trainer flying speeds",()=>{
  const approach=computeAircraftForces(input({velocity:{x:0,y:0,z:22}}));
  const cruise=computeAircraftForces(input({velocity:{x:0,y:0,z:40}}));

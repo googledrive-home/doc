@@ -70,7 +70,12 @@ export function computeAircraftForces(input){
  const aspectRatio=Math.max(1,cfg.aspectRatio||6.9);
  const dynamicPressure=.5*density*airspeed*airspeed;
  const requiredLiftCoefficient=dynamicPressure>1?mass*9.80665/(dynamicPressure*wingArea):clMax*.92;
- const alphaTrim=clamp((requiredLiftCoefficient-cl0)/Math.max(1,clSlope),-.10,criticalAoA*.86);
+ // Do not chase an unattainable lift/trim target while parked, rolling slowly,
+ // or close to stall. That was adding an unsolicited nose-up moment on take-off.
+ const trimAvailable=!input.onGround&&airspeed>=stallSpeed*1.25;
+ const alphaTrim=trimAvailable
+  ?clamp((requiredLiftCoefficient-cl0)/Math.max(1,clSlope),-.10,criticalAoA*.86)
+  :0;
  const liftDirection=normalize(cross(velocityDirection,right));
  const liftAxis=length(liftDirection)>.5&&dot(liftDirection,up)<0?scale(liftDirection,-1):up;
  const lift=airspeed>.5?dynamicPressure*wingArea*liftCoefficient:0;
@@ -106,7 +111,7 @@ export function computeAircraftForces(input){
  const pitchMoment=inertia.pitch*(
   pitchInput*(cfg.pitchAcceleration??.78)*.55*authority
   -pitchRate*2.8
-  -(angleOfAttack-alphaTrim)*.82*authority
+  -(trimAvailable?angleOfAttack-alphaTrim:0)*.82*authority
  );
  const rollMoment=inertia.roll*(
   rollInput*(cfg.rollAcceleration??.88)*.72*authority
@@ -127,7 +132,7 @@ export function computeAircraftForces(input){
   force,torque,pitchMoment,rollMoment,yawMoment,inertia,
   airspeed,groundspeed:Math.hypot(input.velocity.x,input.velocity.z),altitude,density,dynamicPressure,
   angleOfAttack,sideslip,lift,drag,thrust,liftCoefficient,dragCoefficient,
-  controlAuthority:authority,
+  controlAuthority:authority,alphaTrim,trimAvailable,
   stalled,groundEffect,
   stallWarning:Boolean(!input.onGround&&airspeed>4&&(stalled||angleOfAttack>criticalAoA*.78||airspeed<stallSpeed*1.12))
  };
