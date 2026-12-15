@@ -258,7 +258,7 @@ export function installFlightSimulator(map,maplibregl){
     state.strobeLights=false;state.landingLights=false;state.doorOpen=false;
     state.parkingBrake=true;state.gearDown=true;state.flaps=0;state.onGround=true;
     state.altitude=state.groundAltitude+(currentSpec().groundClearance||.42);
-    state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=0;
+    state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=0;state.fuelRemaining=100;
     state.parts.update(0,{enginePower:0,engineRunning:false,surfaces:{}});
     drawAircraftCards();updateHUD();
     setStatus(modelLoaded
@@ -380,7 +380,15 @@ export function installFlightSimulator(map,maplibregl){
       throttle:state.engineRunning?state.enginePower:0,
       pitchInput:state.pitchInput,rollInput:state.rollInput,yawInput:state.yawInput,
       flaps:state.flaps,
-      wind:state.wind || {x:0,y:0,z:0},
+      wind:(()=>{
+        const base=state.wind||{x:0,y:0,z:0};
+        const turbulence=clamp(Number(state.turbulence)||0,0,1);
+        return {
+          x:base.x+Math.sin(state.time*7.3)*turbulence*2.4,
+          y:base.y+Math.cos(state.time*9.1)*turbulence*1.1,
+          z:base.z+Math.cos(state.time*5.7)*turbulence*2
+        };
+      })(),
       config
     });
     state.stall=result.stalled||result.stallWarning;
