@@ -415,14 +415,15 @@ export function installFlightSimulator(map,maplibregl){
       const sampled=groundHeight();
       if(Number.isFinite(sampled)){
         const previousGround=state.groundAltitude;
-        const sampleDt=state.lastTerrainSample>0?Math.max(.01,state.time-state.lastTerrainSample):.15;
-        // When parked/rolling, move the aircraft datum with a newly available
-        // DEM reference so tile loading cannot leave it hovering or buried.
-        // In flight, keep absolute altitude fixed and let AGL follow terrain.
-        const blend=state.onGround?1-Math.exp(-sampleDt/.42):1;
-        const nextGround=previousGround+(sampled-previousGround)*blend;
-        if(state.onGround)state.altitude+=nextGround-previousGround;
-        state.groundAltitude=nextGround;
+        // A new DEM tile may replace the initial fallback ground height by
+        // several metres. If the wheels were grounded before that sample,
+        // move the aircraft datum by the full same delta in this fixed tick.
+        // Smoothing only the ground reference makes the contact solver see the
+        // true new wheel heights while the fuselage is still at the old height;
+        // it then declares liftoff and leaves the aircraft permanently floating.
+        // In flight, preserve absolute altitude and let AGL follow terrain.
+        if(state.onGround)state.altitude+=sampled-previousGround;
+        state.groundAltitude=sampled;
       }
       state.wheelGroundAltitudes=sampleWheelGroundHeights(contactPoints);
       state.lastTerrainSample=state.time;
