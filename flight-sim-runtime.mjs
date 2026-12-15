@@ -533,7 +533,7 @@ export function installFlightSimulator(map,maplibregl){
         const bearing=usesWorldChase?degrees(state.heading):
           (usesWorldOrbit?degrees(state.heading)+(Number(state.cameraOrbitBearing)||0):0);
         const pitch=usesWorldChase?70:
-          (usesWorldOrbit?clamp(Number(state.cameraOrbitPitch)||68,58,78):
+          (usesWorldOrbit?clamp(Number(state.cameraOrbitPitch)||68,62,78):
           (state.cameraMode==="cockpit"?22:48));
         const current=map.getCenter(),blend=.16;
         const lon=current.lng+(targetLon-current.lng)*blend;

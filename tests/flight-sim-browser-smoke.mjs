@@ -214,8 +214,8 @@ try {
          Math.abs(after.longitude-before.longitude)>.000001){
         throw new Error("Orbit drag changed the aircraft attitude or position: before="+JSON.stringify(before)+" after="+JSON.stringify(after));
       }
-      if(after.cameraMapPitch<60||after.cameraMapPitch>75){
-        throw new Error("Orbit camera is too close to a straight-down view: "+after.cameraMapPitch);
+      if(after.cameraMapPitch<62||after.cameraMapPitch>75){
+        throw new Error("Orbit camera fell below its oblique-angle limit: "+after.cameraMapPitch);
       }
       if(!after.aircraftVisible){
         throw new Error("Aircraft disappeared from the shared world renderer during orbit drag.");

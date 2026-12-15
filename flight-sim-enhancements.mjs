@@ -922,7 +922,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       mapOrbitDrag={
         pointerId:event.pointerId,x:event.clientX,y:event.clientY,
         bearing:Number(state.cameraOrbitBearing)||0,
-        pitch:clamp(Number(state.cameraOrbitPitch)||68,58,78)
+        pitch:clamp(Number(state.cameraOrbitPitch)||68,62,78)
       };
       canvas.setPointerCapture?.(event.pointerId);
       event.preventDefault();
@@ -932,7 +932,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       const dx=event.clientX-mapOrbitDrag.x;
       const dy=event.clientY-mapOrbitDrag.y;
       state.cameraOrbitBearing=((mapOrbitDrag.bearing+dx*.42)%360+360)%360;
-      state.cameraOrbitPitch=clamp(mapOrbitDrag.pitch-dy*.16,58,78);
+      state.cameraOrbitPitch=clamp(mapOrbitDrag.pitch-dy*.16,62,78);
     });
     const release=event=>{
       if(mapOrbitDrag&&(!event||event.pointerId===mapOrbitDrag.pointerId))mapOrbitDrag=null;
