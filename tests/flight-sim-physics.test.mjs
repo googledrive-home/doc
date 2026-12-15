@@ -115,12 +115,15 @@ test("three gear contact points define a zero-height runway datum",()=>{
  assert.equal(contact.onGround,true);
  assert.equal(contact.contactCount,3);
  assert.ok(Math.abs(contact.groundForce.y-757*9.80665)<2);
+ assert.ok(Math.abs(contact.moments.pitch)<1e-6,"static wheel loads should not pitch the parked aircraft");
+ assert.ok(Math.abs(contact.moments.roll)<1e-6,"symmetric main gear should not roll the parked aircraft");
+ assert.ok(Math.abs(contact.loadShares[2]-.155)<.01,"nose wheel should carry a smaller share than the main gear");
 });
 test("landing gear generates a damped impact load without a teleport",()=>{
  const points=[{x:-.8,y:.28,z:-.65,radius:.28},{x:.8,y:.28,z:-.65,radius:.28},{x:0,y:.29,z:3.55,radius:.23}];
  const impact=solveLandingGearContact({contactPoints:points,mass:757,altitude:499.92,groundAltitude:500,verticalSpeed:-2,velocity:{x:0,y:-2,z:12},dt:1/60});
  assert.ok(impact.normalForce>757*9.80665);
- assert.ok(impact.compression.some(value=>value>impact.staticCompression));
+ assert.ok(impact.compression.some((value,index)=>value>(impact.staticCompression[index]||0)));
  assert.equal(impact.onGround,true);
 });
 test("released ground contact does not continue to apply runway support",()=>{
