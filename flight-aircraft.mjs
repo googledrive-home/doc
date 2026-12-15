@@ -532,3 +532,8 @@ export function createAircraft(type = "cessna172") {
   };
   return parts;
 }
+
+// Independent full 3D fallback used when the optional supplied Cessna asset is unavailable.
+export function createBackupCessna152() {
+  return createAircraft("cessna152");
+}
