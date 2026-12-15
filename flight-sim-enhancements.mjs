@@ -235,7 +235,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   let cameraPoseInitialized = false;
   const airportPanel = document.createElement("aside");
   const settingsPanel = document.createElement("aside");
-  let selectedDeparture = null, selectedDestination = null, runwayIndex = new Map(), airportSearchIndex = null, airportIndexPromise = null, runwayDataReady = Promise.resolve(false);
+  let selectedAirport = null, selectedDeparture = null, selectedDestination = null, runwayIndex = new Map(), airportSearchIndex = null, airportIndexPromise = null, runwayDataReady = Promise.resolve(false);
   const miniMap = simulator.getMiniMap?.() || null;
   let routeLayerReady = false;
   let noticeTimer = 0;
@@ -302,6 +302,10 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   function setCameraMode(mode, persist = true) {
     const valid = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"];
     state.cameraMode = valid.includes(mode) ? mode : "chase";
+    if (!renderer && state.cameraMode !== "chase") {
+      state.cameraMode = "chase";
+      notify("The extra 3D camera is unavailable on this device; using the original map-integrated aircraft camera.");
+    }
     settings.cameraMode = state.cameraMode;
     if (persist) saveSettings();
     const select = $("cameraSelect");
@@ -311,8 +315,10 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if ($("cockpitToggle")) $("cockpitToggle").classList.toggle("active", cockpitActive);
     if ($("cockpitView")) $("cockpitView").hidden = true;
     if (overlay) {
-      overlay.classList.toggle("active", state.cameraMode !== "chase");
-      overlay.style.pointerEvents = state.cameraMode === "chase" ? "none" : "auto";
+      // Use a transparent 3D camera layer in every camera mode so a failed
+      // MapLibre custom-layer projection cannot leave the aircraft invisible.
+      overlay.classList.add("active");
+      overlay.style.pointerEvents = "auto";
     }
     if (state.cameraMode === "cockpit") notify("3D cockpit view · drag to look around; click the physical switches, yoke and engine levers.");
     else if (state.cameraMode === "chase") notify("Chase camera · aircraft remains integrated with the satellite world.");
@@ -747,21 +753,41 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     overlay.className = "flight-3d-view";
     overlay.setAttribute("aria-label", "Interactive 3D aircraft camera");
     map.getContainer().appendChild(overlay);
-    renderer = new THREE.WebGLRenderer({ canvas: overlay, alpha: true, antialias: true, powerPreference: "high-performance" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    renderer.setSize(window.innerWidth, window.innerHeight, false);
-    renderer.setClearColor(0x000000, 0);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
-    camera = new THREE.PerspectiveCamera(settings.cameraFov, window.innerWidth / window.innerHeight, .04, 1000);
-    window.addEventListener("resize", resizeOverlay);
-    overlay.addEventListener("pointerdown", onPointerDown);
-    overlay.addEventListener("pointermove", onPointerMove);
-    overlay.addEventListener("pointerup", onPointerUp);
-    overlay.addEventListener("pointercancel", onPointerUp);
-    overlay.addEventListener("wheel", onOverlayWheel, { passive: false });
-    overlay.addEventListener("contextmenu", event => event.preventDefault());
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas: overlay, alpha: true, antialias: true, powerPreference: "high-performance" });
+      state.externalCameraRenderer = true;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      renderer.setSize(window.innerWidth, window.innerHeight, false);
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.06;
+      camera = new THREE.PerspectiveCamera(settings.cameraFov, window.innerWidth / window.innerHeight, .04, 1000);
+      overlay.addEventListener("webglcontextlost", event => {
+        event.preventDefault();
+        state.externalCameraRenderer = false;
+        renderer?.dispose();
+        renderer = null;
+        overlay?.classList.remove("active");
+        state.cameraMode = "chase";
+        notify("The 3D camera context was lost; returned to the map-integrated aircraft view.");
+      });
+      window.addEventListener("resize", resizeOverlay);
+      overlay.addEventListener("pointerdown", onPointerDown);
+      overlay.addEventListener("pointermove", onPointerMove);
+      overlay.addEventListener("pointerup", onPointerUp);
+      overlay.addEventListener("pointercancel", onPointerUp);
+      overlay.addEventListener("wheel", onOverlayWheel, { passive: false });
+      overlay.addEventListener("contextmenu", event => event.preventDefault());
+    } catch (error) {
+      console.warn("Dedicated aircraft camera unavailable; falling back to MapLibre 3D aircraft rendering.", error);
+      state.externalCameraRenderer = false;
+      renderer?.dispose();
+      renderer = null;
+      overlay.remove();
+      overlay = null;
+      notify("Using the map-integrated 3D aircraft view on this device.");
+    }
   }
 
   function resizeOverlay() {
@@ -954,7 +980,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (disposed) return;
     animationFrame = requestAnimationFrame(renderLoop);
     ensureCockpit();
-    if (!renderer || !state.scene || !state.parts?.group || state.cameraMode === "chase") return;
+    if (!renderer || !state.scene || !state.parts?.group) return;
     const group = state.parts.group;
     if (state.cameraMode === "cockpit" && !cockpitRig) return;
     overlay.classList.add("active");
@@ -1068,6 +1094,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       disposed = true;
       cancelAnimationFrame(animationFrame);
       window.removeEventListener("resize", resizeOverlay);
+      state.externalCameraRenderer = false;
       if (renderer) renderer.dispose();
       overlay?.remove();
       settingsPanel.remove();
