@@ -1,4 +1,5 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
+import { createCameraDampingState, dampCameraPose } from "./games/open-world/camera-rig.mjs";
 
 const $ = id => document.getElementById(id);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -280,7 +281,8 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const tmpTarget = new THREE.Vector3();
   const tmpUp = new THREE.Vector3();
   const smoothedLookTarget = new THREE.Vector3();
-  let cameraPoseInitialized = false;
+  const cameraDamping = createCameraDampingState();
+  let cameraDampingTime = performance.now();
   const airportPanel = document.createElement("aside");
   const settingsPanel = document.createElement("aside");
   let selectedAirport = null, selectedDeparture = null, selectedDestination = null, runwayIndex = new Map(), airportSearchIndex = null, airportIndexPromise = null, runwayDataReady = Promise.resolve(false);
@@ -898,14 +900,18 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     }
     tmpPosition.copy(localToWorld(group, position[0], position[1], position[2]));
     tmpTarget.copy(localToWorld(group, target[0], target[1], target[2]));
-    if (!cameraPoseInitialized) {
-      camera.position.copy(tmpPosition);
-      smoothedLookTarget.copy(tmpTarget);
-      cameraPoseInitialized = true;
-    } else {
-      camera.position.lerp(tmpPosition, .18);
-      smoothedLookTarget.lerp(tmpTarget, .18);
-    }
+    const now = performance.now();
+    const deltaSeconds = Math.max(0, Math.min(.1, (now - cameraDampingTime) / 1000));
+    cameraDampingTime = now;
+    const pose = dampCameraPose(
+      cameraDamping,
+      { x: tmpPosition.x, y: tmpPosition.y, z: tmpPosition.z },
+      { x: tmpTarget.x, y: tmpTarget.y, z: tmpTarget.z },
+      deltaSeconds,
+      { positionTimeConstant: .16, targetTimeConstant: .11 }
+    );
+    camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+    smoothedLookTarget.set(pose.target.x, pose.target.y, pose.target.z);
     tmpUp.set(up[0], up[1], up[2]).applyQuaternion(group.getWorldQuaternion(new THREE.Quaternion())).normalize();
     camera.up.copy(tmpUp);
     camera.lookAt(smoothedLookTarget);
