@@ -186,6 +186,7 @@ function addPlanform(parent, points, thickness, y, materialValue) {
 function addWheel(plane, x, y, z, radius, rubber, hub, gearParts) {
   const gear = new THREE.Group();
   gear.position.set(x, y, z);
+  gear.userData.contactRadius = radius;
   plane.add(gear);
 
   const tyre = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, Math.max(0.12, radius * 0.42), 18), rubber);
