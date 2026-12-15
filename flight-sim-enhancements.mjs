@@ -278,7 +278,7 @@ function make3DCockpit(group) {
 export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const state = simulator.state;
   const defaults = {
-    cameraMode: "close", chaseZoom: 18.1, cameraFov: 70, lookSensitivity: .12,
+    cameraMode: "orbit", chaseZoom: 18.1, cameraFov: 70, lookSensitivity: .12,
     lookLimit: 68, flightAssist: true, stallAssist: true,
     windSpeed: 0, windDirection: 270, turbulence: 0, cloudCover: 35,
     visibility: 70, uiScale: 100
@@ -288,7 +288,10 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     const stored = JSON.parse(localStorage.getItem("flightSimAdvancedSettings") || "null");
     if (stored && typeof stored === "object") settings = { ...defaults, ...stored };
   } catch (_) {}
-  settings.cameraMode = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"].includes(settings.cameraMode) ? settings.cameraMode : "chase";
+  settings.cameraMode = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"].includes(settings.cameraMode) ? settings.cameraMode : "orbit";
+  // The old saved overhead preset starts in a near-nadir view; migrate it to
+  // the oblique world-orbit camera while keeping the explicit preset available.
+  if(settings.cameraMode==="overhead")settings.cameraMode="orbit";
 
   let overlay, renderer, camera, activeGroup = null, cockpitRig = null, animationFrame = 0;
   let disposed = false, lookDragging = false, dragAction = null, dragStart = null;
@@ -371,7 +374,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   function setCameraMode(mode, persist = true) {
     const valid = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"];
     state.cameraMode = valid.includes(mode) ? mode : "chase";
-    if (!renderer && state.cameraMode !== "chase") {
+    if (!renderer && state.cameraMode !== "chase" && state.cameraMode !== "orbit") {
       state.cameraMode = "chase";
       notify("The extra 3D camera is unavailable on this device; using the original map-integrated aircraft camera.");
     }
@@ -383,7 +386,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     document.body.classList.toggle("cockpit-active", cockpitActive);
     if ($("cockpitToggle")) $("cockpitToggle").classList.toggle("active", cockpitActive);
     if ($("cockpitView")) $("cockpitView").hidden = true;
-    const usesMapProjection = state.cameraMode === "chase";
+    const usesMapProjection = state.cameraMode === "chase" || state.cameraMode === "orbit";
     state.externalCameraRenderer = !usesMapProjection;
     if (overlay) {
       // The default chase view is rendered by MapLibre's perspective/depth
@@ -394,6 +397,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     }
     if (state.cameraMode === "cockpit") notify("3D cockpit view · drag to look around; click the physical switches, yoke and engine levers.");
     else if (state.cameraMode === "chase") notify("Chase camera · aircraft remains integrated with the satellite world.");
+    else if (state.cameraMode === "orbit") notify("World orbit camera · drag to circle the aircraft without changing its heading or ground position.");
     else notify(state.cameraMode.replace(/[A-Z]/g, letter => " " + letter).toUpperCase() + " camera active.");
     map.triggerRepaint();
   }
@@ -899,8 +903,42 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     return group.localToWorld(new THREE.Vector3(x, y, z));
   }
 
+  let mapOrbitDrag = null;
+  function installMapOrbitControls() {
+    const canvas=map.getCanvas();
+    canvas.addEventListener("pointerdown",event=>{
+      if(state.cameraMode!=="orbit"||event.button!==0)return;
+      mapOrbitDrag={
+        pointerId:event.pointerId,x:event.clientX,y:event.clientY,
+        bearing:Number(state.cameraOrbitBearing)||0,
+        pitch:clamp(Number(state.cameraOrbitPitch)||68,58,78)
+      };
+      canvas.setPointerCapture?.(event.pointerId);
+      event.preventDefault();
+    });
+    canvas.addEventListener("pointermove",event=>{
+      if(!mapOrbitDrag||event.pointerId!==mapOrbitDrag.pointerId)return;
+      const dx=event.clientX-mapOrbitDrag.x;
+      const dy=event.clientY-mapOrbitDrag.y;
+      state.cameraOrbitBearing=((mapOrbitDrag.bearing+dx*.42)%360+360)%360;
+      state.cameraOrbitPitch=clamp(mapOrbitDrag.pitch-dy*.16,58,78);
+    });
+    const release=event=>{
+      if(mapOrbitDrag&&(!event||event.pointerId===mapOrbitDrag.pointerId))mapOrbitDrag=null;
+    };
+    canvas.addEventListener("pointerup",release);
+    canvas.addEventListener("pointercancel",release);
+    canvas.addEventListener("lostpointercapture",release);
+    canvas.addEventListener("wheel",event=>{
+      if(state.cameraMode!=="orbit")return;
+      event.preventDefault();
+      state.cameraZoom=clamp(state.cameraZoom+(event.deltaY>0?-.35:.35),15.5,map.getMaxZoom());
+    },{passive:false});
+  }
+
   function updateCameraForMode(group) {
     const mode = state.cameraMode;
+    if (mode === "orbit") return;
     if (mode !== lastRenderedCameraMode) {
       // Initialise a new camera mode at its own eye point instead of blending
       // from the prior mode; damping then applies to motion within this mode.
@@ -1103,6 +1141,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       return;
     }
     if (state.cameraMode === "cockpit" && !cockpitRig) return;
+    if (state.cameraMode === "orbit") return;
     overlay.classList.add("active");
     updateCameraForMode(group);
     updateCockpit();
@@ -1191,6 +1230,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   setupMapExpansion();
   setupAirportSearch();
   installMapInteractions();
+  installMapOrbitControls();
   runwayDataReady = loadRunwayRegister();
   applySettings();
 

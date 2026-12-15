@@ -34,6 +34,7 @@ export function installFlightSimulator(map,maplibregl){
     time:0,lastTerrainSample:0,lastCameraUpdate:0,
     aircraftType:"cessna152",parts:null,layer:null,renderer:null,scene:null,camera:null,
     cameraMode:"chase",cameraZoom:18.1,cameraLookYaw:0,cameraLookPitch:0,externalCameraRenderer:false,shadowMesh:null,
+    cameraOrbitBearing:0,cameraOrbitPitch:68,cameraMapBearing:0,cameraMapPitch:0,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const keys=new Set();
@@ -443,7 +444,7 @@ export function installFlightSimulator(map,maplibregl){
       heightAGL:Math.max(0,state.altitude+state.cgHeight-state.groundAltitude),config
     });
     const supportLoad=Math.max(0,mass*9.80665-aeroEstimate.force.y);
-    const ground=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,supportLoad});
+    const ground=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad});
     const previousGround=state.onGround;
     const integrated=integrateAircraftState({velocity,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,yawRate:state.yawRate},{
       position:{x:0,y:Math.max(0,state.altitude+state.cgHeight),z:0},mass,throttle:state.engineRunning?state.enginePower:0,
@@ -458,7 +459,7 @@ export function installFlightSimulator(map,maplibregl){
     const cosine=Math.max(.12,Math.cos(radians(state.latitude)));
     state.longitude+=state.east*dt/(111320*cosine);state.longitude=((state.longitude+180)%360+360)%360-180;
     const afterSupport=Math.max(0,mass*9.80665-(result?.force.y||0));
-    const afterGround=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,supportLoad:afterSupport});
+    const afterGround=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad:afterSupport});
     state.cgAltitude=state.altitude+state.cgHeight;
     state.agl=Math.max(0,state.cgAltitude-state.groundAltitude);
     state.onGround=afterGround.onGround;state.groundContact=afterGround.onGround;state.groundContactForce=afterGround.normalForce;
@@ -522,23 +523,28 @@ export function installFlightSimulator(map,maplibregl){
       if(mapFollowAt>.033){
         mapFollowAt=0;
         const usesWorldChase=state.cameraMode==="chase";
-        const ahead=usesWorldChase?.00012:.00005;
-        const targetLat=state.latitude+Math.cos(state.heading)*ahead;
-        const targetLon=state.longitude+Math.sin(state.heading)*ahead/Math.max(.2,Math.cos(radians(state.latitude)));
-        // MapLibre is the aircraft camera only in chase mode. The separate
-        // Three.js inspection/orbit/cockpit cameras must not rotate the Earth
-        // underneath themselves every time the aircraft yaws; keep that
-        // backdrop north-up and follow position only.
-        const bearing=usesWorldChase?degrees(state.heading):0;
-        const pitch=usesWorldChase?58:(state.cameraMode==="cockpit"?22:34);
+        const usesWorldOrbit=state.cameraMode==="orbit";
+        const ahead=usesWorldChase?.00012:(usesWorldOrbit?0:.00005);
+        const targetLat=state.latitude+(usesWorldOrbit?0:Math.cos(state.heading)*ahead);
+        const targetLon=state.longitude+(usesWorldOrbit?0:Math.sin(state.heading)*ahead/Math.max(.2,Math.cos(radians(state.latitude))));
+        // Chase and orbit share MapLibre's world projection, so the aircraft
+        // and the satellite/terrain ground use one camera. Orbit changes only
+        // camera bearing and pitch; it does not rotate or translate the plane.
+        const bearing=usesWorldChase?degrees(state.heading):
+          (usesWorldOrbit?degrees(state.heading)+(Number(state.cameraOrbitBearing)||0):0);
+        const pitch=usesWorldChase?70:
+          (usesWorldOrbit?clamp(Number(state.cameraOrbitPitch)||68,58,78):
+          (state.cameraMode==="cockpit"?22:48));
         const current=map.getCenter(),blend=.16;
         const lon=current.lng+(targetLon-current.lng)*blend;
         const lat=current.lat+(targetLat-current.lat)*blend;
         const currentBearing=map.getBearing();
         const bearingDelta=((bearing-currentBearing+540)%360)-180;
-        const smoothBearing=usesWorldChase
+        const smoothBearing=(usesWorldChase||usesWorldOrbit)
           ?currentBearing+clamp(bearingDelta*.18,-3.2,3.2)
           :bearing;
+        state.cameraMapBearing=smoothBearing;
+        state.cameraMapPitch=pitch;
         const zoom=Math.min(state.cameraZoom,map.getMaxZoom());
         if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||
            Math.abs(bearingDelta)>.12||Math.abs(map.getZoom()-zoom)>.01||
