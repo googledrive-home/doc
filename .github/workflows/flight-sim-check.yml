@@ -9,6 +9,7 @@ on:
       - "flight-sim-enhancements.mjs"
       - "flight-cessna152.mjs"
       - "games/open-world/flight-physics.mjs"
+      - "games/open-world/flight-ground.mjs"
       - "tests/flight-sim-physics.test.mjs"
       - ".github/workflows/flight-sim-check.yml"
   push:
@@ -45,6 +46,7 @@ jobs:
           node --check flight-sim-enhancements.mjs
           node --check flight-cessna152.mjs
           node --check games/open-world/flight-physics.mjs
+          node --check games/open-world/flight-ground.mjs
           node --check tests/flight-sim-physics.test.mjs
 
       - name: Test flight physics
@@ -177,5 +179,19 @@ jobs:
           missing += [x for x in cockpit_required if x not in cockpit]
           if missing:
               raise SystemExit("Missing Flight Sim feature(s): " + ", ".join(missing))
-          print("Original Earth, Cessna 152 cockpit, airport surfaces, flight controls and UI checks passed.")
+          if "groundClearance||.25" in runtime or "groundClearance||.42" in runtime:
+              raise SystemExit("Found hard-coded clearance snapping in the runtime.")
+          if "state.altitude=state.groundAltitude+(currentSpec().groundClearance" in runtime:
+              raise SystemExit("Aircraft altitude is still being teleported to a fixed clearance.")
+          if "state.bankRate+=( (targetBank-state.bank)" in runtime or "state.pitchRate+=( (targetPitch-state.pitch)" in runtime:
+              raise SystemExit("Legacy attitude target animation is still active.")
+          ground = Path("games/open-world/flight-ground.mjs").read_text(encoding="utf-8")
+          physics = Path("games/open-world/flight-physics.mjs").read_text(encoding="utf-8")
+          for feature in ["solveLandingGearContact", "springRate", "damperRate", "frictionForce"]:
+              if feature not in ground:
+                  raise SystemExit("Landing gear solver missing: " + feature)
+          for feature in ["integrateAircraftState", "pitchMoment", "rollMoment", "yawMoment", "angleOfAttack", "sideslip"]:
+              if feature not in physics:
+                  raise SystemExit("Flight dynamics feature missing: " + feature)
+          print("Earth integration, aircraft physics, wheel contact, cockpit structure, airport surfaces and UI checks passed.")
           PY
