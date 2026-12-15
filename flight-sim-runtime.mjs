@@ -953,13 +953,20 @@ export function installFlightSimulator(map,maplibregl){
   function animationLoop(now){
     if(!isRunning)return;
     raf=requestAnimationFrame(animationLoop);
-    const elapsed=Math.min(.05,Math.max(0,(now-lastFrame)/1000));
+    // Preserve simulation time on slower devices. Discarding every frame
+    // interval above 50 ms made throttle, control response and flight physics
+    // run far slower than real time whenever rendering dipped below 20 FPS.
+    // Catch up with bounded fixed steps; a long background-tab pause is still
+    // capped so the browser cannot be trapped in an unbounded physics loop.
+    const elapsed=Math.min(.2,Math.max(0,(now-lastFrame)/1000));
     lastFrame=now;
     accumulator+=elapsed;
     const fixedStep=1/60;
-    while(accumulator>=fixedStep){
+    let steps=0;
+    while(accumulator>=fixedStep&&steps<12){
       moveAircraft(fixedStep);
       accumulator-=fixedStep;
+      steps++;
     }
     map.triggerRepaint();
     // The independent minimap repaints itself; aircraft markers are refreshed on the fixed-step loop.
