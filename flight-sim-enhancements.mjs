@@ -235,7 +235,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   let cameraPoseInitialized = false;
   const airportPanel = document.createElement("aside");
   const settingsPanel = document.createElement("aside");
-  let selectedDeparture = null, selectedDestination = null, runwayIndex = new Map(), airportSearchIndex = null, airportIndexPromise = null, runwayDataReady = Promise.resolve(false);
+  let selectedAirport = null, selectedDeparture = null, selectedDestination = null, runwayIndex = new Map(), airportSearchIndex = null, airportIndexPromise = null, runwayDataReady = Promise.resolve(false);
   const miniMap = simulator.getMiniMap?.() || null;
   let routeLayerReady = false;
   let noticeTimer = 0;
@@ -311,8 +311,10 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if ($("cockpitToggle")) $("cockpitToggle").classList.toggle("active", cockpitActive);
     if ($("cockpitView")) $("cockpitView").hidden = true;
     if (overlay) {
-      overlay.classList.toggle("active", state.cameraMode !== "chase");
-      overlay.style.pointerEvents = state.cameraMode === "chase" ? "none" : "auto";
+      // Use a transparent 3D camera layer in every camera mode so a failed
+      // MapLibre custom-layer projection cannot leave the aircraft invisible.
+      overlay.classList.add("active");
+      overlay.style.pointerEvents = "auto";
     }
     if (state.cameraMode === "cockpit") notify("3D cockpit view · drag to look around; click the physical switches, yoke and engine levers.");
     else if (state.cameraMode === "chase") notify("Chase camera · aircraft remains integrated with the satellite world.");
@@ -954,7 +956,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (disposed) return;
     animationFrame = requestAnimationFrame(renderLoop);
     ensureCockpit();
-    if (!renderer || !state.scene || !state.parts?.group || state.cameraMode === "chase") return;
+    if (!renderer || !state.scene || !state.parts?.group) return;
     const group = state.parts.group;
     if (state.cameraMode === "cockpit" && !cockpitRig) return;
     overlay.classList.add("active");
