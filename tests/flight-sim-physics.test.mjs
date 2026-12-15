@@ -46,6 +46,11 @@ test("airspeed is relative to wind while groundspeed is not",()=>{
  assert.ok(headwind.airspeed<calm.airspeed);
  assert.ok(tailwind.airspeed>calm.airspeed);
 });
+test("groundspeed excludes vertical climb and descent speed",()=>{
+ const result=computeAircraftForces(input({velocity:{x:0,y:12,z:30}}));
+ assert.equal(result.groundspeed,30);
+ assert.ok(result.airspeed>result.groundspeed);
+});
 test("control inputs generate finite aerodynamic moments",()=>{
  const result=computeAircraftForces(input({velocity:{x:0,y:0,z:32},pitchInput:.7,rollInput:-.8,yawInput:.35}));
  assert.ok(result.pitchMoment>0);
@@ -133,7 +138,7 @@ test("released ground contact does not continue to apply runway support",()=>{
  assert.equal(airborne.normalForce,0);
 });
 test("wing lift unloads landing gear before the aircraft leaves the runway",()=>{
- const points=[{x:-.8,y:.28,z:-.65,radius:.28},{x:.8,y:.28,z:-.65,radius:.28},{x:0,y:.29,z:3.55,radius:.23}];
+ const points=[{x:-.8,y:.28,z:-.65,radius:.28},{x:.8,y:.28,z:-.65,radius:.28},{x:0,y:.23,z:3.55,radius:.23}];
  const fullSupport=solveLandingGearContact({contactPoints:points,mass:757,altitude:500,groundAltitude:500,supportLoad:757*9.80665*.5,dt:1/60});
  assert.ok(Math.abs(fullSupport.normalForce-757*9.80665*.5)<2);
  const airborne=solveLandingGearContact({contactPoints:points,mass:757,altitude:500,groundAltitude:500,supportLoad:0,dt:1/60});
