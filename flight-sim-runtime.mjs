@@ -623,9 +623,13 @@ export function installFlightSimulator(map,maplibregl){
           if(state.shadowMesh)state.shadowMesh.visible=false;
           return;
         }
-        let matrix=matrixOrArgs;
-        if(matrixOrArgs?.defaultProjectionData?.mainMatrix)matrix=matrixOrArgs.defaultProjectionData.mainMatrix;
-        if(matrixOrArgs?.modelViewProjectionMatrix)matrix=matrixOrArgs.modelViewProjectionMatrix;
+        // The airport view is explicitly Mercator. For this simple custom
+        // layer MapLibre documents defaultProjectionData.mainMatrix as the
+        // correct world-to-clip matrix. modelViewProjectionMatrix is intended
+        // for the more general 3D feature pipeline and was pushing the model
+        // outside the viewport in this renderer.
+        const matrix=matrixOrArgs?.defaultProjectionData?.mainMatrix ||
+          matrixOrArgs?.modelViewProjectionMatrix || matrixOrArgs;
         if(!matrix||matrix.length!==16)return;
         const mercator=maplibregl.MercatorCoordinate.fromLngLat(
           [state.longitude,state.latitude],state.altitude
@@ -659,6 +663,7 @@ export function installFlightSimulator(map,maplibregl){
               new THREE.MeshBasicMaterial({color:0xff00e5,depthTest:false,depthWrite:false,toneMapped:false})
             );
             state.renderProbe.name="TEST ONLY · aircraft world-projection marker";
+            state.renderProbe.frustumCulled=false;
           }
           if(state.renderProbe.parent!==state.parts.group)state.parts.group.add(state.renderProbe);
           state.renderProbe.position.set(0,3.2,0);

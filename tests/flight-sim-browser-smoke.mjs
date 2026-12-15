@@ -126,7 +126,8 @@ try {
       !(mapReady.worldScale>0&&mapReady.worldSpan>0) ||
       mapReady.cameraMapPitch<40 || mapReady.cameraMapPitch>78 ||
       !mapReady.aircraftNdc ||
-      ![mapReady.aircraftNdc.x,mapReady.aircraftNdc.y,mapReady.aircraftNdc.z].every(Number.isFinite)) {
+      ![mapReady.aircraftNdc.x,mapReady.aircraftNdc.y,mapReady.aircraftNdc.z].every(Number.isFinite) ||
+      Math.abs(mapReady.aircraftNdc.x)>.9 || Math.abs(mapReady.aircraftNdc.y)>.9) {
     throw new Error("The initial world-orbit camera did not initialise at an oblique map angle: " + JSON.stringify(mapReady));
   }
   console.log("Aircraft world-render diagnostics:",JSON.stringify(await readState()));
