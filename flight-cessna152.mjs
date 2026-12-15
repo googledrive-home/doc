@@ -1,13 +1,80 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { aircraftCatalog } from "./flight-aircraft.mjs";
-import { createTricycleContactPoints } from "./games/open-world/flight-ground.mjs";
+import { createCessna152ContactGeometry, createTricycleContactPoints } from "./games/open-world/flight-ground.mjs";
 
 const MODEL_PARTS = [1,2,3,4].map(index =>
   new URL("./assets/aircraft/cessna-152/model.obj.gz.part-" + index, import.meta.url)
 );
 
 let modelPromise = null;
+
+function findCessna152MainWheelBounds(root) {
+  const accumulators = [
+    {count:0,min:new THREE.Vector3(Infinity,Infinity,Infinity),max:new THREE.Vector3(-Infinity,-Infinity,-Infinity)},
+    {count:0,min:new THREE.Vector3(Infinity,Infinity,Infinity),max:new THREE.Vector3(-Infinity,-Infinity,-Infinity)}
+  ];
+  const point = new THREE.Vector3();
+  root.updateMatrixWorld(true);
+  root.traverse(object=>{
+    if(!object.isMesh||String(object.name||"").replace(/[^a-z0-9]/gi,"").toLowerCase()!=="elasticrubber")return;
+    const positions=object.geometry?.getAttribute("position");
+    if(!positions)return;
+    for(let i=0;i<positions.count;i++){
+      point.fromBufferAttribute(positions,i);
+      object.localToWorld(point);
+      root.worldToLocal(point);
+      // The two dense clouds in the GLB's rubber material are the actual main
+      // tyres. This filters them separately from the propeller at the nose.
+      if(point.y<.05||point.y>.60||point.z<.90||point.z>1.70||
+         Math.abs(point.x)<.85||Math.abs(point.x)>1.30)continue;
+      const bounds=accumulators[point.x<0?0:1];
+      bounds.count++;
+      bounds.min.min(point);
+      bounds.max.max(point);
+    }
+  });
+  if(accumulators.some(bounds=>bounds.count<100)){
+    throw new Error("The supplied GLB's two main tyre meshes could not be identified reliably.");
+  }
+  return accumulators.map(bounds=>({min:bounds.min,max:bounds.max}));
+}
+
+function addCessnaNoseGear(root,wheelInfo) {
+  const wheel=new THREE.Group();
+  wheel.name="Cessna 152 added nose wheel";
+  wheel.position.set(wheelInfo.x,wheelInfo.y,wheelInfo.z);
+  const rubber=new THREE.MeshStandardMaterial({color:0x171b1e,roughness:.94,metalness:.02});
+  const steel=new THREE.MeshStandardMaterial({color:0xa9b4b9,roughness:.38,metalness:.72});
+  const tyre=new THREE.Mesh(new THREE.CylinderGeometry(wheelInfo.radius,wheelInfo.radius,.115,24),rubber);
+  tyre.rotation.z=Math.PI/2;
+  wheel.add(tyre);
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(wheelInfo.radius*.4,wheelInfo.radius*.4,.122,18),steel);
+  hub.rotation.z=Math.PI/2;
+  wheel.add(hub);
+  const bolt=new THREE.Mesh(new THREE.CylinderGeometry(.012,.012,.126,10),steel);
+  bolt.rotation.z=Math.PI/2;
+  wheel.add(bolt);
+  root.add(wheel);
+
+  const top=new THREE.Vector3(0,.91,wheelInfo.z-.30);
+  const bottom=new THREE.Vector3(0,wheelInfo.y+wheelInfo.radius*.55,wheelInfo.z-.06);
+  const direction=bottom.clone().sub(top);
+  const strut=new THREE.Mesh(new THREE.CylinderGeometry(.032,.045,direction.length(),10),steel);
+  strut.position.copy(top).add(bottom).multiplyScalar(.5);
+  strut.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
+  root.add(strut);
+  for(const side of [-1,1]){
+    const forkTop=new THREE.Vector3(side*.045,wheelInfo.y+wheelInfo.radius*.72,wheelInfo.z-.10);
+    const forkBottom=new THREE.Vector3(side*.045,wheelInfo.y,wheelInfo.z);
+    const forkDirection=forkBottom.clone().sub(forkTop);
+    const fork=new THREE.Mesh(new THREE.CylinderGeometry(.012,.016,forkDirection.length(),8),steel);
+    fork.position.copy(forkTop).add(forkBottom).multiplyScalar(.5);
+    fork.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),forkDirection.normalize());
+    root.add(fork);
+  }
+  return {wheel,strut};
+}
 
 async function readCompressedObj() {
 
@@ -488,38 +555,31 @@ export async function loadCessna152() {
   const hardware = addAnimatedHardware(attachmentParent);
   root.updateMatrixWorld(true);
 
-  const contactPoints = [];
-  root.traverse(object => {
-    if (!object.isMesh || !/(wheel|tire|tyre)/i.test(object.name || "")) return;
-    const bounds = new THREE.Box3().setFromObject(object);
-    const size = bounds.getSize(new THREE.Vector3());
-    const centre = root.worldToLocal(bounds.getCenter(new THREE.Vector3()));
-    const radius = Math.max(size.y, size.z) * .5;
-    if (radius > .025 && radius < .9) contactPoints.push({
-      x: centre.x, y: centre.y, z: centre.z, radius
-    });
-  });
-
-  // The supplied GLB contains material groups but no named wheel nodes.
-  // Use bounds-derived points that straddle the CG until authored gear
-  // attachment metadata is available; unverified mesh bounds are not contacts.
-  if (contactPoints.length < 3) {
-    const bounds = new THREE.Box3().setFromObject(mesh);
-    contactPoints.length = 0;
-    contactPoints.push(...createTricycleContactPoints(bounds));
+  let contactGeometry;
+  let noseGear=null;
+  if(isBakedGlb){
+    const measuredMainWheels=findCessna152MainWheelBounds(root);
+    contactGeometry=createCessna152ContactGeometry(measuredMainWheels,2.85);
+    noseGear=addCessnaNoseGear(root,contactGeometry.noseWheel);
+  }else{
+    const bounds=new THREE.Box3().setFromObject(mesh);
+    contactGeometry={contactPoints:createTricycleContactPoints(bounds),cgZ:0,noseWheel:null};
   }
+  const contactPoints=contactGeometry.contactPoints;
 
   return {
     group: root,
     contactPoints,
+    contactCGZ:contactGeometry.cgZ,
     propeller: hardware.propeller,
     engineFans: [],
-    wheels: [],
+    wheels: noseGear?[noseGear.wheel]:[],
+    noseWheel: noseGear?.wheel || null,
     flaps: [],
     ailerons: [],
     elevator: null,
     rudder: null,
-    gearParts: [],
+    gearParts: noseGear?[noseGear.strut]:[],
     spec: aircraftCatalog.cessna152,
     type: "cessna152",
     modelSource: mesh.userData?.assetVariant || mesh.userData?.sourceFormat || "unknown",
@@ -527,10 +587,17 @@ export async function loadCessna152() {
     textureAssets: mesh.userData?.surfaceTextures || [],
     textureStatus: mesh.userData?.surfaceTextureStatus || "legacy-materials",
     textureMeshBindings: mesh.userData?.surfaceTextureBindings || [],
-    attachmentStatus: isBakedGlb ? "wheel-and-control-attachments-unverified" : "legacy",
+    attachmentStatus: isBakedGlb ? "measured-main-gear-plus-authored-nose-gear" : "legacy",
     update(dt, state = {}) {
       hardware.update(dt, state);
       const surfaces = state.surfaces || {};
+      if(noseGear?.wheel){
+        noseGear.wheel.rotation.set(
+          Number(state.wheelsRotation)||0,
+          Math.max(-1,Math.min(1,Number(surfaces.steering)||0))*.30,
+          0
+        );
+      }
       for (const object of mesh.children) {
         if (/aileron|elevator|rudder/i.test(object.name)) {
           object.rotation.x = THREE.MathUtils.damp(

@@ -13,6 +13,39 @@ const length=a=>Math.hypot(a.x,a.y,a.z);
  * while parked. These positions follow the Cessna's source-space gear layout:
  * main gear just aft of the CG, nose gear near the forward end.
  */
+/**
+ * Convert measured Cessna 152 main-tyre bounds into three real contact points.
+ * The supplied GLB omits a nose tyre, so that wheel is authored to match the
+ * measured height of the two visible main tyres.
+ */
+export function createCessna152ContactGeometry(mainWheelBounds,noseZ=2.85){
+ if(!Array.isArray(mainWheelBounds)||mainWheelBounds.length!==2){
+  throw new TypeError("Two measured Cessna main-wheel bounds are required.");
+ }
+ const wheels=mainWheelBounds.map(bounds=>{
+  const min=bounds?.min,max=bounds?.max;
+  if(!min||!max||![min.x,min.y,min.z,max.x,max.y,max.z].every(Number.isFinite)){
+   throw new TypeError("Main-wheel bounds must contain finite XYZ minima and maxima.");
+  }
+  const radius=Math.max(max.y-min.y,max.z-min.z)*.5;
+  if(radius<.12||radius>.3)throw new RangeError("Measured Cessna tyre radius is outside the expected model scale.");
+  return {x:(min.x+max.x)*.5,y:(min.y+max.y)*.5,z:(min.z+max.z)*.5,radius};
+ }).sort((a,b)=>a.x-b.x);
+ if(!(wheels[0].x<0&&wheels[1].x>0))throw new RangeError("The measured main tyres must straddle the aircraft centreline.");
+ const mainBottom=Math.min(...wheels.map(wheel=>wheel.y-wheel.radius));
+ const mainZ=(wheels[0].z+wheels[1].z)*.5;
+ const mainRadius=(wheels[0].radius+wheels[1].radius)*.5;
+ const noseRadius=clamp(mainRadius*.86,.13,.18);
+ const noseGearZ=Math.max(Number(noseZ)||2.85,mainZ+1.2);
+ const noseWheel={x:0,y:mainBottom+noseRadius,z:noseGearZ,radius:noseRadius};
+ return {
+  contactPoints:[wheels[0],wheels[1],{...noseWheel}],
+  noseWheel,
+  cgZ:mainZ+(noseGearZ-mainZ)*.16,
+  mainWheelBottom:mainBottom
+ };
+}
+
 export function createTricycleContactPoints(bounds,radius=.10){
  const min=bounds?.min,max=bounds?.max;
  if(!min||!max||![min.x,min.y,min.z,max.x,max.y,max.z].every(Number.isFinite)){

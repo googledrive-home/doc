@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { computeAircraftForces, integrateAircraftState, getAircraftAxes } from "../games/open-world/flight-physics.mjs";
-import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum, createTricycleContactPoints } from "../games/open-world/flight-ground.mjs";
+import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum, createTricycleContactPoints, createCessna152ContactGeometry } from "../games/open-world/flight-ground.mjs";
 
 const config = {
  stallSpeed:22,criticalAoA:.28,wingArea:14.9,aspectRatio:6.9,
@@ -204,6 +204,28 @@ test("bounds-derived Cessna gear straddles the CG and balances a parked aircraft
  assert.equal(ground.contactCount,3,"all three wheels must support a parked aircraft");
  assert.ok(Math.abs(ground.moments.pitch)<1e-5,"static gear geometry must not pitch the parked aircraft");
  assert.ok(Math.abs(ground.moments.roll)<1e-5,"symmetric main gear must not roll the parked aircraft");
+});
+test("Cessna 152 contacts follow measured main tyres and a matching nose tyre",()=>{
+ const gear=createCessna152ContactGeometry([
+  {min:{x:-1.170147,y:.102203,z:1.123227},max:{x:-1.022707,y:.475752,z:1.496773}},
+  {min:{x:1.022707,y:.102203,z:1.123227},max:{x:1.170147,y:.475752,z:1.496773}}
+ ],2.85);
+ const [left,right,nose]=gear.contactPoints;
+ assert.ok(left.x<0&&right.x>0);
+ assert.ok(Math.abs(left.x+1.096)<.02&&Math.abs(right.x-1.096)<.02);
+ assert.ok(Math.abs(left.z-1.31)<.02&&Math.abs(right.z-1.31)<.02);
+ assert.ok(Math.abs(left.radius-.187)<.01&&Math.abs(right.radius-.187)<.01);
+ assert.ok(nose.x===0&&nose.z>2.5);
+ const offset=getContactDatumOffset(gear.contactPoints);
+ assert.ok(gear.contactPoints.every(p=>Math.abs(p.y-p.radius+offset-Math.min(...gear.contactPoints.map(q=>q.y-q.radius)))<.015));
+ assert.ok(gear.cgZ>left.z&&gear.cgZ<nose.z);
+ const grounded=solveLandingGearContact({
+  contactPoints:gear.contactPoints.map(p=>({...p,y:p.y+offset})),
+  mass:757,altitude:500,groundAltitude:500,cgZ:gear.cgZ,dt:1/60
+ });
+ assert.equal(grounded.contactCount,3);
+ assert.ok(Math.abs(grounded.moments.pitch)<1e-4);
+ assert.ok(Math.abs(grounded.moments.roll)<1e-4);
 });
 test("three gear contact points define a zero-height runway datum",()=>{
  const points=[
