@@ -1,0 +1,83 @@
+import { chromium } from "playwright";
+
+const browser = await chromium.launch({
+  headless: true,
+  args: [
+    "--no-sandbox",
+    "--disable-dev-shm-usage",
+    "--use-gl=angle",
+    "--use-angle=swiftshader",
+    "--enable-unsafe-swiftshader"
+  ]
+});
+
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const pageErrors = [];
+page.on("pageerror", error => pageErrors.push(error.stack || error.message));
+
+try {
+  await page.goto("http://127.0.0.1:8765/flight-sim.html", {
+    waitUntil: "domcontentloaded",
+    timeout: 60000
+  });
+  const webglAvailable = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    return Boolean(canvas.getContext("webgl2") || canvas.getContext("webgl"));
+  });
+  if (!webglAvailable) throw new Error("Headless Chromium did not expose WebGL.");
+
+  await page.locator("#startButton").click();
+  await page.waitForFunction(() => {
+    const launch = document.querySelector("#launchScreen");
+    const overlay = document.querySelector(".flight-3d-view");
+    return launch?.classList.contains("hidden") && overlay;
+  }, null, { timeout: 90000 });
+  await page.waitForTimeout(1800);
+
+  const mapReady = await page.evaluate(() => ({
+    mapCanvas: Boolean(document.querySelector("#map canvas")),
+    aircraftCanvas: Boolean(document.querySelector("canvas.flight-3d-view")),
+    initialCamera: document.querySelector("#cameraSelect")?.value || null,
+    phase: document.querySelector("#flightPhase")?.textContent || ""
+  }));
+  if (!mapReady.mapCanvas || !mapReady.aircraftCanvas) {
+    throw new Error("Map or aircraft renderer was not created: " + JSON.stringify(mapReady));
+  }
+
+  await page.locator("#flightTab").click();
+  await page.locator("#cameraSelect").selectOption("close");
+  await page.waitForFunction(
+    () => document.querySelector("canvas.flight-3d-view")?.classList.contains("active"),
+    null,
+    { timeout: 10000 }
+  );
+  await page.locator("#cameraSelect").selectOption("cockpit");
+  await page.waitForTimeout(900);
+  await page.locator("#cameraSelect").selectOption("chase");
+  await page.waitForFunction(
+    () => !document.querySelector("canvas.flight-3d-view")?.classList.contains("active"),
+    null,
+    { timeout: 10000 }
+  );
+
+  await page.locator("#engineToggle").click();
+  await page.waitForTimeout(700);
+
+  const result = await page.evaluate(() => ({
+    mapCanvasCount: document.querySelectorAll("#map canvas").length,
+    externalCameraActive: document.querySelector("canvas.flight-3d-view")?.classList.contains("active") || false,
+    flightPhase: document.querySelector("#flightPhase")?.textContent || "",
+    engineLabel: document.querySelector("#engineToggle")?.textContent || "",
+    status: document.querySelector("#flightStatusMessage")?.textContent || ""
+  }));
+  if (!result.mapCanvasCount || result.externalCameraActive) {
+    throw new Error("Default world camera did not return to the MapLibre renderer: " + JSON.stringify(result));
+  }
+  if (pageErrors.length) {
+    throw new Error("Browser JavaScript errors:\n" + pageErrors.join("\n\n"));
+  }
+  process.stdout.write("Flight simulator browser smoke test passed: map boot, renderers, close/cockpit/chase transitions and engine control.\n");
+  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+} finally {
+  await browser.close();
+}
