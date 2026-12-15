@@ -1041,7 +1041,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     const agl = Math.max(0, state.altitude - state.groundAltitude);
     const values = [
       state.airspeed * 1.943844,
-      state.altitude * 3.28084,
+      (state.cgAltitude || state.altitude) * 3.28084,
       state.verticalSpeed * 196.85,
       (state.heading * 180 / Math.PI + 360) % 360,
       state.rpm,
