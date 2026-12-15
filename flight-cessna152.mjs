@@ -279,8 +279,37 @@ export async function loadCessna152() {
   mesh.position.set(0,1.315,1.31);
   addCockpitGlazing(mesh);
   const hardware = addAnimatedHardware(mesh);
+  root.updateMatrixWorld(true);
+  const contactPoints = [];
+  root.traverse(object => {
+    if (!object.isMesh || !/(wheel|tire|tyre)/i.test(object.name || "")) return;
+    const bounds = new THREE.Box3().setFromObject(object);
+    const size = bounds.getSize(new THREE.Vector3());
+    const centre = root.worldToLocal(bounds.getCenter(new THREE.Vector3()));
+    const radius = Math.max(size.y, size.z) * .5;
+    if (radius > .025 && radius < .9) contactPoints.push({ x: centre.x, y: centre.y, z: centre.z, radius });
+  });
+  // Some OBJ exports collapse the gear into unnamed mesh groups. In that case
+  // use the lowest transformed mesh envelope as the tyre-contact datum rather
+  // than reusing an unrelated hard-coded clearance.
+  if (contactPoints.length < 2) {
+    const bounds = new THREE.Box3().setFromObject(root);
+    const size = bounds.getSize(new THREE.Vector3());
+    const minY = bounds.min.y;
+    const radius = .10;
+    const mainZ = bounds.min.z + size.z * .54;
+    const noseZ = bounds.min.z + size.z * .84;
+    const halfTrack = Math.max(.28, size.x * .12);
+    contactPoints.length = 0;
+    contactPoints.push(
+      { x: -halfTrack, y: minY + radius, z: mainZ, radius },
+      { x: halfTrack, y: minY + radius, z: mainZ, radius },
+      { x: 0, y: minY + radius, z: noseZ, radius }
+    );
+  }
   return {
     group:root,
+    contactPoints,
     propeller:hardware.propeller,
     engineFans:[],
     wheels:[],
