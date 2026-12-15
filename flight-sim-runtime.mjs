@@ -2,7 +2,7 @@ import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 import { createAircraft, createBackupCessna152, aircraftCatalog } from "./flight-aircraft.mjs";
 import { loadCessna152 } from "./flight-cessna152.mjs";
 import { computeAircraftForces, integrateAircraftState } from "./games/open-world/flight-physics.mjs";
-import { getContactDatumOffset, solveLandingGearContact } from "./games/open-world/flight-ground.mjs";
+import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation } from "./games/open-world/flight-ground.mjs";
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const radians=degrees=>degrees*Math.PI/180;
@@ -75,17 +75,11 @@ export function installFlightSimulator(map,maplibregl){
   }
   function runwayElevationAtPosition(){
     const runway=state.runwaySurface;
-    if(!runway||!Number.isFinite(runway.elevationM))return NaN;
+    if(!runway)return NaN;
     const latScale=111320,lonScale=111320*Math.max(.12,Math.cos(radians(state.latitude)));
     const east=(state.longitude-runway.longitude)*lonScale;
     const north=(state.latitude-runway.latitude)*latScale;
-    const along=east*Math.sin(runway.heading)+north*Math.cos(runway.heading);
-    const across=east*Math.cos(runway.heading)-north*Math.sin(runway.heading);
-    if(along>=-55&&along<=runway.lengthMetres+55&&Math.abs(across)<=runway.widthMetres*.5+18){
-      const fraction=Math.max(0,Math.min(1,along/Math.max(1,runway.lengthMetres)));
-      return runway.elevationM+(runway.farElevationM-runway.elevationM)*fraction;
-    }
-    return NaN;
+    return sampleRunwayElevation(runway,east,north);
   }
   function groundHeight(){
     const runwayHeight=runwayElevationAtPosition();
