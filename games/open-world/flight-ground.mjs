@@ -33,11 +33,12 @@ export function sampleRunwayElevation(runway,east,north){
  const lengthMetres=Math.max(1,runway.lengthMetres);
  const along=east*Math.sin(runway.heading)+north*Math.cos(runway.heading);
  const across=east*Math.cos(runway.heading)-north*Math.sin(runway.heading);
- // The OurAirports runway coordinate stored by the sim is the midpoint of
- // the two thresholds. Elevation must therefore interpolate over +/- L/2.
- if(along < -lengthMetres*.5-55 || along > lengthMetres*.5+55 ||
+ // Runway coordinates are taken from the low-end (LE) threshold in
+ // OurAirports. Its heading points from LE toward HE, so interpolate from
+ // along=0 to along=runway.length rather than treating LE as the midpoint.
+ if(along < -8 || along > lengthMetres+8 ||
     Math.abs(across) > runway.widthMetres*.5+18)return NaN;
- const fraction=clamp((along+lengthMetres*.5)/lengthMetres,0,1);
+ const fraction=clamp(along/lengthMetres,0,1);
  return runway.elevationM+(runway.farElevationM-runway.elevationM)*fraction;
 }
 
