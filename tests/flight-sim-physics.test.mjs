@@ -65,6 +65,32 @@ test("thrust and gravity change the integrated aircraft velocity",()=>{
  assert.ok(result.state.velocity.z>0);
  assert.ok(result.state.velocity.y<0);
 });
+test("positive angle of attack and power produce a real altitude gain",()=>{
+ let state={velocity:{x:0,y:0,z:30},pitch:.16,bank:0,heading:0,pitchRate:0,bankRate:0,yawRate:0};
+ let altitude=0;
+ for(let step=0;step<180;step++){
+  const tick=integrateAircraftState(state,input({
+   velocity:state.velocity,position:{x:0,y:100,z:0},
+   throttle:.55,pitchInput:.55
+  }),1/60);
+  state=tick.state;
+  altitude+=state.velocity.y/60;
+ }
+ assert.ok(altitude>2,"aircraft should gain world altitude from integrated lift and engine thrust");
+});
+test("a trimmed Cessna configuration can remain approximately level",()=>{
+ let state={velocity:{x:0,y:0,z:30},pitch:.103,bank:0,heading:0,pitchRate:0,bankRate:0,yawRate:0};
+ let altitude=0;
+ for(let step=0;step<120;step++){
+  const tick=integrateAircraftState(state,input({
+   velocity:state.velocity,position:{x:0,y:100,z:0},
+   throttle:.37,pitchInput:0
+  }),1/60);
+  state=tick.state;
+  altitude+=state.velocity.y/60;
+ }
+ assert.ok(Math.abs(altitude)<2,"near-trim flight should not create an arbitrary climb or dive");
+});
 test("three gear contact points define a zero-height runway datum",()=>{
  const points=[
   {x:-.82,y:.05,z:-.65,radius:.28},
