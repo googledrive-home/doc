@@ -614,6 +614,8 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     } : null;
     state.groundAltitude = elevationM;
     state.altitude = state.groundAltitude;
+    state.cgAltitude = state.altitude + (Number(state.cgHeight) || 1.08);
+    state.agl = Math.max(0, state.cgAltitude - state.groundAltitude);
     state.heading = heading;
     state.east = 0; state.up = 0; state.north = 0;
     state.pitch = 0; state.bank = 0;
