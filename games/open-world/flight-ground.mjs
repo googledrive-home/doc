@@ -54,6 +54,23 @@ export function rotateLandingPoint(point,pitch=0,bank=0,heading=0){
  return {x:ch*x1+sh*z2,y:y2,z:-sh*x1+ch*z2};
 }
 
+/**
+ * Rebase a grounded aircraft onto a newly available rendered-terrain sample.
+ * The terrain datum may change by several metres when a DEM tile replaces the
+ * initial fallback. Grounded altitude must move by the identical delta; an
+ * airborne aircraft keeps its absolute altitude.
+ */
+export function reconcileGroundDatum(altitude,groundAltitude,sampledGroundAltitude,onGround){
+ const currentAltitude=Number.isFinite(altitude)?altitude:0;
+ const currentGround=Number.isFinite(groundAltitude)?groundAltitude:0;
+ if(!Number.isFinite(sampledGroundAltitude))return {altitude:currentAltitude,groundAltitude:currentGround};
+ const delta=sampledGroundAltitude-currentGround;
+ return {
+  altitude:onGround?currentAltitude+delta:currentAltitude,
+  groundAltitude:sampledGroundAltitude
+ };
+}
+
 export function getContactDatumOffset(contactPoints,pitch=0,bank=0,heading=0){
  if(!Array.isArray(contactPoints)||!contactPoints.length)return 0;
  let lowest=Infinity;
