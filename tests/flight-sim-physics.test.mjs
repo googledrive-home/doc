@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { computeAircraftForces, integrateAircraftState, getAircraftAxes } from "../games/open-world/flight-physics.mjs";
-import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum } from "../games/open-world/flight-ground.mjs";
+import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum, createTricycleContactPoints } from "../games/open-world/flight-ground.mjs";
 
 const config = {
  stallSpeed:22,criticalAoA:.28,wingArea:14.9,aspectRatio:6.9,
@@ -186,6 +186,24 @@ test("a newly loaded terrain datum rebases parked aircraft but not airborne airc
  const missing=reconcileGroundDatum(180,130,NaN,true);
  assert.equal(missing.groundAltitude,130);
  assert.equal(missing.altitude,180);
+});
+test("bounds-derived Cessna gear straddles the CG and balances a parked aircraft",()=>{
+ const points=createTricycleContactPoints({
+  min:{x:-5.072,y:-.0005,z:-3.696},
+  max:{x:5.072,y:2.557,z:3.697}
+ });
+ assert.equal(points.length,3);
+ assert.ok(points[0].x<0&&points[1].x>0);
+ assert.ok(points[0].z<0,"main gear must sit aft of the CG");
+ assert.ok(points[2].z>0,"nose gear must sit forward of the CG");
+ const offset=getContactDatumOffset(points);
+ const groundedPoints=points.map(point=>({...point,y:point.y+offset}));
+ const ground=solveLandingGearContact({
+  contactPoints:groundedPoints,mass:757,altitude:500,groundAltitude:500,dt:1/60
+ });
+ assert.equal(ground.contactCount,3,"all three wheels must support a parked aircraft");
+ assert.ok(Math.abs(ground.moments.pitch)<1e-5,"static gear geometry must not pitch the parked aircraft");
+ assert.ok(Math.abs(ground.moments.roll)<1e-5,"symmetric main gear must not roll the parked aircraft");
 });
 test("three gear contact points define a zero-height runway datum",()=>{
  const points=[

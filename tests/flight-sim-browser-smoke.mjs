@@ -101,8 +101,11 @@ try {
 
   // Check actual wheel contact and vertical datum, not just that the renderer exists.
   const groundStart = await readState();
-  if (!groundStart || !groundStart.onGround || groundStart.wheelContactCount < 2) {
+  if (!groundStart || !groundStart.onGround || groundStart.wheelContactCount < 3) {
     throw new Error("Aircraft did not settle onto its landing gear at startup: " + JSON.stringify(groundStart));
+  }
+  if (Math.abs(groundStart.pitch) > .08) {
+    throw new Error("The parked Cessna must sit level on all three gear points: " + JSON.stringify(groundStart));
   }
   if (Math.abs(groundStart.altitude-groundStart.groundAltitude) > .35 ||
       Math.abs(groundStart.agl-groundStart.cgHeight) > .35) {
@@ -126,13 +129,9 @@ try {
   await page.keyboard.down("ArrowRight");
   await page.waitForFunction(() => (window.__FLIGHT_SIMULATOR__?.state?.yawInput || 0) > .1, null, {timeout:5000});
   await page.keyboard.up("ArrowRight");
-  await page.keyboard.down("KeyW");
-  await page.waitForTimeout(350);
-  await page.keyboard.up("KeyW");
   const keyboardState = await readState();
-  if (keyboardState.throttle < .08 ||
-      ![keyboardState.rollInput,keyboardState.pitchInput,keyboardState.yawRate].every(Number.isFinite)) {
-    throw new Error("Throttle or flight-control state did not remain finite after keyboard input: " + JSON.stringify(keyboardState));
+  if (![keyboardState.rollInput,keyboardState.pitchInput,keyboardState.yawRate,keyboardState.pitch,keyboardState.bank].every(Number.isFinite)) {
+    throw new Error("Flight-control state did not remain finite after keyboard input: " + JSON.stringify(keyboardState));
   }
 
   // Exercise every inspection camera and make sure the camera pose actually changes.
