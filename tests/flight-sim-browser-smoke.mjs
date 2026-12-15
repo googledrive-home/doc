@@ -48,6 +48,9 @@ const readState = () => page.evaluate(() => {
     renderedAircraftWorldScale:s.renderedAircraftWorldScale,
     renderedAircraftWorldSpan:s.renderedAircraftWorldSpan,
     renderedAircraftNdc:s.renderedAircraftNdc,
+    mapGroundElevation:s.mapGroundElevation,
+    renderedAircraftAGL:s.renderedAircraftAGL,
+    renderedAircraftBaseElevation:s.renderedAircraftBaseElevation,
     rendererDrawCalls:s.renderer?.info?.render?.calls||0,
     rendererTriangles:s.renderer?.info?.render?.triangles||0,
     modelGroupVisible:Boolean(s.parts?.group?.visible),
@@ -118,7 +121,10 @@ try {
     mapLayerRenderCount:window.__FLIGHT_SIMULATOR__?.state?.mapLayerRenderCount||0,
     worldScale:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftWorldScale||0,
     worldSpan:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftWorldSpan||0,
-    aircraftNdc:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftNdc||null
+    aircraftNdc:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftNdc||null,
+    mapGroundElevation:window.__FLIGHT_SIMULATOR__?.state?.mapGroundElevation,
+    aircraftAGL:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftAGL,
+    renderedBaseElevation:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftBaseElevation
   }));
   if (!mapReady.mapCanvas || !mapReady.aircraftCanvas ||
       mapReady.initialCamera!=="orbit" || mapReady.overlayActive ||
@@ -127,7 +133,9 @@ try {
       mapReady.cameraMapPitch<40 || mapReady.cameraMapPitch>78 ||
       !mapReady.aircraftNdc ||
       ![mapReady.aircraftNdc.x,mapReady.aircraftNdc.y,mapReady.aircraftNdc.z].every(Number.isFinite) ||
-      Math.abs(mapReady.aircraftNdc.x)>.9 || Math.abs(mapReady.aircraftNdc.y)>.9) {
+      Math.abs(mapReady.aircraftNdc.x)>.9 || Math.abs(mapReady.aircraftNdc.y)>.9 ||
+      !Number.isFinite(mapReady.mapGroundElevation) ||
+      Math.abs(mapReady.renderedBaseElevation-mapReady.mapGroundElevation-mapReady.aircraftAGL)>.01) {
     throw new Error("The initial world-orbit camera did not initialise at an oblique map angle: " + JSON.stringify(mapReady));
   }
   console.log("Aircraft world-render diagnostics:",JSON.stringify(await readState()));

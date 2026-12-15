@@ -631,8 +631,26 @@ export function installFlightSimulator(map,maplibregl){
         const matrix=matrixOrArgs?.defaultProjectionData?.mainMatrix ||
           matrixOrArgs?.modelViewProjectionMatrix || matrixOrArgs;
         if(!matrix||matrix.length!==16)return;
+        // Physics altitude is stored against the simulator's runway/MSL
+        // datum. The map may still be drawing flat imagery at zero elevation
+        // while its DEM tile is unavailable. Anchor the model to the height
+        // MapLibre actually renders, then add only the aircraft's AGL offset.
+        // Once a terrain sample arrives, this follows the same exaggerated
+        // elevation used by the visible map terrain.
+        let mapGroundElevation=0;
+        try{
+          const sampled=map.queryTerrainElevation(
+            [state.longitude,state.latitude],{exaggerated:true}
+          );
+          if(Number.isFinite(sampled))mapGroundElevation=sampled;
+        }catch(_){}
+        const aircraftAGL=state.altitude-state.groundAltitude;
+        const renderedBaseElevation=mapGroundElevation+aircraftAGL;
+        state.mapGroundElevation=mapGroundElevation;
+        state.renderedAircraftAGL=aircraftAGL;
+        state.renderedAircraftBaseElevation=renderedBaseElevation;
         const mercator=maplibregl.MercatorCoordinate.fromLngLat(
-          [state.longitude,state.latitude],state.altitude
+          [state.longitude,state.latitude],renderedBaseElevation
         );
         const scale=mercator.meterInMercatorCoordinateUnits();
         state.renderedAircraftWorldScale=scale;
