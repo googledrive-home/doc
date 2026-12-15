@@ -1,65 +1,92 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeAircraftForces } from "../games/open-world/flight-physics.mjs";
+import { computeAircraftForces, integrateAircraftState } from "../games/open-world/flight-physics.mjs";
+import { getContactDatumOffset, solveLandingGearContact } from "../games/open-world/flight-ground.mjs";
 
 const config = {
-  stallSpeed: 24,
-  criticalAoA: 0.28,
-  wingArea: 16.2,
-  aspectRatio: 7.5,
-  cl0: 0.42,
-  clSlope: 4.7,
-  clMax: 1.9,
-  maxThrust: 2000,
-  cd0: 0.032
+ stallSpeed:22,criticalAoA:.28,wingArea:14.9,aspectRatio:6.9,
+ cl0:.42,clSlope:4.65,clMax:1.82,maxThrust:2300,cd0:.034,
+ pitchAcceleration:.78,rollAcceleration:.88,yawAcceleration:.17,
+ halfX:5.1,halfY:.62,halfZ:4.1,propeller:true
 };
-
-function input(overrides = {}) {
-  return {
-    position: { x: 0, y: 100, z: 0 },
-    velocity: { x: 0, y: 0, z: 0 },
-    forward: { x: 0, y: 0, z: 1 },
-    right: { x: 1, y: 0, z: 0 },
-    up: { x: 0, y: 1, z: 0 },
-    mass: 1110,
-    throttle: 0,
-    pitchInput: 0,
-    rollInput: 0,
-    yawInput: 0,
-    config,
-    ...overrides
-  };
+function input(overrides={}) {
+ return {
+  position:{x:0,y:100,z:0},velocity:{x:0,y:0,z:0},
+  forward:{x:0,y:0,z:1},right:{x:1,y:0,z:0},up:{x:0,y:1,z:0},
+  mass:757,throttle:0,pitchInput:0,rollInput:0,yawInput:0,
+  onGround:false,config,...overrides
+ };
 }
 
-test("throttle produces forward engine thrust", () => {
-  const result = computeAircraftForces(input({ throttle: 1 }));
-  assert.ok(Number.isFinite(result.force.z));
-  assert.ok(result.force.z > 1900);
+test("throttle produces finite forward thrust",()=>{
+ const result=computeAircraftForces(input({throttle:1}));
+ assert.ok(Number.isFinite(result.force.z));
+ assert.ok(result.force.z>2000);
+ assert.ok(result.thrust>2000);
 });
-
-test("wing lift increases with airspeed", () => {
-  const slow = computeAircraftForces(input({ velocity: { x: 0, y: 0, z: 20 } }));
-  const fast = computeAircraftForces(input({ velocity: { x: 0, y: 0, z: 38 } }));
-  assert.ok(fast.force.y > slow.force.y);
+test("lift increases with airspeed at the same angle of attack",()=>{
+ const slow=computeAircraftForces(input({velocity:{x:0,y:0,z:20}}));
+ const fast=computeAircraftForces(input({velocity:{x:0,y:0,z:38}}));
+ assert.ok(fast.lift>slow.lift);
+ assert.ok(fast.force.y>slow.force.y);
 });
-
-test("excess angle of attack produces a stall warning", () => {
-  const result = computeAircraftForces(input({
-    velocity: { x: 0, y: -9, z: 23 }
-  }));
-  assert.equal(result.stalled, true);
-  assert.equal(result.stallWarning, true);
+test("angle of attack beyond the critical value produces a genuine lift loss",()=>{
+ const near=computeAircraftForces(input({velocity:{x:0,y:-5,z:24}}));
+ const deep=computeAircraftForces(input({velocity:{x:0,y:-18,z:24}}));
+ assert.equal(deep.stalled,true);
+ assert.ok(deep.lift<near.lift);
+ assert.equal(deep.stallWarning,true);
 });
-
-test("pitch, roll and yaw inputs generate finite control torque", () => {
-  const result = computeAircraftForces(input({
-    velocity: { x: 0, y: 0, z: 32 },
-    pitchInput: 0.7,
-    rollInput: -0.8,
-    yawInput: 0.35
-  }));
-  for (const axis of ["x", "y", "z"]) {
-    assert.ok(Number.isFinite(result.torque[axis]));
-  }
-  assert.ok(Math.hypot(result.torque.x, result.torque.y, result.torque.z) > 0);
+test("airspeed is relative to wind while groundspeed is not",()=>{
+ const calm=computeAircraftForces(input({velocity:{x:0,y:0,z:30}}));
+ const headwind=computeAircraftForces(input({velocity:{x:0,y:0,z:30},wind:{x:0,y:0,z:8}}));
+ const tailwind=computeAircraftForces(input({velocity:{x:0,y:0,z:30},wind:{x:0,y:0,z:-8}}));
+ assert.equal(calm.groundspeed,30);
+ assert.equal(headwind.groundspeed,30);
+ assert.ok(headwind.airspeed<calm.airspeed);
+ assert.ok(tailwind.airspeed>calm.airspeed);
+});
+test("control inputs generate finite aerodynamic moments",()=>{
+ const result=computeAircraftForces(input({velocity:{x:0,y:0,z:32},pitchInput:.7,rollInput:-.8,yawInput:.35}));
+ assert.ok(result.pitchMoment>0);
+ assert.ok(result.rollMoment<0);
+ assert.ok(result.yawMoment>0);
+ for(const axis of ["x","y","z"])assert.ok(Number.isFinite(result.torque[axis]));
+});
+test("pitch torque is integrated into the aircraft attitude, not just displayed",()=>{
+ const state={velocity:{x:0,y:0,z:30},pitch:0,bank:0,heading:0,pitchRate:0,bankRate:0,yawRate:0};
+ const result=integrateAircraftState(state,input({pitchInput:.7}),.5);
+ assert.ok(result.state.pitch>.02);
+ assert.ok(result.state.pitchRate>0);
+});
+test("thrust and gravity change the integrated aircraft velocity",()=>{
+ const state={velocity:{x:0,y:0,z:0},pitch:0,bank:0,heading:0,pitchRate:0,bankRate:0,yawRate:0};
+ const result=integrateAircraftState(state,input({throttle:1,position:{x:0,y:0,z:0}}),1);
+ assert.ok(result.state.velocity.z>0);
+ assert.ok(result.state.velocity.y<0);
+});
+test("three gear contact points define a zero-height runway datum",()=>{
+ const points=[
+  {x:-.82,y:.05,z:-.65,radius:.28},
+  {x:.82,y:.05,z:-.65,radius:.28},
+  {x:0,y:.06,z:3.55,radius:.23}
+ ];
+ assert.ok(Math.abs(getContactDatumOffset(points)-.23)<1e-9);
+ const contact=solveLandingGearContact({contactPoints:points.map(p=>({...p,y:p.y+.23})),mass:757,altitude:500,groundAltitude:500,dt:1/60});
+ assert.equal(contact.onGround,true);
+ assert.equal(contact.contactCount,3);
+ assert.ok(Math.abs(contact.groundForce.y-757*9.80665)<2);
+});
+test("landing gear generates a damped impact load without a teleport",()=>{
+ const points=[{x:-.8,y:.28,z:-.65,radius:.28},{x:.8,y:.28,z:-.65,radius:.28},{x:0,y:.29,z:3.55,radius:.23}];
+ const impact=solveLandingGearContact({contactPoints:points,mass:757,altitude:499.92,groundAltitude:500,verticalSpeed:-2,velocity:{x:0,y:-2,z:12},dt:1/60});
+ assert.ok(impact.normalForce>757*9.80665);
+ assert.ok(impact.compression.some(value=>value>impact.staticCompression));
+ assert.equal(impact.onGround,true);
+});
+test("released ground contact does not continue to apply runway support",()=>{
+ const points=[{x:-.8,y:.28,z:-.65,radius:.28},{x:.8,y:.28,z:-.65,radius:.28},{x:0,y:.29,z:3.55,radius:.23}];
+ const airborne=solveLandingGearContact({contactPoints:points,mass:757,altitude:500.2,groundAltitude:500,verticalSpeed:2,velocity:{x:0,y:2,z:25},dt:1/60});
+ assert.equal(airborne.onGround,false);
+ assert.equal(airborne.normalForce,0);
 });
