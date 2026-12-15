@@ -34,7 +34,8 @@ const readState = () => page.evaluate(() => {
     engineRunning:s.engineRunning,enginePower:s.enginePower,throttle:s.throttle,
     parkingBrake:s.parkingBrake,cameraMode:s.cameraMode,renderedCameraMode:s.renderedCameraMode,
     cameraWorldPosition:s.cameraWorldPosition,cameraWorldTarget:s.cameraWorldTarget,
-    textureAssets:s.parts?.textureAssets || [],textureStatus:s.parts?.textureStatus || "missing"
+    textureAssets:s.parts?.textureAssets || [],textureStatus:s.parts?.textureStatus || "missing",
+    textureMeshBindings:s.parts?.textureMeshBindings || []
   };
 });
 

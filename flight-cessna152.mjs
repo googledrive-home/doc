@@ -105,10 +105,27 @@ function applyCessnaSurfaceTextures(model, textures) {
     "Material.002": { texture: textures.cabin, asset: SURFACE_TEXTURE_FILES[3], roughness: .84, metalness: .03 }
   };
   const applied = new Set();
+  const bindings = [];
   model.traverse(object => {
     if (!object.isMesh) return;
-    const surface = surfaces[object.name];
-    if (!surface) return;
+    const candidateNames = [];
+    for (let node = object; node && node !== model; node = node.parent) {
+      if (node.name) candidateNames.push(node.name);
+      if (node.geometry?.name) candidateNames.push(node.geometry.name);
+    }
+    const surfaceName = Object.keys(surfaces).find(name =>
+      candidateNames.some(candidate =>
+        candidate === name ||
+        candidate.startsWith(name + "_") ||
+        candidate.startsWith(name + ":") ||
+        candidate.startsWith(name + ".")
+      )
+    );
+    const surface = surfaceName ? surfaces[surfaceName] : null;
+    if (!surface) {
+      bindings.push({ mesh: object.name || "(unnamed mesh)", texture: null, candidates: candidateNames });
+      return;
+    }
     const decorate = original => {
       const material = original?.clone
         ? original.clone()
@@ -126,9 +143,11 @@ function applyCessnaSurfaceTextures(model, textures) {
       ? object.material.map(decorate)
       : decorate(object.material);
     object.userData.surfaceTexture = surface.asset;
+    bindings.push({ mesh: object.name || "(unnamed mesh)", group: surfaceName, texture: surface.asset });
     applied.add(surface.asset);
   });
   model.userData.surfaceTextures = [...applied].sort();
+  model.userData.surfaceTextureBindings = bindings;
   model.userData.surfaceTextureStatus = applied.size === SURFACE_TEXTURE_FILES.length
     ? "complete"
     : "partial";
@@ -514,6 +533,7 @@ export async function loadCessna152() {
     modelDimensionsMetres: mesh.userData?.measuredDimensionsMetres || null,
     textureAssets: mesh.userData?.surfaceTextures || [],
     textureStatus: mesh.userData?.surfaceTextureStatus || "legacy-materials",
+    textureMeshBindings: mesh.userData?.surfaceTextureBindings || [],
     attachmentStatus: isBakedGlb ? "wheel-and-control-attachments-unverified" : "legacy",
     update(dt, state = {}) {
       hardware.update(dt, state);
