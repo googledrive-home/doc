@@ -509,18 +509,24 @@ export function installFlightSimulator(map,maplibregl){
       mapFollowAt+=dt;
       if(mapFollowAt>.033){
         mapFollowAt=0;
-        const heading=degrees(state.heading);
-        const ahead=state.cameraMode==="cockpit"?.00006:.00012;
+        const usesWorldChase=state.cameraMode==="chase";
+        const ahead=usesWorldChase?.00012:.00005;
         const targetLat=state.latitude+Math.cos(state.heading)*ahead;
         const targetLon=state.longitude+Math.sin(state.heading)*ahead/Math.max(.2,Math.cos(radians(state.latitude)));
-        const bearing=heading+state.cameraLookYaw;
-        const pitch=clamp((state.cameraMode==="cockpit"?74:58)+state.cameraLookPitch,42,82);
+        // MapLibre is the aircraft camera only in chase mode. The separate
+        // Three.js inspection/orbit/cockpit cameras must not rotate the Earth
+        // underneath themselves every time the aircraft yaws; keep that
+        // backdrop north-up and follow position only.
+        const bearing=usesWorldChase?degrees(state.heading):0;
+        const pitch=usesWorldChase?58:(state.cameraMode==="cockpit"?22:34);
         const current=map.getCenter(),blend=.16;
         const lon=current.lng+(targetLon-current.lng)*blend;
         const lat=current.lat+(targetLat-current.lat)*blend;
         const currentBearing=map.getBearing();
         const bearingDelta=((bearing-currentBearing+540)%360)-180;
-        const smoothBearing=currentBearing+clamp(bearingDelta*.18,-3.2,3.2);
+        const smoothBearing=usesWorldChase
+          ?currentBearing+clamp(bearingDelta*.18,-3.2,3.2)
+          :bearing;
         const zoom=Math.min(state.cameraZoom,map.getMaxZoom());
         if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||
            Math.abs(bearingDelta)>.12||Math.abs(map.getZoom()-zoom)>.01||
