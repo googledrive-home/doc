@@ -36,7 +36,11 @@ const readState = () => page.evaluate(() => {
     cameraWorldPosition:s.cameraWorldPosition,cameraWorldTarget:s.cameraWorldTarget,
     textureAssets:s.parts?.textureAssets || [],textureStatus:s.parts?.textureStatus || "missing",
     textureMeshBindings:s.parts?.textureMeshBindings || [],
-    flightAssist:s.flightAssist,stallAssist:s.stallAssist
+    flightAssist:s.flightAssist,stallAssist:s.stallAssist,
+    contactPoints:s.contactPoints,cgZ:s.parts?.contactCGZ||0,
+    noseWheel:Boolean(s.parts?.noseWheel),
+    cameraOrbitBearing:s.cameraOrbitBearing,cameraOrbitPitch:s.cameraOrbitPitch,
+    cameraMapBearing:s.cameraMapBearing,cameraMapPitch:s.cameraMapPitch
   };
 });
 
@@ -92,20 +96,33 @@ try {
     aircraftCanvas: Boolean(document.querySelector("canvas.flight-3d-view")),
     initialCamera: document.querySelector("#cameraSelect")?.value || null,
     overlayActive: document.querySelector("canvas.flight-3d-view")?.classList.contains("active") || false,
-    phase: document.querySelector("#flightPhase")?.textContent || ""
+    phase: document.querySelector("#flightPhase")?.textContent || "",
+    cameraMapPitch:window.__FLIGHT_SIMULATOR__?.state?.cameraMapPitch||0
   }));
-  if (!mapReady.mapCanvas || !mapReady.aircraftCanvas || !mapReady.overlayActive) {
-    throw new Error("Map or 3D aircraft camera did not initialise: " + JSON.stringify(mapReady));
+  if (!mapReady.mapCanvas || !mapReady.aircraftCanvas ||
+      mapReady.initialCamera!=="orbit" || mapReady.overlayActive ||
+      mapReady.cameraMapPitch<58 || mapReady.cameraMapPitch>78) {
+    throw new Error("The initial world-orbit camera did not initialise at an oblique map angle: " + JSON.stringify(mapReady));
   }
   await page.screenshot({ path: "test-results/default-aircraft-view.png" });
 
   // Check actual wheel contact and vertical datum, not just that the renderer exists.
   const groundStart = await readState();
-  if (!groundStart || !groundStart.onGround || groundStart.wheelContactCount < 3) {
-    throw new Error("Aircraft did not settle onto its landing gear at startup: " + JSON.stringify(groundStart));
+  if (!groundStart || !groundStart.onGround || groundStart.wheelContactCount !== 3 ||
+      groundStart.contactPoints?.length !== 3 || !groundStart.noseWheel) {
+    throw new Error("Cessna did not settle on its two measured main tyres and visible nose wheel: " + JSON.stringify(groundStart));
+  }
+  if (Math.abs(groundStart.contactPoints[0].x+groundStart.contactPoints[1].x)>.05 ||
+      Math.abs(groundStart.contactPoints[0].z-groundStart.contactPoints[1].z)>.05 ||
+      groundStart.contactPoints[2].z<2.5) {
+    throw new Error("Landing-gear contact points do not match the visible Cessna wheel layout: " + JSON.stringify(groundStart.contactPoints));
   }
   if (Math.abs(groundStart.pitch) > .08) {
     throw new Error("The parked Cessna must sit level on all three gear points: " + JSON.stringify(groundStart));
+  }
+  if (groundStart.wheelGaps?.length !== 3 ||
+      groundStart.wheelGaps.some(gap=>gap>.08||gap<-.20)) {
+    throw new Error("Visible tyre contact gaps exceed the parked-gear tolerance: "+JSON.stringify(groundStart.wheelGaps));
   }
   if (Math.abs(groundStart.altitude-groundStart.groundAltitude) > .35 ||
       Math.abs(groundStart.agl-groundStart.cgHeight) > .35) {
@@ -145,25 +162,35 @@ try {
       { timeout: 10000 }
     );
     const state = await readState();
-    if (!state?.cameraWorldPosition || ![state.cameraWorldPosition.x,state.cameraWorldPosition.y,state.cameraWorldPosition.z].every(Number.isFinite)) {
-      throw new Error("Camera mode has no finite rendered camera position: " + mode);
-    }
-    if (mode === "close") await page.screenshot({ path: "test-results/close-chase.png" });
     if (mode === "orbit") {
-      const before = state.cameraWorldPosition;
-      const bounds = await page.locator("canvas.flight-3d-view").boundingBox();
-      if (!bounds) throw new Error("Orbit canvas has no clickable bounds.");
+      const before=state;
+      const bounds=await page.locator("#map canvas").first().boundingBox();
+      if(!bounds)throw new Error("The world-map canvas has no orbit drag bounds.");
       await page.mouse.move(bounds.x+bounds.width*.64,bounds.y+bounds.height*.53);
       await page.mouse.down();
       await page.mouse.move(bounds.x+bounds.width*.78,bounds.y+bounds.height*.60,{steps:6});
       await page.mouse.up();
-      await page.waitForTimeout(250);
-      const after = await readState();
-      if (distance3(before,after.cameraWorldPosition) < 1) {
-        throw new Error("Dragging in orbit mode did not move the 3D camera.");
+      await page.waitForTimeout(350);
+      const after=await readState();
+      if(Math.abs(after.cameraOrbitBearing-before.cameraOrbitBearing)<1){
+        throw new Error("Orbit drag did not move the world camera around the aircraft.");
       }
-      await page.screenshot({ path: "test-results/orbit-camera.png" });
+      if(Math.abs(after.heading-before.heading)>.0001||
+         Math.abs(after.pitch-before.pitch)>.0001||
+         Math.abs(after.bank-before.bank)>.0001||
+         Math.abs(after.latitude-before.latitude)>.000001||
+         Math.abs(after.longitude-before.longitude)>.000001){
+        throw new Error("Orbit drag changed the aircraft attitude or position: before="+JSON.stringify(before)+" after="+JSON.stringify(after));
+      }
+      if(after.cameraMapPitch<58||after.cameraMapPitch>78){
+        throw new Error("Orbit camera is too close to a straight-down view: "+after.cameraMapPitch);
+      }
+      await page.screenshot({ path:"test-results/orbit-camera.png" });
+    } else if (!state?.cameraWorldPosition ||
+      ![state.cameraWorldPosition.x,state.cameraWorldPosition.y,state.cameraWorldPosition.z].every(Number.isFinite)) {
+      throw new Error("Camera mode has no finite rendered camera position: "+mode);
     }
+    if (mode === "close") await page.screenshot({ path:"test-results/close-chase.png" });
   }
 
   await page.locator("#cameraSelect").selectOption("cockpit");
