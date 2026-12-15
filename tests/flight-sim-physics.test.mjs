@@ -69,7 +69,7 @@ test("three gear contact points define a zero-height runway datum",()=>{
  const points=[
   {x:-.82,y:.05,z:-.65,radius:.28},
   {x:.82,y:.05,z:-.65,radius:.28},
-  {x:0,y:.06,z:3.55,radius:.23}
+  {x:0,y:0,z:3.55,radius:.23}
  ];
  assert.ok(Math.abs(getContactDatumOffset(points)-.23)<1e-9);
  const contact=solveLandingGearContact({contactPoints:points.map(p=>({...p,y:p.y+.23})),mass:757,altitude:500,groundAltitude:500,dt:1/60});
