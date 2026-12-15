@@ -41,12 +41,13 @@ try {
     mapCanvas: Boolean(document.querySelector("#map canvas")),
     aircraftCanvas: Boolean(document.querySelector("canvas.flight-3d-view")),
     initialCamera: document.querySelector("#cameraSelect")?.value || null,
+    overlayActive: document.querySelector("canvas.flight-3d-view")?.classList.contains("active") || false,
     phase: document.querySelector("#flightPhase")?.textContent || ""
   }));
-  if (!mapReady.mapCanvas || !mapReady.aircraftCanvas) {
-    throw new Error("Map or aircraft renderer was not created: " + JSON.stringify(mapReady));
+  if (!mapReady.mapCanvas || !mapReady.aircraftCanvas || !mapReady.overlayActive || mapReady.initialCamera !== "close") {
+    throw new Error("Default aircraft view did not start in the visible close-chase camera: " + JSON.stringify(mapReady));
   }
-  await page.screenshot({ path: "test-results/chase-world.png" });
+  await page.screenshot({ path: "test-results/default-aircraft-view.png" });
 
   await page.locator("#flightTab").click();
   const inspectionModes = ["close","far","leftWing","rightWing","tail","nose","overhead","orbit","free"];
