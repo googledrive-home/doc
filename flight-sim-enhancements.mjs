@@ -76,7 +76,7 @@ function buildInstrument(parent, x, y, z, label, min, max) {
   const labelMesh = new THREE.Mesh(new THREE.PlaneGeometry(.14, .024), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   labelMesh.position.set(0, -.078, -.022);
   labelMesh.rotation.y = Math.PI;
-  labelMesh.scale.x = -1;
+  labelMesh.scale.x = 1;
   root.add(labelMesh);
   const labelCanvas = document.createElement("canvas");
   labelCanvas.width = 256; labelCanvas.height = 48;
