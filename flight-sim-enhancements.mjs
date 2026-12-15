@@ -473,12 +473,21 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
         const key = row.airport_ident || "";
         if (!key) continue;
         const length = Number(row.length_ft) || 0;
-        const heading = Number(row.le_heading_deg);
+        let heading = Number(row.le_heading_deg);
         const lat = Number(row.lat_le_deg || row.le_latitude_deg);
         const lon = Number(row.lon_le_deg || row.le_longitude_deg);
+        const highLat = Number(row.he_latitude_deg || row.lat_he_deg);
+        const highLon = Number(row.he_longitude_deg || row.lon_he_deg);
+        if (!Number.isFinite(heading) && [lat,lon,highLat,highLon].every(Number.isFinite)) {
+          const meanLat = radians((lat + highLat) * .5);
+          const deltaEast = (highLon - lon) * Math.cos(meanLat);
+          const deltaNorth = highLat - lat;
+          heading = (Math.atan2(deltaEast, deltaNorth) * 180 / Math.PI + 360) % 360;
+        }
         if (!runwayIndex.has(key)) runwayIndex.set(key, []);
         runwayIndex.get(key).push({
           lengthFt: length, heading: Number.isFinite(heading) ? heading : 0,
+          headingKnown: Number.isFinite(heading),
           lat: Number.isFinite(lat) ? lat : NaN, lon: Number.isFinite(lon) ? lon : NaN,
           surface: row.surface || "unknown", ident: [row.le_ident, row.he_ident].filter(Boolean).join(" / "),
           widthFt: Number(row.width_ft) || 0
