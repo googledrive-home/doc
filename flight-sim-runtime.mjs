@@ -1,7 +1,8 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 import { createAircraft, createBackupCessna152, aircraftCatalog } from "./flight-aircraft.mjs";
 import { loadCessna152 } from "./flight-cessna152.mjs";
-import { computeAircraftForces } from "./games/open-world/flight-physics.mjs";
+import { integrateAircraftState } from "./games/open-world/flight-physics.mjs";
+import { getContactDatumOffset, solveLandingGearContact } from "./games/open-world/flight-ground.mjs";
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const radians=degrees=>degrees*Math.PI/180;
@@ -18,6 +19,8 @@ const AIRCRAFT=[
 export function installFlightSimulator(map,maplibregl){
   const state={
     latitude:47.4438,longitude:-122.3088,altitude:130.6,groundAltitude:130,
+    contactDatumOffset:0,cgHeight:1.08,contactPoints:[],gearCompression:[],gearStaticCompression:0,
+    groundContact:false,groundContactForce:0,groundSpeed:0,airspeed:0,angleOfAttack:0,sideslip:0,runwaySurface:null,
     east:0,up:0,north:0,heading:radians(160),pitch:0,bank:0,
     yawRate:0,pitchRate:0,bankRate:0,
     throttle:0,throttleTarget:0,mixture:1,enginePower:0,engineRunning:false,
@@ -70,9 +73,21 @@ export function installFlightSimulator(map,maplibregl){
     right.set(1,0,0).applyQuaternion(q).normalize();
     up.set(0,1,0).applyQuaternion(q).normalize();
   }
+  function runwayElevationAtPosition(){
+    const runway=state.runwaySurface;
+    if(!runway||!Number.isFinite(runway.elevationM))return NaN;
+    const latScale=111320,lonScale=111320*Math.max(.12,Math.cos(radians(state.latitude)));
+    const east=(state.longitude-runway.longitude)*lonScale;
+    const north=(state.latitude-runway.latitude)*latScale;
+    const along=east*Math.sin(runway.heading)+north*Math.cos(runway.heading);
+    const across=east*Math.cos(runway.heading)-north*Math.sin(runway.heading);
+    if(along>=-55&&along<=runway.lengthMetres+55&&Math.abs(across)<=runway.widthMetres*.5+18)return runway.elevationM;
+    return NaN;
+  }
   function groundHeight(){
+    const runwayHeight=runwayElevationAtPosition();
+    if(Number.isFinite(runwayHeight))return runwayHeight;
     try{
-      // Match MapLibre's visible (exaggerated) DEM top, not the raw source height.
       const height=map.queryTerrainElevation([state.longitude,state.latitude],{exaggerated:true});
       if(Number.isFinite(height))return height;
     }catch(_){}
@@ -247,8 +262,14 @@ export function installFlightSimulator(map,maplibregl){
     state.parts.group.traverse(object=>{if(object.isMesh)object.frustumCulled=false;});
     state.scene?.add(state.parts.group);
     state.parts.group.visible=true;
-    state.parts.group.position.set(0,0,0);state.parts.group.rotation.set(0,0,0);
     const spec=currentSpec();
+    state.contactPoints=Array.isArray(nextParts.contactPoints)&&nextParts.contactPoints.length?nextParts.contactPoints.map(point=>({...point})): [
+      {x:-.82,y:.05,z:-.65,radius:.28},{x:.82,y:.05,z:-.65,radius:.28},{x:0,y:0,z:3.55,radius:.23}
+    ];
+    state.contactDatumOffset=getContactDatumOffset(state.contactPoints);
+    state.cgHeight=Number(spec.cgHeight)||1.08;
+    state.gearCompression=[];state.gearStaticCompression=0;state.groundContact=true;
+    state.parts.group.position.set(0,state.contactDatumOffset,0);state.parts.group.rotation.set(0,0,0);
     state.east=0;state.up=0;state.north=0;
     state.pitch=0;state.bank=0;state.heading=radians(160);
     state.pitchRate=0;state.bankRate=0;state.yawRate=0;
@@ -258,7 +279,7 @@ export function installFlightSimulator(map,maplibregl){
     state.fuelValve=true;state.starter=false;state.navLights=false;state.beaconLights=false;
     state.strobeLights=false;state.landingLights=false;state.doorOpen=false;
     state.parkingBrake=true;state.gearDown=true;state.flaps=0;state.onGround=true;
-    state.altitude=state.groundAltitude+(currentSpec().groundClearance||.42);
+    state.altitude=state.groundAltitude;
     state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=0;state.fuelRemaining=100;
     state.parts.update(0,{enginePower:0,engineRunning:false,surfaces:{}});
     drawAircraftCards();updateHUD();
@@ -308,14 +329,12 @@ export function installFlightSimulator(map,maplibregl){
     }else startEngine();
   }
 
-  function getAirspeed(){
-    return Math.hypot(state.east,state.up,state.north);
-  }
+  function getAirspeed(){return Number(state.airspeed)||0;}
+  function getGroundSpeed(){return Math.hypot(state.east,state.up,state.north);}
 
   function updateHUD(){
     const speed=getAirspeed();
-    state.airspeed=speed;
-    const agl=Math.max(0,state.altitude-state.groundAltitude-(currentSpec().groundClearance||.25));
+    const agl=Math.max(0,state.altitude-state.groundAltitude);
     if($("airspeedReadout"))$("airspeedReadout").textContent=Math.round(speed*1.943844);
     if($("altitudeReadout"))$("altitudeReadout").textContent=Math.round(agl);
     if($("headingReadout"))$("headingReadout").textContent=String(Math.round((degrees(state.heading)+360)%360)).padStart(3,"0")+"°";
@@ -357,131 +376,47 @@ export function installFlightSimulator(map,maplibregl){
   }
 
   function updateFlightForces(dt){
-    const spec=currentSpec();
-    const mass=spec.mass;
-    axes();
-    velocity.set(state.east,state.up,state.north);
-    const position={x:0,y:Math.max(0,state.altitude-state.groundAltitude),z:0};
-    const config={
-      stallSpeed:spec.stallSpeed,criticalAoA:spec.criticalAoA,
-      wingArea:spec.wingArea,aspectRatio:spec.aspectRatio,
-      cl0:spec.cl0,clSlope:spec.clSlope,clMax:spec.clMax,
-      maxThrust:spec.maxThrust,cd0:spec.cd0,
-      pitchAcceleration:spec.pitchAcceleration,
-      rollAcceleration:spec.rollAcceleration,yawAcceleration:spec.yawAcceleration,
-      halfX:spec.inertia[0],halfY:spec.inertia[1],halfZ:spec.inertia[2]
-    };
-    const result=computeAircraftForces({
-      position,
-      velocity:{x:velocity.x,y:velocity.y,z:velocity.z},
-      forward:{x:forward.x,y:forward.y,z:forward.z},
-      right:{x:right.x,y:right.y,z:right.z},
-      up:{x:up.x,y:up.y,z:up.z},
-      mass,
-      throttle:state.engineRunning?state.enginePower:0,
-      pitchInput:state.pitchInput,rollInput:state.rollInput,yawInput:state.yawInput,
-      flaps:state.flaps,
-      wind:(()=>{
-        const base=state.wind||{x:0,y:0,z:0};
-        const turbulence=clamp(Number(state.turbulence)||0,0,1);
-        return {
-          x:base.x+Math.sin(state.time*7.3)*turbulence*2.4,
-          y:base.y+Math.cos(state.time*9.1)*turbulence*1.1,
-          z:base.z+Math.cos(state.time*5.7)*turbulence*2
-        };
-      })(),
-      config
-    });
-    state.stall=result.stalled||result.stallWarning;
-    if(state.stallAssist && result.stalled){state.targetPitch=Math.min(state.targetPitch,-.28);state.targetRoll*=.88;}
-    force.set(result.force.x,result.force.y,result.force.z);
-    const airspeed=getAirspeed();
-    const bankLimit=state.aircraftType==="boeing737"||state.aircraftType==="airbusA320"?radians(38):radians(55);
-    const targetBank=state.targetRoll*bankLimit;
-    const targetPitch=state.targetPitch*radians(state.onGround?10:17);
-    state.bankRate+=( (targetBank-state.bank)*8.2-state.bankRate*4.25)*dt;
-    state.pitchRate+=( (targetPitch-state.pitch)*6.8-state.pitchRate*3.75)*dt;
-    state.bank=clamp(state.bank+state.bankRate*dt,-bankLimit,bankLimit);
-    state.pitch=clamp(state.pitch+state.pitchRate*dt,radians(-18),radians(state.onGround?12:22));
-
-    // Coordinated turn rate: banking curves the flight path while rudder
-    // provides a smaller independent yaw input. Both axes are rate damped.
-    const coordinated=9.81*Math.tan(state.bank)/Math.max(airspeed,12);
-    const rudderTarget=state.yawInput*spec.yawAcceleration*1.4;
-    state.yawRate=approach(state.yawRate,coordinated+rudderTarget,2.8,dt);
-    state.heading=(state.heading+state.yawRate*dt)%(Math.PI*2);
-
-    // Rebuild axes after the smooth attitude update, so the force direction
-    // and the visible airframe stay synchronised.
-    axes();
-    const nextSpeed=getAirspeed();
-    const brake=state.parkingBrake?1:0;
-    if(state.onGround){
-      const forwardAcceleration=force.dot(forward)/mass;
-      state.east+=forward.x*forwardAcceleration*dt;
-      state.north+=forward.z*forwardAcceleration*dt;
-      const rollingDrag=brake?8.5:0.035;
-      const friction=Math.exp(-rollingDrag*dt);
-      state.east*=friction;
-      state.north*=friction;
-      state.up=0;
-      state.latitude+=state.north*dt/111320;
-      const groundCosine=Math.max(.12,Math.cos(radians(state.latitude)));
-      state.longitude+=state.east*dt/(111320*groundCosine);
-      state.longitude=((state.longitude+180)%360+360)%360-180;
-      state.altitude=state.groundAltitude+(currentSpec().groundClearance||.25);
-      state.verticalSpeed=0;
-      const liftDemand=result.dynamicPressure*spec.wingArea*result.liftCoefficient;
-      const rotationSpeed=Math.max(19,spec.stallSpeed*1.05);
-      if(!state.parkingBrake&&state.engineRunning&&nextSpeed>rotationSpeed&&
-         liftDemand>mass*9.81*.86&&state.pitch>radians(2.5)){
-        state.onGround=false;
-        state.up=Math.max(1.8,state.up+1.8);
-        setStatus("Liftoff · ease the nose up and keep the wings level.");
-      }
-    }else{
-      state.east+=force.x/mass*dt;
-      state.north+=force.z/mass*dt;
-      state.up+=force.y/mass*dt-9.81*dt;
-      state.latitude+=state.north*dt/111320;
-      const cosine=Math.max(.12,Math.cos(radians(state.latitude)));
-      state.longitude+=state.east*dt/(111320*cosine);
-      state.longitude=((state.longitude+180)%360+360)%360-180;
-      state.altitude+=state.up*dt;
-      state.verticalSpeed=state.up;
-      if(state.stall){
-        state.pitchRate-=.08*dt;
-        state.bankRate+=Math.sin(state.time*17)*.025*dt;
-      }
-      if(state.altitude<=state.groundAltitude+(currentSpec().groundClearance||.25)&&state.up<=0){
-        state.altitude=state.groundAltitude+(currentSpec().groundClearance||.25);
-        state.up=0;state.verticalSpeed=0;state.onGround=true;
-        state.pitch*=.3;state.bank*=.35;state.pitchRate=0;state.bankRate=0;
-        setStatus("Touchdown · reduce throttle and use the parking brake after slowing.");
-      }
-    }
+    const spec=currentSpec(),mass=spec.mass;
     if(state.lastTerrainSample<state.time-.15){
       const sampled=groundHeight();
-      if(Number.isFinite(sampled)){
-        state.groundAltitude=sampled;
-        if(state.onGround)state.altitude=sampled+(currentSpec().groundClearance||.25);
-      }
+      if(Number.isFinite(sampled))state.groundAltitude=sampled;
       state.lastTerrainSample=state.time;
       void loadNearbyAirportSurfaces(false);
     }
-    state.wheelRotation+=nextSpeed*dt/0.35;
-    const surfaces={
-      roll:state.rollInput,pitch:state.pitchInput,yaw:state.yawInput,flaps:state.flaps
-    };
-    state.parts?.update(dt,{
-      enginePower:state.enginePower,engineRunning:state.engineRunning,rpm:state.rpm,
-      magnetos:state.magnetos>0,fuelValve:state.fuelValve,doorOpen:state.doorOpen,
-      navLights:state.navLights,beaconLights:state.beaconLights,strobeLights:state.strobeLights,
-      landingLights:state.landingLights,gearDown:state.gearDown,
-      surfaces,wheelsRotation:state.wheelRotation,time:state.time
-    });
+    axes();
+    const base=state.wind||{x:0,y:0,z:0},turbulence=clamp(Number(state.turbulence)||0,0,1);
+    const wind={x:base.x+Math.sin(state.time*7.3)*turbulence*2.4,y:base.y+Math.cos(state.time*9.1)*turbulence*1.1,z:base.z+Math.cos(state.time*5.7)*turbulence*2};
+    const rawContacts=state.contactPoints.length?state.contactPoints:(state.parts?.contactPoints||[]);
+    const contactPoints=rawContacts.map(point=>({...point,y:point.y+state.contactDatumOffset}));
+    const velocity={x:state.east,y:state.up,z:state.north};
+    const ground=solveLandingGearContact({contactPoints,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43});
+    const config={stallSpeed:spec.stallSpeed,criticalAoA:spec.criticalAoA,wingArea:spec.wingArea,aspectRatio:spec.aspectRatio,cl0:spec.cl0,clSlope:spec.clSlope,clMax:spec.clMax,maxThrust:spec.maxThrust,cd0:spec.cd0,propeller:spec.propeller,pitchAcceleration:spec.pitchAcceleration,rollAcceleration:spec.rollAcceleration,yawAcceleration:spec.yawAcceleration,halfX:spec.inertia[0],halfY:spec.inertia[1],halfZ:spec.inertia[2]};
+    const previousGround=state.onGround;
+    const integrated=integrateAircraftState({velocity,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,yawRate:state.yawRate},{
+      position:{x:0,y:Math.max(0,state.altitude-state.groundAltitude+state.cgHeight),z:0},mass,throttle:state.engineRunning?state.enginePower:0,
+      pitchInput:state.pitchInput,rollInput:state.rollInput,yawInput:state.yawInput,flaps:state.flaps,wind,onGround:ground.onGround,
+      heightAGL:Math.max(0,state.altitude-state.groundAltitude),config,groundForce:ground.groundForce,groundMoments:ground.moments
+    },dt);
+    const next=integrated.state,result=integrated.forces;
+    state.east=next.velocity.x;state.up=next.velocity.y;state.north=next.velocity.z;
+    state.pitch=next.pitch;state.bank=next.bank;state.heading=next.heading;
+    state.pitchRate=next.pitchRate;state.bankRate=next.bankRate;state.yawRate=next.yawRate;
+    state.altitude+=state.up*dt;state.latitude+=state.north*dt/111320;
+    const cosine=Math.max(.12,Math.cos(radians(state.latitude)));
+    state.longitude+=state.east*dt/(111320*cosine);state.longitude=((state.longitude+180)%360+360)%360-180;
+    const afterGround=solveLandingGearContact({contactPoints,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43});
+    state.onGround=afterGround.onGround;state.groundContact=afterGround.onGround;state.groundContactForce=afterGround.normalForce;
+    state.gearCompression=afterGround.compression;state.gearStaticCompression=afterGround.staticCompression;
+    state.airspeed=result?.airspeed||0;state.groundSpeed=getGroundSpeed();
+    state.angleOfAttack=result?.angleOfAttack||0;state.sideslip=result?.sideslip||0;state.stall=Boolean(result?.stalled||result?.stallWarning);state.verticalSpeed=state.up;
+    if(state.stallAssist&&result?.stalled){state.pitchInput=Math.min(state.pitchInput,-.2);state.rollInput*=.94;}
+    if(!previousGround&&state.onGround)setStatus("Touchdown · landing gear absorbed the contact; reduce throttle and brake smoothly.");
+    else if(previousGround&&!state.onGround)setStatus("Liftoff · tyre contact unloaded as aerodynamic lift exceeded the supported weight.");
+    const surfaces={roll:state.rollInput,pitch:state.pitchInput,yaw:state.yawInput,flaps:state.flaps};
+    state.wheelRotation+=state.groundSpeed*dt/.35;
+    state.parts?.update(dt,{enginePower:state.enginePower,engineRunning:state.engineRunning,rpm:state.rpm,magnetos:state.magnetos>0,fuelValve:state.fuelValve,doorOpen:state.doorOpen,navLights:state.navLights,beaconLights:state.beaconLights,strobeLights:state.strobeLights,landingLights:state.landingLights,gearDown:state.gearDown,surfaces,wheelsRotation:state.wheelRotation,time:state.time,gearCompression:state.gearCompression,gearStaticCompression:state.gearStaticCompression});
     state.parts?.group.rotation.set(-state.pitch,state.heading,-state.bank,"YXZ");
-    state.parts?.group.position.set(0,0,0);
+    state.parts?.group.position.set(0,state.contactDatumOffset,0);
   }
 
   function sampleControls(dt){
