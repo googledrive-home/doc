@@ -533,7 +533,16 @@ export function createAircraft(type = "cessna172") {
     for (const flap of parts.flaps || []) flap.rotation.x = -(surfaces.flaps || 0) * .38;
     if (parts.elevator) parts.elevator.rotation.x = -(surfaces.pitch || 0) * .28;
     if (parts.rudder) parts.rudder.rotation.y = (surfaces.yaw || 0) * .22;
-    if (state.wheelsRotation) for (const wheel of parts.wheels || []) wheel.rotation.x = state.wheelsRotation;\n    if (Array.isArray(state.gearCompression) && !parts.spec.retractableGear) {\n      (parts.wheels || []).forEach((wheel,index) => {\n        const baseline = Number(state.gearStaticCompression) || 0;\n        wheel.position.y = (parts.gearHomeY[index] ?? wheel.position.y) + (Number(state.gearCompression[index]) || 0) - baseline;\n      });\n    }
+    if (state.wheelsRotation) for (const wheel of parts.wheels || []) wheel.rotation.x = state.wheelsRotation;
+    if (Array.isArray(state.gearCompression) && !parts.spec.retractableGear) {
+      (parts.wheels || []).forEach((wheel,index) => {
+        const baseline = Array.isArray(state.gearStaticCompression)
+          ? (Number(state.gearStaticCompression[index]) || 0)
+          : (Number(state.gearStaticCompression) || 0);
+        wheel.position.y = (parts.gearHomeY[index] ?? wheel.position.y)
+          + (Number(state.gearCompression[index]) || 0) - baseline;
+      });
+    }
   };
   return parts;
 }
