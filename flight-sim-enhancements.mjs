@@ -301,6 +301,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const smoothedLookTarget = new THREE.Vector3();
   const cameraDamping = createCameraDampingState();
   let cameraDampingTime = performance.now();
+  let lastRenderedCameraMode = null;
   const airportPanel = document.createElement("aside");
   const settingsPanel = document.createElement("aside");
   let selectedAirport = null, selectedDeparture = null, selectedDestination = null, runwayIndex = new Map(), airportSearchIndex = null, airportIndexPromise = null, runwayDataReady = Promise.resolve(false);
@@ -900,6 +901,13 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
 
   function updateCameraForMode(group) {
     const mode = state.cameraMode;
+    if (mode !== lastRenderedCameraMode) {
+      // Initialise a new camera mode at its own eye point instead of blending
+      // from the prior mode; damping then applies to motion within this mode.
+      cameraDamping.initialized = false;
+      cameraDampingTime = performance.now();
+      lastRenderedCameraMode = mode;
+    }
     const fov = clamp(Number(settings.cameraFov) || 70, 48, 100);
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     let position = [0, 3, -12], target = [0, 1, 0], up = [0, 1, 0];
