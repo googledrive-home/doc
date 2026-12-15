@@ -1,4 +1,5 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { aircraftCatalog } from "./flight-aircraft.mjs";
 
 const MODEL_PARTS = [1,2,3,4].map(index =>
@@ -56,7 +57,62 @@ function parseMtl(source) {
   })]));
 }
 
+async function loadGlbModel(url, assetVariant) {
+  const loader = new GLTFLoader();
+  const gltf = await loader.loadAsync(url.href);
+  const model = gltf.scene || gltf.scenes?.[0];
+  if (!model) throw new Error("The Cessna GLB did not contain a scene.");
+
+  model.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(model);
+  const dimensions = bounds.getSize(new THREE.Vector3());
+  const measured = [dimensions.x, dimensions.y, dimensions.z];
+  const expected = [10.144836, 2.557312, 7.392578];
+  if (measured.some((value, index) =>
+    !Number.isFinite(value) || Math.abs(value - expected[index]) > 0.15
+  )) {
+    throw new Error(
+      "Cessna GLB bounds do not match the metre-scale aircraft manifest: " +
+      measured.map(value => value.toFixed(3)).join(" × ") + " m"
+    );
+  }
+
+  model.name = assetVariant === "backup-glb"
+    ? "Cessna 152 · backup GLB"
+    : "Cessna 152 · supplied GLB";
+  model.userData.sourceFormat = "glb";
+  model.userData.transformBaked = true;
+  model.userData.assetVariant = assetVariant;
+  model.userData.measuredDimensionsMetres = {
+    wingspan: dimensions.x,
+    height: dimensions.y,
+    length: dimensions.z
+  };
+  model.userData.sourceUrl = url.href;
+  model.traverse(object => {
+    if (!object.isMesh) return;
+    object.castShadow = true;
+    object.receiveShadow = true;
+    object.frustumCulled = false;
+  });
+  return model;
+}
+
 async function loadPrimaryModel() {
+  const primaryGlb = new URL("./assets/aircraft/cessna-152/cessna152.glb", import.meta.url);
+  try {
+    return await loadGlbModel(primaryGlb, "primary-glb");
+  } catch (error) {
+    console.warn("Primary Cessna GLB failed validation or loading; trying the independent backup URL.", error);
+  }
+
+  const backupGlb = new URL("./assets/aircraft/cessna-152/cessna152-backup.glb", import.meta.url);
+  try {
+    return await loadGlbModel(backupGlb, "backup-glb");
+  } catch (error) {
+    console.warn("Backup Cessna GLB could not be loaded; trying the legacy OBJ package.", error);
+  }
+
   const suppliedObj = new URL("./assets/aircraft/cessna-152/cessna+152(2).obj", import.meta.url);
   try {
     const response = await fetch(suppliedObj, { cache: "force-cache" });
@@ -69,16 +125,22 @@ async function loadPrimaryModel() {
         if (mtlResponse.ok) library = parseMtl(await mtlResponse.text());
       } catch (_) {}
       const model = parseObj(objText, library);
-      model.name = "Cessna 152 · supplied OBJ model";
-      model.userData.suppliedModel = true;
+      model.name = "Cessna 152 · supplied legacy OBJ model";
+      model.userData.sourceFormat = "obj";
+      model.userData.transformBaked = false;
+      model.userData.assetVariant = "legacy-obj";
       return model;
     }
   } catch (error) {
     console.warn("Optional supplied Cessna OBJ could not be loaded; trying packaged model fragments.", error);
   }
-  return parseObj(await readCompressedObj());
-}
 
+  const legacyModel = parseObj(await readCompressedObj());
+  legacyModel.userData.sourceFormat = "obj";
+  legacyModel.userData.transformBaked = false;
+  legacyModel.userData.assetVariant = "compressed-obj";
+  return legacyModel;
+}
 
 function materialFor(name) {
   const key = String(name || "").toLowerCase();
@@ -266,20 +328,33 @@ function addAnimatedHardware(root) {
 }
 
 export async function loadCessna152() {
-  if (!modelPromise) {
-    modelPromise = loadPrimaryModel();
-  }
+  if (!modelPromise) modelPromise = loadPrimaryModel();
   const mesh = await modelPromise;
+  const isBakedGlb = mesh.userData?.transformBaked === true;
+
   const root = new THREE.Group();
   root.name = "Cessna 152";
   root.add(mesh);
-  // Uploaded mesh span is 3.315 source units. A scale of 3.06 puts it near
-  // the published 10.1 m span; the source model itself remains unmodified.
-  mesh.scale.setScalar(3.06);
-  mesh.position.set(0,1.315,1.31);
-  addCockpitGlazing(mesh);
-  const hardware = addAnimatedHardware(mesh);
+
+  // The GLB already contains the exact OBJ scale and translation recorded in
+  // aircraft.json. Keep its vertices untouched. Legacy appendages were authored
+  // in the old OBJ's source space, so place them in a separate transformed group.
+  let attachmentParent = mesh;
+  if (isBakedGlb) {
+    attachmentParent = new THREE.Group();
+    attachmentParent.name = "Cessna 152 · source-space appendages";
+    attachmentParent.scale.setScalar(3.06);
+    attachmentParent.position.set(0, 1.315, 1.31);
+    root.add(attachmentParent);
+  } else {
+    mesh.scale.setScalar(3.06);
+    mesh.position.set(0, 1.315, 1.31);
+  }
+
+  addCockpitGlazing(attachmentParent);
+  const hardware = addAnimatedHardware(attachmentParent);
   root.updateMatrixWorld(true);
+
   const contactPoints = [];
   root.traverse(object => {
     if (!object.isMesh || !/(wheel|tire|tyre)/i.test(object.name || "")) return;
@@ -287,13 +362,16 @@ export async function loadCessna152() {
     const size = bounds.getSize(new THREE.Vector3());
     const centre = root.worldToLocal(bounds.getCenter(new THREE.Vector3()));
     const radius = Math.max(size.y, size.z) * .5;
-    if (radius > .025 && radius < .9) contactPoints.push({ x: centre.x, y: centre.y, z: centre.z, radius });
+    if (radius > .025 && radius < .9) contactPoints.push({
+      x: centre.x, y: centre.y, z: centre.z, radius
+    });
   });
-  // Some OBJ exports collapse the gear into unnamed mesh groups. In that case
-  // use the lowest transformed mesh envelope as the tyre-contact datum rather
-  // than reusing an unrelated hard-coded clearance.
+
+  // The supplied asset has no named wheel nodes or verified contact-point
+  // metadata. Preserve the existing bounds-based fallback until the source
+  // model's attachment points can be authored and measured in Blender.
   if (contactPoints.length < 2) {
-    const bounds = new THREE.Box3().setFromObject(root);
+    const bounds = new THREE.Box3().setFromObject(mesh);
     const size = bounds.getSize(new THREE.Vector3());
     const minY = bounds.min.y;
     const radius = .10;
@@ -307,26 +385,31 @@ export async function loadCessna152() {
       { x: 0, y: minY + radius, z: noseZ, radius }
     );
   }
+
   return {
-    group:root,
+    group: root,
     contactPoints,
-    propeller:hardware.propeller,
-    engineFans:[],
-    wheels:[],
-    flaps:[],
-    ailerons:[],
-    elevator:null,
-    rudder:null,
-    gearParts:[],
-    spec:aircraftCatalog.cessna152,
-    type:"cessna152",
-    update(dt,state={}) {
-      hardware.update(dt,state);
-      const surfaces=state.surfaces||{};
-      // Animate the source model's control surfaces with small, smooth deflections.
+    propeller: hardware.propeller,
+    engineFans: [],
+    wheels: [],
+    flaps: [],
+    ailerons: [],
+    elevator: null,
+    rudder: null,
+    gearParts: [],
+    spec: aircraftCatalog.cessna152,
+    type: "cessna152",
+    modelSource: mesh.userData?.assetVariant || mesh.userData?.sourceFormat || "unknown",
+    modelDimensionsMetres: mesh.userData?.measuredDimensionsMetres || null,
+    attachmentStatus: isBakedGlb ? "wheel-and-control-attachments-unverified" : "legacy",
+    update(dt, state = {}) {
+      hardware.update(dt, state);
+      const surfaces = state.surfaces || {};
       for (const object of mesh.children) {
         if (/aileron|elevator|rudder/i.test(object.name)) {
-          object.rotation.x = THREE.MathUtils.damp(object.rotation.x,(surfaces.pitch||0)*.08,5,dt);
+          object.rotation.x = THREE.MathUtils.damp(
+            object.rotation.x, (surfaces.pitch || 0) * .08, 5, dt
+          );
         }
       }
     }
