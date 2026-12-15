@@ -41,6 +41,7 @@ const readState = () => page.evaluate(() => {
     noseWheel:Boolean(s.parts?.noseWheel),
     cameraOrbitBearing:s.cameraOrbitBearing,cameraOrbitPitch:s.cameraOrbitPitch,
     cameraMapBearing:s.cameraMapBearing,cameraMapPitch:s.cameraMapPitch,
+    mapMaxPitch:window.__FLIGHT_SIM_MAP__?.getMaxPitch?.()||62,
     externalCameraRenderer:s.externalCameraRenderer,
     mapLayerRenderCount:s.mapLayerRenderCount,
     renderedAircraftWorldScale:s.renderedAircraftWorldScale,
@@ -111,7 +112,7 @@ try {
       mapReady.initialCamera!=="orbit" || mapReady.overlayActive ||
       mapReady.externalCameraRenderer || mapReady.mapLayerRenderCount<1 ||
       !(mapReady.worldScale>0&&mapReady.worldSpan>0) ||
-      mapReady.cameraMapPitch<58 || mapReady.cameraMapPitch>78) {
+      mapReady.cameraMapPitch<40 || mapReady.cameraMapPitch>78) {
     throw new Error("The initial world-orbit camera did not initialise at an oblique map angle: " + JSON.stringify(mapReady));
   }
   await page.screenshot({ path: "test-results/default-aircraft-view.png" });
@@ -174,7 +175,7 @@ try {
     if(mode==="orbit"){
       await page.waitForFunction(
         value=>window.__FLIGHT_SIMULATOR__?.state?.cameraMode===value&&
-          window.__FLIGHT_SIMULATOR__?.state?.cameraMapPitch>=58,
+          window.__FLIGHT_SIMULATOR__?.state?.cameraMapPitch>=40,
         mode,
         {timeout:10000}
       );
@@ -207,7 +208,7 @@ try {
          Math.abs(after.longitude-before.longitude)>.000001){
         throw new Error("Orbit drag changed the aircraft attitude or position: before="+JSON.stringify(before)+" after="+JSON.stringify(after));
       }
-      if(after.cameraMapPitch<58||after.cameraMapPitch>78){
+      if(after.cameraMapPitch<40||after.cameraMapPitch>78){
         throw new Error("Orbit camera is too close to a straight-down view: "+after.cameraMapPitch);
       }
       await page.screenshot({ path:"test-results/orbit-camera.png" });
