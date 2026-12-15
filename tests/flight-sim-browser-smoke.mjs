@@ -172,22 +172,21 @@ try {
   for (const mode of inspectionModes) {
     const renderCountBefore= (await readState()).mapLayerRenderCount;
     await page.locator("#cameraSelect").selectOption(mode);
-    if(mode==="orbit"){
-      await page.waitForFunction(
-        value=>window.__FLIGHT_SIMULATOR__?.state?.cameraMode===value&&
-          window.__FLIGHT_SIMULATOR__?.state?.cameraMapPitch>=40,
-        mode,
-        {timeout:10000}
-      );
-    }else{
-      await page.waitForFunction(value => {
-        const s=window.__FLIGHT_SIMULATOR__?.state;
-        const overlay=document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false;
-        return Boolean(s&&s.cameraMode===value&&s.renderedCameraMode===value&&
-          !s.externalCameraRenderer&&!overlay&&s.mapLayerRenderCount>renderCountBefore);
-      },mode,{timeout:15000,polling:100});
-    }
+    await page.waitForFunction(({selectedMode,minRenderCount}) => {
+      const s=window.__FLIGHT_SIMULATOR__?.state;
+      const overlay=document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false;
+      const minPitch=selectedMode==="overhead"?0:40;
+      return Boolean(s&&s.cameraMode===selectedMode&&s.renderedCameraMode===selectedMode&&
+        !s.externalCameraRenderer&&!overlay&&s.mapLayerRenderCount>minRenderCount&&
+        s.renderedAircraftWorldScale>0&&s.renderedAircraftWorldSpan>0&&s.cameraMapPitch>=minPitch);
+    },{selectedMode:mode,minRenderCount:renderCountBefore},{timeout:15000,polling:100});
     const state = await readState();
+    if(state.externalCameraRenderer||
+       document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||
+       state.mapLayerRenderCount<=renderCountBefore||
+       !(state.renderedAircraftWorldScale>0&&state.renderedAircraftWorldSpan>0)){
+      throw new Error("Exterior camera "+mode+" left world-scale map rendering: "+JSON.stringify(state));
+    }
     if (mode === "orbit") {
       const before=state;
       const bounds=await page.locator("#map canvas").first().boundingBox();
@@ -212,11 +211,6 @@ try {
         throw new Error("Orbit camera is too close to a straight-down view: "+after.cameraMapPitch);
       }
       await page.screenshot({ path:"test-results/orbit-camera.png" });
-    } else if (state.externalCameraRenderer ||
-      document.querySelector("canvas.flight-3d-view")?.classList.contains("active") ||
-      state.mapLayerRenderCount<=renderCountBefore ||
-      !(state.renderedAircraftWorldScale>0&&state.renderedAircraftWorldSpan>0)) {
-      throw new Error("Exterior camera "+mode+" left world-scale map rendering: "+JSON.stringify(state));
     }
     if (mode === "close") await page.screenshot({ path:"test-results/close-chase.png" });
   }
