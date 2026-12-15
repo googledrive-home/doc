@@ -423,7 +423,7 @@ export function installFlightSimulator(map,maplibregl){
       const liftDemand=result.dynamicPressure*spec.wingArea*result.liftCoefficient;
       const rotationSpeed=Math.max(19,spec.stallSpeed*1.05);
       if(!state.parkingBrake&&state.engineRunning&&nextSpeed>rotationSpeed&&
-         liftDemand>mass*9.81*.72&&state.pitch>radians(2.5)){
+         liftDemand>mass*9.81*.86&&state.pitch>radians(2.5)){
         state.onGround=false;
         state.up=Math.max(1.8,state.up+1.8);
         setStatus("Liftoff · ease the nose up and keep the wings level.");
