@@ -86,12 +86,16 @@ export function installFlightSimulator(map,maplibregl){
       const height=map.queryTerrainElevation([lon,lat],{exaggerated:true});
       if(Number.isFinite(height))return height;
     }catch(_){}
-    return state.groundAltitude;
+    return NaN;
   }
   function groundHeight(){
+    // Match MapLibre's visible, exaggerated terrain first. Published runway
+    // elevations are a fallback when the DEM tile is not ready; using raw
+    // runway MSL against an exaggerated terrain mesh creates false wheel gaps.
+    const terrainHeight=groundHeightAt(state.longitude,state.latitude);
+    if(Number.isFinite(terrainHeight))return terrainHeight;
     const runwayHeight=runwayElevationAtPosition();
-    if(Number.isFinite(runwayHeight))return runwayHeight;
-    return groundHeightAt(state.longitude,state.latitude);
+    return Number.isFinite(runwayHeight)?runwayHeight:state.groundAltitude;
   }
   function sampleWheelGroundHeights(contactPoints){
     const cosine=Math.max(.12,Math.cos(radians(state.latitude)));
@@ -101,13 +105,17 @@ export function installFlightSimulator(map,maplibregl){
     const runwayNorth=runway?(state.latitude-runway.latitude)*latScale:0;
     return contactPoints.map(point=>{
       const offset=rotateLandingPoint(point,state.pitch,state.bank,state.heading);
+      const wheelLat=state.latitude+offset.z/latScale;
+      const wheelLon=state.longitude+offset.x/lonScale;
+      // Query the exact terrain mesh under each tyre first. This includes
+      // MapLibre terrain exaggeration and its local DEM flattening.
+      const terrainHeight=groundHeightAt(wheelLon,wheelLat);
+      if(Number.isFinite(terrainHeight))return terrainHeight;
       if(runway){
         const runwayHeight=sampleRunwayElevation(runway,runwayEast+offset.x,runwayNorth+offset.z);
         if(Number.isFinite(runwayHeight))return runwayHeight;
       }
-      const wheelLat=state.latitude+offset.z/latScale;
-      const wheelLon=state.longitude+offset.x/lonScale;
-      return groundHeightAt(wheelLon,wheelLat);
+      return state.groundAltitude;
     });
   }
 
@@ -405,7 +413,17 @@ export function installFlightSimulator(map,maplibregl){
     const contactPoints=rawContacts.map(point=>({...point,y:point.y+state.contactDatumOffset}));
     if(state.lastTerrainSample<state.time-.15){
       const sampled=groundHeight();
-      if(Number.isFinite(sampled))state.groundAltitude=sampled;
+      if(Number.isFinite(sampled)){
+        const previousGround=state.groundAltitude;
+        const sampleDt=state.lastTerrainSample>0?Math.max(.01,state.time-state.lastTerrainSample):.15;
+        // When parked/rolling, move the aircraft datum with a newly available
+        // DEM reference so tile loading cannot leave it hovering or buried.
+        // In flight, keep absolute altitude fixed and let AGL follow terrain.
+        const blend=state.onGround?1-Math.exp(-sampleDt/.42):1;
+        const nextGround=previousGround+(sampled-previousGround)*blend;
+        if(state.onGround)state.altitude+=nextGround-previousGround;
+        state.groundAltitude=nextGround;
+      }
       state.wheelGroundAltitudes=sampleWheelGroundHeights(contactPoints);
       state.lastTerrainSample=state.time;
       void loadNearbyAirportSurfaces(false);
@@ -445,6 +463,8 @@ export function installFlightSimulator(map,maplibregl){
     state.cgAltitude=state.altitude+state.cgHeight;
     state.agl=Math.max(0,state.cgAltitude-state.groundAltitude);
     state.onGround=afterGround.onGround;state.groundContact=afterGround.onGround;state.groundContactForce=afterGround.normalForce;
+    state.minGearGap=afterGround.minGap;state.wheelContactCount=afterGround.contactCount;
+    state.wheelGaps=afterGround.gaps;state.wheelLoads=afterGround.loads;
     state.gearCompression=afterGround.compression;state.gearStaticCompression=afterGround.staticCompression;
     state.airspeed=result?.airspeed||0;state.groundSpeed=getGroundSpeed();
     state.angleOfAttack=result?.angleOfAttack||0;state.sideslip=result?.sideslip||0;state.stall=Boolean(result?.stalled||result?.stallWarning);state.verticalSpeed=state.up;
@@ -868,7 +888,9 @@ export function installFlightSimulator(map,maplibregl){
     });
     document.addEventListener("keydown",event=>{
       const target=event.target;
-      if(target&&["INPUT","SELECT","TEXTAREA","BUTTON"].includes(target.tagName))return;
+      // Keep text/range/select controls usable, but do not let a recently
+      // clicked button (ENGINE, BRAKE, etc.) swallow the flight keys.
+      if(target&&["INPUT","SELECT","TEXTAREA"].includes(target.tagName))return;
       const code=event.code;
       if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(code))event.preventDefault();
       keys.add(code);
