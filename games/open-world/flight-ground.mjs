@@ -87,7 +87,9 @@ export function solveLandingGearContact(input){
  const velocity=input.velocity||{x:0,y:0,z:0};
  const compression=[],gaps=[],loads=[];
  let normalTotal=0,minGap=Infinity;
- const torque={x:0,y:0,z:0};
+ const worldTorque={x:0,y:0,z:0};
+ const rightAxis=rotateLandingPoint({x:1,y:0,z:0},pitch,bank,heading);
+ const forwardAxis=rotateLandingPoint({x:0,y:0,z:1},pitch,bank,heading);
  const epsilon=.0005;
  for(let pointIndex=0;pointIndex<points.length;pointIndex++){
   const point=points[pointIndex];
@@ -110,7 +112,7 @@ export function solveLandingGearContact(input){
   normalTotal+=normal;
   const contactForce={x:0,y:normal,z:0};
   const wheelTorque=cross(rotated,contactForce);
-  torque.x+=wheelTorque.x;torque.y+=wheelTorque.y;torque.z+=wheelTorque.z;
+  worldTorque.x+=wheelTorque.x;worldTorque.y+=wheelTorque.y;worldTorque.z+=wheelTorque.z;
  }
  const speed=Math.hypot(velocity.x||0,velocity.z||0);
  let frictionForce={x:0,y:0,z:0};
@@ -128,7 +130,13 @@ export function solveLandingGearContact(input){
  return {
   onGround,contactCount:loads.filter(load=>load>1).length,minGap,
   compression,gaps,loads,normalForce:normalTotal,groundForce,
-  moments:{pitch:-torque.x,roll:-torque.z,yaw:yawMoment},
+  // Project world torque onto the aircraft body axes. Reading global X/Z
+  // directly makes the landing-gear pitch and roll moments depend on heading.
+  moments:{
+   pitch:-(worldTorque.x*rightAxis.x+worldTorque.y*rightAxis.y+worldTorque.z*rightAxis.z),
+   roll:-(worldTorque.x*forwardAxis.x+worldTorque.y*forwardAxis.y+worldTorque.z*forwardAxis.z),
+   yaw:yawMoment
+  },
   frictionForce,staticCompression,loadShares
  };
 }
