@@ -88,9 +88,12 @@ export function solveLandingGearContact(input){
  let normalTotal=0,minGap=Infinity;
  const torque={x:0,y:0,z:0};
  const epsilon=.0005;
- for(const point of points){
+ for(let pointIndex=0;pointIndex<points.length;pointIndex++){
+  const point=points[pointIndex];
   const rotated=rotateLandingPoint(point,pitch,bank,heading);
-  const gap=altitude+rotated.y-Math.max(0,point.radius)-groundAltitude;
+  const wheelGroundAltitude=Array.isArray(input.groundAltitudes)&&Number.isFinite(input.groundAltitudes[pointIndex])
+   ?input.groundAltitudes[pointIndex]:groundAltitude;
+  const gap=altitude+rotated.y-Math.max(0,point.radius)-wheelGroundAltitude;
   minGap=Math.min(minGap,gap);
   const pPitch=rotateLandingPoint(point,pitch+epsilon,bank,heading).y;
   const pBank=rotateLandingPoint(point,pitch,bank+epsilon,heading).y;
