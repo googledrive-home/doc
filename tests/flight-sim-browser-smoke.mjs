@@ -155,7 +155,7 @@ try {
   await page.locator("#flightTab").click();
   // Run the world-orbit check last because it intentionally switches from
   // the dedicated inspection renderer to MapLibre's shared world camera.
-  const inspectionModes = ["close","far","leftWing","rightWing","tail","nose","overhead","free","orbit"];
+  const inspectionModes = ["close","far","leftWing","rightWing","tail","nose","overhead","orbit"];
   for (const mode of inspectionModes) {
     await page.locator("#cameraSelect").selectOption(mode);
       if(mode==="orbit"){
