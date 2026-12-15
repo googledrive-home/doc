@@ -225,6 +225,7 @@ export function installFlightSimulator(map,maplibregl){
     state.aircraftType=aircraftCatalog[type]?type:"cessna152";
     let nextParts,modelLoaded=true;
     if(state.aircraftType==="cessna152"){
+      setStatus("Preparing Cessna 152 · checking supplied OBJ/MTL assets and validating the 3D model…");
       try{nextParts=await loadCessna152();}
       catch(error){
         modelLoaded=false;
