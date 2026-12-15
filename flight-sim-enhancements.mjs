@@ -314,11 +314,14 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     document.body.classList.toggle("cockpit-active", cockpitActive);
     if ($("cockpitToggle")) $("cockpitToggle").classList.toggle("active", cockpitActive);
     if ($("cockpitView")) $("cockpitView").hidden = true;
+    const usesMapProjection = state.cameraMode === "chase";
+    state.externalCameraRenderer = !usesMapProjection;
     if (overlay) {
-      // Use a transparent 3D camera layer in every camera mode so a failed
-      // MapLibre custom-layer projection cannot leave the aircraft invisible.
-      overlay.classList.add("active");
-      overlay.style.pointerEvents = "auto";
+      // The default chase view is rendered by MapLibre's perspective/depth
+      // transform, so aircraft altitude and terrain share the same camera.
+      // Dedicated Three.js views are reserved for cockpit and inspection modes.
+      overlay.classList.toggle("active", !usesMapProjection);
+      overlay.style.pointerEvents = usesMapProjection ? "none" : "auto";
     }
     if (state.cameraMode === "cockpit") notify("3D cockpit view · drag to look around; click the physical switches, yoke and engine levers.");
     else if (state.cameraMode === "chase") notify("Chase camera · aircraft remains integrated with the satellite world.");
@@ -982,6 +985,11 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     ensureCockpit();
     if (!renderer || !state.scene || !state.parts?.group) return;
     const group = state.parts.group;
+    if (state.cameraMode === "chase") {
+      // Chase is drawn by the map custom layer with true Mercator altitude.
+      group.visible = false;
+      return;
+    }
     if (state.cameraMode === "cockpit" && !cockpitRig) return;
     overlay.classList.add("active");
     updateCameraForMode(group);
