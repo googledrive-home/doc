@@ -524,7 +524,12 @@ export function installFlightSimulator(map,maplibregl){
           color:0x14202a,transparent:true,opacity:.34,depthWrite:false,
           polygonOffset:true,polygonOffsetFactor:-1,side:THREE.DoubleSide
         });
-        state.shadowMesh=new THREE.Mesh(new THREE.PlaneGeometry(4.2,1.55),shadowMaterial);
+        const shadowGeometry=new THREE.PlaneGeometry(4.2,1.55);
+        // MapLibre's model matrix maps aircraft-local Y to world altitude.
+        // Rotate the plane into the aircraft XZ ground plane before applying
+        // heading, otherwise the shadow stands vertically after projection.
+        shadowGeometry.rotateX(-Math.PI/2);
+        state.shadowMesh=new THREE.Mesh(shadowGeometry,shadowMaterial);
         state.shadowMesh.name="Aircraft ground shadow";
         state.shadowMesh.renderOrder=0;
         state.shadowMesh.visible=false;
@@ -569,7 +574,7 @@ export function installFlightSimulator(map,maplibregl){
           const agl=Math.max(0,state.altitude-state.groundAltitude);
           state.shadowMesh.visible=true;
           state.shadowMesh.position.set(0,state.groundAltitude-state.altitude+.045,0);
-          state.shadowMesh.rotation.set(0,0,state.heading);
+          state.shadowMesh.rotation.set(0,state.heading,0);
           const spread=1+Math.min(8,Math.sqrt(agl)*.22);
           state.shadowMesh.scale.set(spread,spread,1);
           state.shadowMesh.material.opacity=.34*Math.exp(-agl/260);
