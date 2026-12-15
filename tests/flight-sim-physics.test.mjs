@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeAircraftForces, integrateAircraftState } from "../games/open-world/flight-physics.mjs";
+import { computeAircraftForces, integrateAircraftState, getAircraftAxes } from "../games/open-world/flight-physics.mjs";
 import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum } from "../games/open-world/flight-ground.mjs";
 
 const config = {
@@ -78,8 +78,9 @@ test("uncommanded sideslip damps instead of building a yaw spin",()=>{
   state=tick.state;
   maximumYawRate=Math.max(maximumYawRate,Math.abs(state.yawRate));
  }
- const final=computeAircraftForces(input({velocity:state.velocity,position:{x:0,y:100,z:0},onGround:false,
-  ...(()=>{const axes={forward:{x:Math.sin(state.heading),y:Math.sin(state.pitch),z:Math.cos(state.heading)*Math.cos(state.pitch)},right:{x:Math.cos(state.heading),y:0,z:-Math.sin(state.heading)},up:{x:0,y:1,z:0}};return axes;})()
+ const finalAxes=getAircraftAxes(state.pitch,state.bank,state.heading);
+ const final=computeAircraftForces(input({
+  velocity:state.velocity,position:{x:0,y:100,z:0},onGround:false,...finalAxes
  }));
  assert.ok(maximumYawRate<.7,"yaw rate must remain damped rather than racing into a spin");
  assert.ok(Math.abs(final.sideslip)<Math.abs(initial.sideslip),"weathercock stability should reduce the initial sideslip");
@@ -183,7 +184,7 @@ test("static gear moments remain zero at every heading",()=>{
   });
   assert.ok(Math.abs(contact.moments.pitch)<1e-5,"parked pitch moment should not depend on compass heading");
   assert.ok(Math.abs(contact.moments.roll)<1e-5,"parked roll moment should not depend on compass heading");
- });
+ }
 });
 
 test("per-wheel terrain elevations produce independent wheel gaps",()=>{
