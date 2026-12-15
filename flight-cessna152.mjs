@@ -8,6 +8,58 @@ const MODEL_PARTS = [1,2,3,4].map(index =>
 let modelPromise = null;
 
 async function readCompressedObj() {
+
+function parseMtl(source) {
+  const definitions = new Map();
+  let current = null;
+  for (const raw of source.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const parts = line.split(/\s+/);
+    const key = parts.shift();
+    if (key === "newmtl") {
+      current = { name: parts.join(" "), color: "#b8c3c6", roughness: .52, metalness: .08, opacity: 1 };
+      definitions.set(current.name, current);
+    } else if (current && key === "Kd") {
+      const rgb = parts.slice(0,3).map(Number);
+      if (rgb.every(Number.isFinite)) current.color = new THREE.Color(rgb[0],rgb[1],rgb[2]);
+    } else if (current && key === "Ns") {
+      const shininess = Math.max(0,Math.min(1000,Number(parts[0])||0));
+      current.roughness = Math.max(.08,1-Math.sqrt(shininess/1000));
+    } else if (current && key === "d") current.opacity = Math.max(0,Math.min(1,Number(parts[0])||1));
+    else if (current && key === "Tr") current.opacity = 1-Math.max(0,Math.min(1,Number(parts[0])||0));
+  }
+  return new Map([...definitions].map(([name,item]) => [name,new THREE.MeshPhysicalMaterial({
+    color: item.color, roughness: item.roughness, metalness: item.metalness,
+    transparent: item.opacity < 1, opacity: item.opacity, side: THREE.DoubleSide,
+    clearcoat: .35
+  })]));
+}
+
+async function loadPrimaryModel() {
+  const suppliedObj = new URL("./assets/aircraft/cessna-152/cessna+152(2).obj", import.meta.url);
+  try {
+    const response = await fetch(suppliedObj, { cache: "force-cache" });
+    if (response.ok) {
+      const objText = await response.text();
+      const suppliedMtl = new URL("./assets/aircraft/cessna-152/cessna+152(2).mtl", import.meta.url);
+      let library = null;
+      try {
+        const mtlResponse = await fetch(suppliedMtl, { cache: "force-cache" });
+        if (mtlResponse.ok) library = parseMtl(await mtlResponse.text());
+      } catch (_) {}
+      const model = parseObj(objText, library);
+      model.name = "Cessna 152 · supplied OBJ model";
+      model.userData.suppliedModel = true;
+      return model;
+    }
+  } catch (error) {
+    console.warn("Optional supplied Cessna OBJ could not be loaded; trying packaged model fragments.", error);
+  }
+  return parseObj(await readCompressedObj());
+}
+
+
   const responses = await Promise.all(MODEL_PARTS.map(url => fetch(url, { cache: "force-cache" })));
   for (const response of responses) {
     if (!response.ok) throw new Error("Cessna 152 model part could not be loaded (" + response.status + ").");
@@ -41,7 +93,7 @@ function materialFor(name) {
   return new THREE.MeshPhysicalMaterial({ color: 0xb8c3c6, roughness: .46, metalness: .24, clearcoat: .25 });
 }
 
-function parseObj(source) {
+function parseObj(source, materialLibrary = null) {
   const positions = [[0,0,0]];
   const uvs = [[0,0]];
   const normals = [[0,1,0]];
@@ -98,13 +150,20 @@ function parseObj(source) {
     if (bucket.hasNormals) geometry.setAttribute("normal", new THREE.Float32BufferAttribute(bucket.normals,3));
     else geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geometry, materialFor(bucket.name.split("::")[1]));
+    const assigned = materialLibrary && materialLibrary.get(bucket.name.split("::")[1]);
+    const mesh = new THREE.Mesh(geometry, assigned || materialFor(bucket.name.split("::")[1]));
     mesh.name = bucket.name;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     root.add(mesh);
   }
   if (!root.children.length) throw new Error("Cessna 152 OBJ did not contain any mesh faces.");
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  const vertices = root.children.reduce((sum,mesh)=>sum+(mesh.geometry?.getAttribute("position")?.count||0),0);
+  if (vertices < 60 || !Number.isFinite(size.x+size.y+size.z) || Math.max(size.x,size.y,size.z) < .2) {
+    throw new Error("Cessna 152 OBJ contains no usable aircraft geometry.");
+  }
   return root;
 }
 
@@ -207,7 +266,7 @@ function addAnimatedHardware(root) {
 
 export async function loadCessna152() {
   if (!modelPromise) {
-    modelPromise = readCompressedObj().then(parseObj);
+    modelPromise = loadPrimaryModel();
   }
   const mesh = await modelPromise;
   const root = new THREE.Group();
