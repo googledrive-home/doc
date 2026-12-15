@@ -36,6 +36,7 @@ export function installFlightSimulator(map,maplibregl){
     cameraMode:"chase",cameraZoom:18.1,cameraLookYaw:0,cameraLookPitch:0,externalCameraRenderer:false,shadowMesh:null,
     cameraOrbitBearing:0,cameraOrbitPitch:60,cameraMapBearing:0,cameraMapPitch:0,
     mapLayerRenderCount:0,renderedAircraftWorldScale:0,renderedAircraftWorldSpan:0,
+    renderedAircraftNdc:null,renderProbe:null,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const keys=new Set();
@@ -646,6 +647,23 @@ export function installFlightSimulator(map,maplibregl){
         state.camera.matrixWorld.identity();
         state.camera.matrixWorldInverse.identity();
         state.parts.group.visible=true;
+        state.parts.group.updateMatrixWorld(true);
+        const localBounds=new THREE.Box3().setFromObject(state.parts.group);
+        const localCentre=localBounds.getCenter(new THREE.Vector3());
+        const projectedCentre=localCentre.clone().applyMatrix4(state.parts.group.matrixWorld).project(state.camera);
+        state.renderedAircraftNdc={x:projectedCentre.x,y:projectedCentre.y,z:projectedCentre.z};
+        if(new URLSearchParams(window.location.search).get("test")==="1"){
+          if(!state.renderProbe){
+            state.renderProbe=new THREE.Mesh(
+              new THREE.BoxGeometry(2.6,2.6,2.6),
+              new THREE.MeshBasicMaterial({color:0xff00e5,depthTest:false,depthWrite:false,toneMapped:false})
+            );
+            state.renderProbe.name="TEST ONLY · aircraft world-projection marker";
+          }
+          if(state.renderProbe.parent!==state.parts.group)state.parts.group.add(state.renderProbe);
+          state.renderProbe.position.set(0,3.2,0);
+          state.renderProbe.visible=true;
+        }
         if(state.shadowMesh){
           const agl=Math.max(0,state.altitude-state.groundAltitude);
           state.shadowMesh.visible=true;

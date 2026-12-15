@@ -46,7 +46,8 @@ const readState = () => page.evaluate(() => {
     externalCameraRenderer:s.externalCameraRenderer,
     mapLayerRenderCount:s.mapLayerRenderCount,
     renderedAircraftWorldScale:s.renderedAircraftWorldScale,
-    renderedAircraftWorldSpan:s.renderedAircraftWorldSpan
+    renderedAircraftWorldSpan:s.renderedAircraftWorldSpan,
+    renderedAircraftNdc:s.renderedAircraftNdc
   };
 });
 
@@ -107,13 +108,16 @@ try {
     externalCameraRenderer:window.__FLIGHT_SIMULATOR__?.state?.externalCameraRenderer,
     mapLayerRenderCount:window.__FLIGHT_SIMULATOR__?.state?.mapLayerRenderCount||0,
     worldScale:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftWorldScale||0,
-    worldSpan:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftWorldSpan||0
+    worldSpan:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftWorldSpan||0,
+    aircraftNdc:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftNdc||null
   }));
   if (!mapReady.mapCanvas || !mapReady.aircraftCanvas ||
       mapReady.initialCamera!=="orbit" || mapReady.overlayActive ||
       mapReady.externalCameraRenderer || mapReady.mapLayerRenderCount<1 ||
       !(mapReady.worldScale>0&&mapReady.worldSpan>0) ||
-      mapReady.cameraMapPitch<40 || mapReady.cameraMapPitch>78) {
+      mapReady.cameraMapPitch<40 || mapReady.cameraMapPitch>78 ||
+      !mapReady.aircraftNdc ||
+      ![mapReady.aircraftNdc.x,mapReady.aircraftNdc.y,mapReady.aircraftNdc.z].every(Number.isFinite)) {
     throw new Error("The initial world-orbit camera did not initialise at an oblique map angle: " + JSON.stringify(mapReady));
   }
   await page.screenshot({ path: "test-results/default-aircraft-view.png" });
