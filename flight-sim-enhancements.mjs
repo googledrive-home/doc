@@ -374,9 +374,9 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   function setCameraMode(mode, persist = true) {
     const valid = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"];
     state.cameraMode = valid.includes(mode) ? mode : "chase";
-    if (!renderer && state.cameraMode !== "chase" && state.cameraMode !== "orbit") {
+    if (!renderer && state.cameraMode === "cockpit") {
       state.cameraMode = "chase";
-      notify("The extra 3D camera is unavailable on this device; using the original map-integrated aircraft camera.");
+      notify("The 3D cockpit renderer is unavailable on this device; using the world-integrated chase camera.");
     }
     settings.cameraMode = state.cameraMode;
     if (persist) saveSettings();
@@ -386,12 +386,12 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     document.body.classList.toggle("cockpit-active", cockpitActive);
     if ($("cockpitToggle")) $("cockpitToggle").classList.toggle("active", cockpitActive);
     if ($("cockpitView")) $("cockpitView").hidden = true;
-    const usesMapProjection = state.cameraMode === "chase" || state.cameraMode === "orbit";
+    // Every exterior view uses MapLibre's world projection, so the airplane
+    // remains at its real metre scale and shares the runway's depth buffer.
+    // The separate renderer is reserved solely for the seated cockpit view.
+    const usesMapProjection = state.cameraMode !== "cockpit";
     state.externalCameraRenderer = !usesMapProjection;
     if (overlay) {
-      // The default chase view is rendered by MapLibre's perspective/depth
-      // transform, so aircraft altitude and terrain share the same camera.
-      // Dedicated Three.js views are reserved for cockpit and inspection modes.
       overlay.classList.toggle("active", !usesMapProjection);
       overlay.style.pointerEvents = usesMapProjection ? "none" : "auto";
     }
@@ -1134,14 +1134,12 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     ensureCockpit();
     if (!renderer || !state.scene || !state.parts?.group) return;
     const group = state.parts.group;
-    if (state.cameraMode === "chase") {
-      // MapLibre owns visibility and drawing in this mode. Do not race its
-      // custom-layer render by mutating the shared aircraft group's visibility
-      // from this independent requestAnimationFrame loop.
+    if (!state.externalCameraRenderer) {
+      // The world custom layer owns visibility and rendering for all exterior
+      // cameras; this independent loop must not hide or rescale that model.
       return;
     }
     if (state.cameraMode === "cockpit" && !cockpitRig) return;
-    if (state.cameraMode === "orbit") return;
     overlay.classList.add("active");
     updateCameraForMode(group);
     updateCockpit();

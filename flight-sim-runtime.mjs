@@ -34,7 +34,8 @@ export function installFlightSimulator(map,maplibregl){
     time:0,lastTerrainSample:0,lastCameraUpdate:0,
     aircraftType:"cessna152",parts:null,layer:null,renderer:null,scene:null,camera:null,
     cameraMode:"chase",cameraZoom:18.1,cameraLookYaw:0,cameraLookPitch:0,externalCameraRenderer:false,shadowMesh:null,
-    cameraOrbitBearing:0,cameraOrbitPitch:68,cameraMapBearing:0,cameraMapPitch:0,
+    cameraOrbitBearing:0,cameraOrbitPitch:60,cameraMapBearing:0,cameraMapPitch:0,
+    mapLayerRenderCount:0,renderedAircraftWorldScale:0,renderedAircraftWorldSpan:0,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const keys=new Set();
@@ -522,35 +523,43 @@ export function installFlightSimulator(map,maplibregl){
       mapFollowAt+=dt;
       if(mapFollowAt>.033){
         mapFollowAt=0;
-        const usesWorldChase=state.cameraMode==="chase";
-        const usesWorldOrbit=state.cameraMode==="orbit";
-        const ahead=usesWorldChase?.00012:(usesWorldOrbit?0:.00005);
-        const targetLat=state.latitude+(usesWorldOrbit?0:Math.cos(state.heading)*ahead);
-        const targetLon=state.longitude+(usesWorldOrbit?0:Math.sin(state.heading)*ahead/Math.max(.2,Math.cos(radians(state.latitude))));
-        // Chase and orbit share MapLibre's world projection, so the aircraft
-        // and the satellite/terrain ground use one camera. Orbit changes only
-        // camera bearing and pitch; it does not rotate or translate the plane.
-        const bearing=usesWorldChase?degrees(state.heading):
-          (usesWorldOrbit?degrees(state.heading)+(Number(state.cameraOrbitBearing)||0):0);
-        const pitch=usesWorldChase?70:
-          (usesWorldOrbit?clamp(Number(state.cameraOrbitPitch)||68,58,78):
-          (state.cameraMode==="cockpit"?22:48));
+        // All exterior cameras use the exact same MapLibre world camera as
+        // the terrain. The old close/far/wing/tail/nose cameras rendered the
+        // aircraft on a separate full-screen canvas, so its metre scale and
+        // perspective did not match the runway beneath it.
+        const profiles={
+          chase:{bearing:0,pitch:58,zoom:0},
+          close:{bearing:0,pitch:60,zoom:.35},
+          far:{bearing:0,pitch:50,zoom:-1.4},
+          leftWing:{bearing:-70,pitch:59,zoom:.25},
+          rightWing:{bearing:70,pitch:59,zoom:.25},
+          tail:{bearing:180,pitch:58,zoom:.25},
+          nose:{bearing:0,pitch:58,zoom:.25},
+          overhead:{bearing:0,pitch:0,zoom:.45},
+          orbit:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||60,0,78),zoom:0},
+          free:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||60,0,78),zoom:0},
+          cockpit:{bearing:0,pitch:22,zoom:0}
+        };
+        const profile=profiles[state.cameraMode]||profiles.chase;
+        const targetLat=state.latitude;
+        const targetLon=state.longitude;
+        const bearing=degrees(state.heading)+profile.bearing;
+        const pitch=Math.min(map.getMaxPitch(),profile.pitch);
         const current=map.getCenter(),blend=.16;
         const lon=current.lng+(targetLon-current.lng)*blend;
         const lat=current.lat+(targetLat-current.lat)*blend;
         const currentBearing=map.getBearing();
         const bearingDelta=((bearing-currentBearing+540)%360)-180;
-        const smoothBearing=(usesWorldChase||usesWorldOrbit)
-          ?currentBearing+clamp(bearingDelta*.18,-3.2,3.2)
-          :bearing;
+        const smoothBearing=currentBearing+clamp(bearingDelta*.18,-3.2,3.2);
         state.cameraMapBearing=smoothBearing;
         state.cameraMapPitch=pitch;
-        const zoom=Math.min(state.cameraZoom,map.getMaxZoom());
+        const zoom=clamp(state.cameraZoom+profile.zoom,15.5,map.getMaxZoom());
         if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||
            Math.abs(bearingDelta)>.12||Math.abs(map.getZoom()-zoom)>.01||
            Math.abs(map.getPitch()-pitch)>.15){
           map.jumpTo({center:[lon,lat],zoom,bearing:smoothBearing,pitch});
         }
+        state.renderedCameraMode=state.cameraMode;
       }
     }
     if(state.time-lastUIUpdate>.08){lastUIUpdate=state.time;updateHUD();}
@@ -605,7 +614,10 @@ export function installFlightSimulator(map,maplibregl){
       },
       render(gl,matrixOrArgs){
         if(!state.renderer||!state.parts||map.getZoom()<4.6)return;
-        if(state.externalCameraRenderer || state.cameraMode!=="chase"){
+        // Exterior aircraft and its contact shadow must be rendered in the
+        // same Mercator projection/depth buffer as the runway and terrain.
+        // Only the interior cockpit uses the separate overlay renderer.
+        if(state.externalCameraRenderer){
           state.parts.group.visible=false;
           if(state.shadowMesh)state.shadowMesh.visible=false;
           return;
@@ -618,6 +630,9 @@ export function installFlightSimulator(map,maplibregl){
           [state.longitude,state.latitude],state.altitude
         );
         const scale=mercator.meterInMercatorCoordinateUnits();
+        state.renderedAircraftWorldScale=scale;
+        state.renderedAircraftWorldSpan=(Number(state.parts.modelDimensionsMetres?.[0])||10.144836)*scale;
+        state.mapLayerRenderCount=(state.mapLayerRenderCount||0)+1;
         modelTranslation.makeTranslation(mercator.x,mercator.y,mercator.z);
         modelRotation.makeRotationX(Math.PI/2);
         modelScale.makeScale(scale,scale,scale);
