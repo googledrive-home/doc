@@ -544,13 +544,16 @@ export function installFlightSimulator(map,maplibregl){
           ?currentBearing+clamp(bearingDelta*.18,-3.2,3.2)
           :bearing;
         state.cameraMapBearing=smoothBearing;
-        state.cameraMapPitch=pitch;
         const zoom=Math.min(state.cameraZoom,map.getMaxZoom());
         if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||
            Math.abs(bearingDelta)>.12||Math.abs(map.getZoom()-zoom)>.01||
            Math.abs(map.getPitch()-pitch)>.15){
           map.jumpTo({center:[lon,lat],zoom,bearing:smoothBearing,pitch});
         }
+        // Store the camera angle MapLibre actually accepted, not the requested
+        // pitch. map.jumpTo clamps pitch to the active graphics preset maximum.
+        state.cameraMapPitch=map.getPitch();
+        state.cameraMapMaxPitch=map.getMaxPitch();
       }
     }
     if(state.time-lastUIUpdate>.08){lastUIUpdate=state.time;updateHUD();}
@@ -605,7 +608,7 @@ export function installFlightSimulator(map,maplibregl){
       },
       render(gl,matrixOrArgs){
         if(!state.renderer||!state.parts||map.getZoom()<4.6)return;
-        if(state.externalCameraRenderer || state.cameraMode!=="chase"){
+        if(state.externalCameraRenderer || (state.cameraMode!=="chase" && state.cameraMode!=="orbit")){
           state.parts.group.visible=false;
           if(state.shadowMesh)state.shadowMesh.visible=false;
           return;
