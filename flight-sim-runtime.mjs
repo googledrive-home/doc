@@ -619,9 +619,14 @@ export function installFlightSimulator(map,maplibregl){
           if(state.shadowMesh)state.shadowMesh.visible=false;
           return;
         }
-        let matrix=matrixOrArgs;
-        if(matrixOrArgs?.defaultProjectionData?.mainMatrix)matrix=matrixOrArgs.defaultProjectionData.mainMatrix;
-        if(matrixOrArgs?.modelViewProjectionMatrix)matrix=matrixOrArgs.modelViewProjectionMatrix;
+        // MapLibre 6.x supplies projection data for custom layers. Its
+        // mainMatrix is the Mercator-world-to-clip transform used by the
+        // official Three.js custom-layer example. Prefer it over the newer
+        // modelViewProjectionMatrix, which already represents world-to-clip
+        // space and must not be treated as a second camera projection.
+        const matrix=matrixOrArgs?.defaultProjectionData?.mainMatrix ||
+          (matrixOrArgs?.length===16?matrixOrArgs:null) ||
+          matrixOrArgs?.modelViewProjectionMatrix;
         if(!matrix||matrix.length!==16)return;
         const mercator=maplibregl.MercatorCoordinate.fromLngLat(
           [state.longitude,state.latitude],state.altitude
@@ -629,9 +634,14 @@ export function installFlightSimulator(map,maplibregl){
         const scale=mercator.meterInMercatorCoordinateUnits();
         modelTranslation.makeTranslation(mercator.x,mercator.y,mercator.z);
         modelRotation.makeRotationX(Math.PI/2);
-        modelScale.makeScale(scale,scale,scale);
-        modelOrigin.copy(modelTranslation).multiply(modelRotation).multiply(modelScale);
+        // MapLibre's Mercator world is +X east, +Y south, +Z up. The
+        // negative Y scale and S*R order are essential to map a Y-up GLB
+        // into that frame without reflecting it behind the terrain.
+        modelScale.makeScale(scale,-scale,scale);
+        modelOrigin.copy(modelTranslation).multiply(modelScale).multiply(modelRotation);
         state.camera.projectionMatrix.fromArray(matrix).multiply(modelOrigin);
+        state.customLayerMatrixSource=matrixOrArgs?.defaultProjectionData?.mainMatrix
+          ?"defaultProjectionData.mainMatrix":matrixOrArgs?.length===16?"legacy-matrix":"modelViewProjectionMatrix";
         state.camera.projectionMatrixInverse.copy(state.camera.projectionMatrix).invert();
         state.camera.matrixWorld.identity();
         state.camera.matrixWorldInverse.identity();
