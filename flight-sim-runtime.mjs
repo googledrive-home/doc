@@ -33,7 +33,7 @@ export function installFlightSimulator(map,maplibregl){
     mousePitch:0,mouseRoll:0,mouseActive:false,
     time:0,lastTerrainSample:0,lastCameraUpdate:0,
     aircraftType:"cessna152",parts:null,layer:null,renderer:null,scene:null,camera:null,
-    cameraMode:"chase",cameraZoom:18.1,cameraLookYaw:0,cameraLookPitch:0,externalCameraRenderer:false,
+    cameraMode:"chase",cameraZoom:18.1,cameraLookYaw:0,cameraLookPitch:0,externalCameraRenderer:false,shadowMesh:null,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const keys=new Set();
@@ -498,6 +498,15 @@ export function installFlightSimulator(map,maplibregl){
         sun.position.set(-4,8,5);state.scene.add(sun);
         const rim=new THREE.DirectionalLight(0x8bc7e4,.75);
         rim.position.set(5,4,-6);state.scene.add(rim);
+        const shadowMaterial=new THREE.MeshBasicMaterial({
+          color:0x14202a,transparent:true,opacity:.34,depthWrite:false,
+          polygonOffset:true,polygonOffsetFactor:-1,side:THREE.DoubleSide
+        });
+        state.shadowMesh=new THREE.Mesh(new THREE.PlaneGeometry(4.2,1.55),shadowMaterial);
+        state.shadowMesh.name="Aircraft ground shadow";
+        state.shadowMesh.renderOrder=0;
+        state.shadowMesh.visible=false;
+        state.scene.add(state.shadowMesh);
         state.parts=createAircraft(state.aircraftType);
         state.contactPoints=state.parts.contactPoints||[];
         state.contactDatumOffset=getContactDatumOffset(state.contactPoints);
@@ -512,7 +521,11 @@ export function installFlightSimulator(map,maplibregl){
       },
       render(gl,matrixOrArgs){
         if(!state.renderer||!state.parts||map.getZoom()<4.6)return;
-        if(state.externalCameraRenderer || state.cameraMode!=="chase"){state.parts.group.visible=false;return;}
+        if(state.externalCameraRenderer || state.cameraMode!=="chase"){
+          state.parts.group.visible=false;
+          if(state.shadowMesh)state.shadowMesh.visible=false;
+          return;
+        }
         let matrix=matrixOrArgs;
         if(matrixOrArgs?.defaultProjectionData?.mainMatrix)matrix=matrixOrArgs.defaultProjectionData.mainMatrix;
         if(matrixOrArgs?.modelViewProjectionMatrix)matrix=matrixOrArgs.modelViewProjectionMatrix;
@@ -530,6 +543,15 @@ export function installFlightSimulator(map,maplibregl){
         state.camera.matrixWorld.identity();
         state.camera.matrixWorldInverse.identity();
         state.parts.group.visible=true;
+        if(state.shadowMesh){
+          const agl=Math.max(0,state.altitude-state.groundAltitude);
+          state.shadowMesh.visible=true;
+          state.shadowMesh.position.set(0,state.groundAltitude-state.altitude+.045,0);
+          state.shadowMesh.rotation.set(0,0,state.heading);
+          const spread=1+Math.min(8,Math.sqrt(agl)*.22);
+          state.shadowMesh.scale.set(spread,spread,1);
+          state.shadowMesh.material.opacity=.34*Math.exp(-agl/260);
+        }
         state.scene.updateMatrixWorld(true);
         state.renderer.resetState();
         state.renderer.render(state.scene,state.camera);
@@ -539,6 +561,11 @@ export function installFlightSimulator(map,maplibregl){
         if(state.renderer){
           state.renderer.dispose();
           state.renderer=null;
+        }
+        if(state.shadowMesh){
+          state.shadowMesh.geometry.dispose();
+          state.shadowMesh.material.dispose();
+          state.shadowMesh=null;
         }
         state.scene=null;state.camera=null;state.parts=null;
       }
