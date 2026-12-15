@@ -457,7 +457,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       iata: p.i || "",
       country: p.co || "—",
       municipality: p.m || "",
-      elevationFt: Number(p.e),
+      elevationFt: p.e == null || String(p.e).trim() === "" ? NaN : Number(p.e),
       latitude: Number(feature.geometry.coordinates[1]),
       longitude: Number(feature.geometry.coordinates[0]),
       type: p.t || "airport"
@@ -515,7 +515,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     state.throttle = 0; state.throttleTarget = 0; state.enginePower = 0;
     state.engineRunning = false; state.parkingBrake = true; state.onGround = true;
     state.verticalSpeed = 0; state.airspeed = 0;
-    map.easeTo({ center: [state.longitude, state.latitude], zoom: Math.max(15.5, settings.chaseZoom), bearing: Number(airport.heading) || 0, pitch: 58, duration: 800 });
+    map.easeTo({ center: [state.longitude, state.latitude], zoom: Math.max(15.5, settings.chaseZoom), bearing: heading * 180 / Math.PI, pitch: 58, duration: 800 });
     state.parts?.group?.rotation.set(0, state.heading, 0);
     map.triggerRepaint();
     notify("Departure set: " + airport.name + " · " + description + ". Aircraft reset stationary on the ground.");
@@ -587,11 +587,19 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     const el = $("airportSelectionDetails");
     if (el) {
       const elevation = Number.isFinite(selectedAirport.elevationFt) ? Math.round(selectedAirport.elevationFt).toLocaleString() + " ft" : "elevation unavailable";
-      el.innerHTML = "<strong>" + selectedAirport.name.replace(/[&<>"]/g, "") + " · " + selectedAirport.ident + "</strong>" +
-        '<div class="muted">' + [selectedAirport.municipality, selectedAirport.country].filter(Boolean).join(", ") +
-        " · " + elevation + " · " + selectedAirport.type.replaceAll("_", " ") + "</div>" +
-        (longest ? '<div class="muted">Longest mapped runway: ' + longest.ident + " · " + Math.round(longest.lengthFt).toLocaleString() + " ft · " + longest.surface + " · heading " + Math.round(longest.heading) + "°</div>" :
-        '<div class="muted">Runway details are not yet available for this airport. The aircraft will use the airport reference coordinates.</div>');
+      el.replaceChildren();
+      const title = document.createElement("strong");
+      title.textContent = selectedAirport.name + " · " + selectedAirport.ident;
+      const details = document.createElement("div");
+      details.className = "muted";
+      details.textContent = [selectedAirport.municipality, selectedAirport.country, elevation, selectedAirport.type.replaceAll("_", " ")].filter(Boolean).join(" · ");
+      el.append(title, details);
+      const runwayInfo = document.createElement("div");
+      runwayInfo.className = "muted";
+      runwayInfo.textContent = longest
+        ? "Longest mapped runway: " + longest.ident + " · " + Math.round(longest.lengthFt).toLocaleString() + " ft · " + longest.surface + " · heading " + Math.round(longest.heading) + "°"
+        : "Runway details are not yet available for this airport. The aircraft will use the airport reference coordinates.";
+      el.appendChild(runwayInfo);
     }
     airportPanel.hidden = false;
     settingsPanel.hidden = true;
@@ -872,7 +880,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
           button.addEventListener("click", () => {
             const airport = {
               name: row.name, ident: row.ident, iata: row.iata_code, country: row.iso_country,
-              municipality: row.municipality, elevationFt: Number(row.elevation_ft),
+              municipality: row.municipality, elevationFt: row.elevation_ft == null || String(row.elevation_ft).trim() === "" ? NaN : Number(row.elevation_ft),
               latitude: Number(row.latitude_deg), longitude: Number(row.longitude_deg), type: row.type
             };
             selectedAirport = airport;
