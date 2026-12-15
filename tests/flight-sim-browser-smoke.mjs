@@ -42,6 +42,7 @@ const readState = () => page.evaluate(() => {
     cameraOrbitBearing:s.cameraOrbitBearing,cameraOrbitPitch:s.cameraOrbitPitch,
     cameraMapBearing:s.cameraMapBearing,cameraMapPitch:s.cameraMapPitch,
     mapMaxPitch:window.__FLIGHT_SIM_MAP__?.getMaxPitch?.()||62,
+    overlayActive:document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false,
     externalCameraRenderer:s.externalCameraRenderer,
     mapLayerRenderCount:s.mapLayerRenderCount,
     renderedAircraftWorldScale:s.renderedAircraftWorldScale,
@@ -181,8 +182,7 @@ try {
         s.renderedAircraftWorldScale>0&&s.renderedAircraftWorldSpan>0&&s.cameraMapPitch>=minPitch);
     },{selectedMode:mode,minRenderCount:renderCountBefore},{timeout:15000,polling:100});
     const state = await readState();
-    if(state.externalCameraRenderer||
-       document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||
+    if(state.externalCameraRenderer||state.overlayActive||
        state.mapLayerRenderCount<=renderCountBefore||
        !(state.renderedAircraftWorldScale>0&&state.renderedAircraftWorldSpan>0)){
       throw new Error("Exterior camera "+mode+" left world-scale map rendering: "+JSON.stringify(state));
