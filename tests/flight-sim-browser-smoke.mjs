@@ -45,14 +45,24 @@ try {
   }
 
   await page.locator("#flightTab").click();
-  await page.locator("#cameraSelect").selectOption("close");
+  const inspectionModes = ["close","far","leftWing","rightWing","tail","nose","overhead","orbit","free"];
+  for (const mode of inspectionModes) {
+    await page.locator("#cameraSelect").selectOption(mode);
+    await page.waitForFunction(
+      () => document.querySelector("canvas.flight-3d-view")?.classList.contains("active"),
+      null,
+      { timeout: 10000 }
+    );
+    await page.waitForTimeout(90);
+  }
+  await page.locator("#cameraSelect").selectOption("cockpit");
   await page.waitForFunction(
-    () => document.querySelector("canvas.flight-3d-view")?.classList.contains("active"),
+    () => document.body.classList.contains("cockpit-active") &&
+      document.querySelector("canvas.flight-3d-view")?.classList.contains("active"),
     null,
     { timeout: 10000 }
   );
-  await page.locator("#cameraSelect").selectOption("cockpit");
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(650);
   // Cockpit mode intentionally hides the dock to maximise the view. Exit
   // through the persistent top-bar cockpit toggle, just as a player does.
   await page.locator("#cockpitToggle").click();
