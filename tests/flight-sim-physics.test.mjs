@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { computeAircraftForces, integrateAircraftState } from "../games/open-world/flight-physics.mjs";
-import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation } from "../games/open-world/flight-ground.mjs";
+import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum } from "../games/open-world/flight-ground.mjs";
 
 const config = {
  stallSpeed:22,criticalAoA:.28,wingArea:14.9,aspectRatio:6.9,
@@ -125,6 +125,17 @@ test("runway elevation interpolates from the low-end threshold coordinate",()=>{
  assert.equal(sampleRunwayElevation(runway,0,1000),110);
  assert.ok(Number.isNaN(sampleRunwayElevation(runway,40,500)),"outside the runway width must not use runway elevation");
  assert.ok(Number.isNaN(sampleRunwayElevation(runway,0,1200)),"beyond the far threshold must not use runway elevation");
+});
+test("a newly loaded terrain datum rebases parked aircraft but not airborne aircraft",()=>{
+ const grounded=reconcileGroundDatum(130,130,121,true);
+ assert.equal(grounded.groundAltitude,121);
+ assert.equal(grounded.altitude,121);
+ const airborne=reconcileGroundDatum(180,130,121,false);
+ assert.equal(airborne.groundAltitude,121);
+ assert.equal(airborne.altitude,180);
+ const missing=reconcileGroundDatum(180,130,NaN,true);
+ assert.equal(missing.groundAltitude,130);
+ assert.equal(missing.altitude,180);
 });
 test("three gear contact points define a zero-height runway datum",()=>{
  const points=[
