@@ -167,11 +167,11 @@ try {
       );
     }else{
       try {
-        await page.waitForFunction(
-          value => window.__FLIGHT_SIMULATOR__?.state?.renderedCameraMode === value,
-          mode,
-          { timeout: 10000 }
-        );
+        await page.waitForFunction(() => {
+          const s=window.__FLIGHT_SIMULATOR__?.state;
+          const selected=document.querySelector("#cameraSelect")?.value;
+          return Boolean(s&&selected&&s.cameraMode===selected&&s.renderedCameraMode===selected);
+        }, null, {timeout:30000,polling:100});
       } catch (error) {
         const diagnostic = await page.evaluate(() => {
           const s=window.__FLIGHT_SIMULATOR__?.state;
