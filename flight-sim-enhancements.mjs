@@ -231,6 +231,8 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const tmpPosition = new THREE.Vector3();
   const tmpTarget = new THREE.Vector3();
   const tmpUp = new THREE.Vector3();
+  const smoothedLookTarget = new THREE.Vector3();
+  let cameraPoseInitialized = false;
   const airportPanel = document.createElement("aside");
   const settingsPanel = document.createElement("aside");
   let selectedDeparture = null, selectedDestination = null, runwayIndex = new Map(), airportSearchIndex = null, airportIndexPromise = null, runwayDataReady = Promise.resolve(false);
@@ -809,11 +811,19 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       position = [Math.sin(yaw) * Math.cos(pitch) * distance, 1.4 + Math.sin(pitch) * distance, -Math.cos(yaw) * Math.cos(pitch) * distance];
       target = [0, .9, 0];
     }
-    camera.position.copy(localToWorld(group, position[0], position[1], position[2]));
+    tmpPosition.copy(localToWorld(group, position[0], position[1], position[2]));
     tmpTarget.copy(localToWorld(group, target[0], target[1], target[2]));
+    if (!cameraPoseInitialized) {
+      camera.position.copy(tmpPosition);
+      smoothedLookTarget.copy(tmpTarget);
+      cameraPoseInitialized = true;
+    } else {
+      camera.position.lerp(tmpPosition, .18);
+      smoothedLookTarget.lerp(tmpTarget, .18);
+    }
     tmpUp.set(up[0], up[1], up[2]).applyQuaternion(group.getWorldQuaternion(new THREE.Quaternion())).normalize();
     camera.up.copy(tmpUp);
-    camera.lookAt(tmpTarget);
+    camera.lookAt(smoothedLookTarget);
     camera.updateMatrixWorld(true);
   }
 
@@ -950,9 +960,15 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     overlay.classList.add("active");
     updateCameraForMode(group);
     updateCockpit();
+    const originalVisibility = group.children.map(child => [child, child.visible]);
     group.visible = true;
+    if (state.cameraMode === "cockpit" && cockpitRig?.group) {
+      // Hide the exterior shell/wing meshes while seated inside so they do not occlude the windshield view.
+      for (const child of group.children) child.visible = child === cockpitRig.group;
+    }
     renderer.clear();
     renderer.render(state.scene, camera);
+    for (const [child, visible] of originalVisibility) child.visible = visible;
     group.visible = false;
   }
 
