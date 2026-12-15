@@ -434,7 +434,7 @@ export function installFlightSimulator(map,maplibregl){
     if(state.stallAssist&&result?.stalled){state.pitchInput=Math.min(state.pitchInput,-.2);state.rollInput*=.94;}
     if(!previousGround&&state.onGround)setStatus("Touchdown · landing gear absorbed the contact; reduce throttle and brake smoothly.");
     else if(previousGround&&!state.onGround)setStatus("Liftoff · tyre contact unloaded as aerodynamic lift exceeded the supported weight.");
-    const surfaces={roll:state.rollInput,pitch:state.pitchInput,yaw:state.yawInput,flaps:state.flaps};
+    const surfaces={roll:state.rollInput,pitch:state.pitchInput,yaw:state.yawInput,steering:state.onGround?state.yawInput:0,flaps:state.flaps};
     state.wheelRotation+=state.groundSpeed*dt/.35;
     state.parts?.update(dt,{enginePower:state.enginePower,engineRunning:state.engineRunning,rpm:state.rpm,magnetos:state.magnetos>0,fuelValve:state.fuelValve,doorOpen:state.doorOpen,navLights:state.navLights,beaconLights:state.beaconLights,strobeLights:state.strobeLights,landingLights:state.landingLights,gearDown:state.gearDown,surfaces,wheelsRotation:state.wheelRotation,time:state.time,gearCompression:state.gearCompression,gearStaticCompression:state.gearStaticCompression});
     state.parts?.group.rotation.set(-state.pitch,state.heading,-state.bank,"YXZ");
