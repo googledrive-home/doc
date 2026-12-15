@@ -333,7 +333,7 @@ export function installFlightSimulator(map,maplibregl){
   }
 
   function getAirspeed(){return Number(state.airspeed)||0;}
-  function getGroundSpeed(){return Math.hypot(state.east,state.up,state.north);}
+  function getGroundSpeed(){return Math.hypot(state.east,state.north);}
 
   function updateHUD(){
     const speed=getAirspeed();
