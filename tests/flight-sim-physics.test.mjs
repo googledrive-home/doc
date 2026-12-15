@@ -124,6 +124,30 @@ test("three gear contact points define a zero-height runway datum",()=>{
  assert.ok(Math.abs(contact.moments.roll)<1e-6,"symmetric main gear should not roll the parked aircraft");
  assert.ok(Math.abs(contact.loadShares[2]-.155)<.01,"nose wheel should carry a smaller share than the main gear");
 });
+test("landing gear spring preload balances weight without altitude snapping",()=>{
+ const points=[{x:-.82,y:.28,z:-.65,radius:.28},{x:.82,y:.28,z:-.65,radius:.28},{x:0,y:.23,z:3.55,radius:.23}];
+ let altitude=500;
+ let velocity={x:0,y:0,z:0};
+ const attitude={pitch:0,bank:0,heading:0,pitchRate:0,bankRate:0,yawRate:0};
+ for(let step=0;step<120;step++){
+  const ground=solveLandingGearContact({contactPoints:points,mass:757,altitude,groundAltitude:500,verticalSpeed:velocity.y,velocity,dt:1/120});
+  const integrated=integrateAircraftState({velocity,...attitude},input({
+   velocity,position:{x:0,y:501.08,z:0},mass:757,onGround:ground.onGround,
+   groundForce:ground.groundForce,groundMoments:ground.moments
+  }),1/120);
+  velocity=integrated.state.velocity;
+  altitude+=velocity.y/120;
+ }
+ assert.ok(Math.abs(altitude-500)<1e-6,"static wheel springs should counter gravity at the actual contact datum");
+ assert.ok(Math.abs(velocity.y)<1e-9,"parked aircraft should not acquire vertical drift");
+});
+test("nose-wheel steering only produces yaw when the gear is loaded",()=>{
+ const points=[{x:-.82,y:.28,z:-.65,radius:.28},{x:.82,y:.28,z:-.65,radius:.28},{x:0,y:.23,z:3.55,radius:.23}];
+ const grounded=solveLandingGearContact({contactPoints:points,mass:757,altitude:500,groundAltitude:500,velocity:{x:0,y:0,z:6},steering:.6,wheelbase:3.15,dt:1/60});
+ const airborne=solveLandingGearContact({contactPoints:points,mass:757,altitude:501,groundAltitude:500,velocity:{x:0,y:0,z:6},steering:.6,wheelbase:3.15,supportLoad:0,dt:1/60});
+ assert.ok(grounded.moments.yaw>0);
+ assert.equal(airborne.moments.yaw,0);
+});
 test("landing gear generates a damped impact load without a teleport",()=>{
  const points=[{x:-.8,y:.28,z:-.65,radius:.28},{x:.8,y:.28,z:-.65,radius:.28},{x:0,y:.23,z:3.55,radius:.23}];
  const impact=solveLandingGearContact({contactPoints:points,mass:757,altitude:499.92,groundAltitude:500,verticalSpeed:-2,velocity:{x:0,y:-2,z:12},dt:1/60});
