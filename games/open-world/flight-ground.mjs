@@ -166,7 +166,8 @@ export function solveLandingGearContact(input){
  const worldTorque={x:0,y:0,z:0};
  const rightAxis=rotateLandingPoint({x:1,y:0,z:0},pitch,bank,heading);
  const forwardAxis=rotateLandingPoint({x:0,y:0,z:1},pitch,bank,heading);
- const cgX=Number(input.cgX)||0,cgZ=Number(input.cgZ)||0;
+ const cgX=Number(input.cgX)||0,cgY=Number(input.cgY)||0,cgZ=Number(input.cgZ)||0;
+ const rotatedCG=rotateLandingPoint({x:cgX,y:cgY,z:cgZ},pitch,bank,heading);
  const epsilon=.0005;
  for(let pointIndex=0;pointIndex<points.length;pointIndex++){
   const point=points[pointIndex];
@@ -190,7 +191,7 @@ export function solveLandingGearContact(input){
   const contactForce={x:0,y:normal,z:0};
   // Ground moments act about the aircraft centre of gravity, not the mesh
   // origin. The GLB origin is aft of the measured Cessna CG.
-  const wheelArm={x:rotated.x-cgX,y:rotated.y,z:rotated.z-cgZ};
+  const wheelArm={x:rotated.x-rotatedCG.x,y:rotated.y-rotatedCG.y,z:rotated.z-rotatedCG.z};
   const wheelTorque=cross(wheelArm,contactForce);
   worldTorque.x+=wheelTorque.x;worldTorque.y+=wheelTorque.y;worldTorque.z+=wheelTorque.z;
  }

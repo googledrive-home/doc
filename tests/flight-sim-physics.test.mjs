@@ -219,13 +219,15 @@ test("Cessna 152 contacts follow measured main tyres and a matching nose tyre",(
  const offset=getContactDatumOffset(gear.contactPoints);
  assert.ok(gear.contactPoints.every(p=>Math.abs(p.y-p.radius+offset)<.015),"all three tyre bottoms must share the ground datum");
  assert.ok(gear.cgZ>left.z&&gear.cgZ<nose.z);
- const grounded=solveLandingGearContact({
-  contactPoints:gear.contactPoints.map(p=>({...p,y:p.y+offset})),
-  mass:757,altitude:500,groundAltitude:500,cgZ:gear.cgZ,dt:1/60
- });
- assert.equal(grounded.contactCount,3);
- assert.ok(Math.abs(grounded.moments.pitch)<1e-4);
- assert.ok(Math.abs(grounded.moments.roll)<1e-4);
+ for(const heading of [0,Math.PI/2,160*Math.PI/180,Math.PI*1.5]){
+  const grounded=solveLandingGearContact({
+   contactPoints:gear.contactPoints.map(p=>({...p,y:p.y+offset})),
+   mass:757,altitude:500,groundAltitude:500,cgZ:gear.cgZ,heading,dt:1/60
+  });
+  assert.equal(grounded.contactCount,3);
+  assert.ok(Math.abs(grounded.moments.pitch)<1e-4,"CG-relative static pitch moment must remain zero at heading "+heading);
+  assert.ok(Math.abs(grounded.moments.roll)<1e-4,"CG-relative static roll moment must remain zero at heading "+heading);
+ }
 });
 test("three gear contact points define a zero-height runway datum",()=>{
  const points=[
