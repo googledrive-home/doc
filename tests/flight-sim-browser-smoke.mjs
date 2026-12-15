@@ -145,7 +145,10 @@ try {
     el.value = "55";
     el.dispatchEvent(new Event("input",{bubbles:true}));
   });
-  await page.waitForTimeout(1300);
+  await page.waitForFunction(() => {
+    const s=window.__FLIGHT_SIMULATOR__?.state;
+    return s?.enginePower>.48 && s?.groundSpeed>.8;
+  }, null, {timeout:30000});
   const groundRoll = await readState();
   if (!groundRoll.engineRunning || groundRoll.groundSpeed < 1 || groundRoll.parkingBrake) {
     throw new Error("Engine/throttle did not produce a runway ground roll: " + JSON.stringify(groundRoll));
@@ -173,7 +176,10 @@ try {
     s.lastTerrainSample=-Infinity;
   });
   const climbBefore=await readState();
-  await page.waitForTimeout(2200);
+  await page.waitForFunction(startAltitude => {
+    const current=window.__FLIGHT_SIMULATOR__?.state?.altitude;
+    return Number.isFinite(current)&&current>startAltitude+1;
+  }, climbBefore.altitude, {timeout:30000});
   const climbAfter=await readState();
   if (!(climbAfter.altitude > climbBefore.altitude+1)) {
     throw new Error("Positive pitch input failed to climb: before="+JSON.stringify(climbBefore)+" after="+JSON.stringify(climbAfter));
@@ -192,7 +198,10 @@ try {
     s.lastTerrainSample=-Infinity;
   });
   const descentBefore=await readState();
-  await page.waitForTimeout(1400);
+  await page.waitForFunction(startAltitude => {
+    const current=window.__FLIGHT_SIMULATOR__?.state?.altitude;
+    return Number.isFinite(current)&&current<startAltitude-1;
+  }, descentBefore.altitude, {timeout:30000});
   const descentAfter=await readState();
   if (!(descentAfter.altitude < descentBefore.altitude-1)) {
     throw new Error("Negative pitch input failed to descend: before="+JSON.stringify(descentBefore)+" after="+JSON.stringify(descentAfter));
