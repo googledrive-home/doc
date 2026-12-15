@@ -105,7 +105,7 @@ export function computeAircraftForces(input){
  const pitchMoment=inertia.pitch*(
   pitchInput*(cfg.pitchAcceleration??.78)*authority
   -pitchRate*2.45
-  -(angleOfAttack-alphaTrim)*.52
+  -(angleOfAttack-alphaTrim)*.52*authority
  );
  const rollMoment=inertia.roll*(
   rollInput*(cfg.rollAcceleration??.88)*authority
