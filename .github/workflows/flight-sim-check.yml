@@ -21,6 +21,7 @@ on:
       - "flight-sim-enhancements.mjs"
       - "flight-cessna152.mjs"
       - "games/open-world/flight-physics.mjs"
+      - "games/open-world/flight-ground.mjs"
       - "tests/flight-sim-physics.test.mjs"
       - ".github/workflows/flight-sim-check.yml"
 
@@ -113,7 +114,12 @@ jobs:
               'ArrowDown',
               'ArrowLeft',
               'ArrowRight',
-              'computeAircraftForces',
+              'integrateAircraftState',
+              'solveLandingGearContact',
+              'getContactDatumOffset',
+              'state.altitude+=state.up*dt;',
+              'state.airspeed=result?.airspeed||0',
+              'function getGroundSpeed()',
               'state.latitude+=state.north*dt/111320;',
               'exaggerated:true',
               'aerodrome-ground-surfaces',
@@ -126,9 +132,7 @@ jobs:
               'new maplibregl.NavigationControl',
               'new maplibregl.FullscreenControl',
               'function startEngine()',
-              'rotationSpeed=Math.max(19,spec.stallSpeed*1.05)',
               'aircraftPositionMarker',
-              'state.engineRunning&&nextSpeed>rotationSpeed',
           ]
           aircraft_required = [
               'Cessna 172 Skyhawk',
@@ -141,7 +145,7 @@ jobs:
               'makeFuselageGeometry',
               'parts.ailerons',
               'maxThrust: 2300',
-              'groundClearance: 0.32',
+              'cgHeight: 1.08',
           ]
           missing = [x for x in page_required if x not in page]
           missing += [x for x in runtime_required if x not in runtime]
@@ -168,6 +172,20 @@ jobs:
           missing += [x for x in enhancement_required if x not in enhancements]
           if missing:
               raise SystemExit("Missing simulator enhancement(s): " + ", ".join(missing))
+          if "groundClearance||.25" in runtime or "groundClearance||.42" in runtime:
+              raise SystemExit("Found hard-coded clearance snapping in the runtime.")
+          if "state.altitude=state.groundAltitude+(currentSpec().groundClearance" in runtime:
+              raise SystemExit("Aircraft altitude is still teleported to a fixed clearance.")
+          if "state.bankRate+=( (targetBank-state.bank)" in runtime or "state.pitchRate+=( (targetPitch-state.pitch)" in runtime:
+              raise SystemExit("Legacy attitude target animation is still active.")
+          ground = Path("games/open-world/flight-ground.mjs").read_text(encoding="utf-8")
+          physics = Path("games/open-world/flight-physics.mjs").read_text(encoding="utf-8")
+          for feature in ["solveLandingGearContact", "springRate", "damperRate", "frictionForce"]:
+              if feature not in ground:
+                  raise SystemExit("Landing gear solver missing: " + feature)
+          for feature in ["integrateAircraftState", "pitchMoment", "rollMoment", "yawMoment", "angleOfAttack", "sideslip"]:
+              if feature not in physics:
+                  raise SystemExit("Flight dynamics feature missing: " + feature)
 
           cockpit_required = [
               'DecompressionStream("gzip")',
