@@ -634,9 +634,13 @@ export function installFlightSimulator(map,maplibregl){
         state.renderedAircraftWorldSpan=(Number(state.parts.modelDimensionsMetres?.[0])||10.144836)*scale;
         state.mapLayerRenderCount=(state.mapLayerRenderCount||0)+1;
         modelTranslation.makeTranslation(mercator.x,mercator.y,mercator.z);
+        // Aircraft geometry is Y-up with its nose along +Z. MapLibre's
+        // Mercator world uses X=east, Y=south and Z=up. Rotate the aircraft
+        // frame into the map plane, then flip Mercator Y (not model Y) before
+        // applying the map view-projection matrix.
         modelRotation.makeRotationX(Math.PI/2);
-        modelScale.makeScale(scale,scale,scale);
-        modelOrigin.copy(modelTranslation).multiply(modelRotation).multiply(modelScale);
+        modelScale.makeScale(scale,-scale,scale);
+        modelOrigin.copy(modelTranslation).multiply(modelScale).multiply(modelRotation);
         state.camera.projectionMatrix.fromArray(matrix).multiply(modelOrigin);
         state.camera.projectionMatrixInverse.copy(state.camera.projectionMatrix).invert();
         state.camera.matrixWorld.identity();
