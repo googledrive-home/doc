@@ -68,6 +68,14 @@ jobs:
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
           node tests/flight-sim-browser-smoke.mjs
 
+      - name: Upload browser render captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flight-sim-browser-render-captures
+          path: test-results/*.png
+          if-no-files-found: warn
+
       - name: Check embedded page module syntax
         run: |
           python3 - <<'PY'
