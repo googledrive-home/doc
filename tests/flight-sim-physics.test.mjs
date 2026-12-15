@@ -141,6 +141,22 @@ test("three gear contact points define a zero-height runway datum",()=>{
  assert.ok(Math.abs(contact.moments.roll)<1e-6,"symmetric main gear should not roll the parked aircraft");
  assert.ok(Math.abs(contact.loadShares[2]-.155)<.01,"nose wheel should carry a smaller share than the main gear");
 });
+test("static gear moments remain zero at every heading",()=>{
+ const points=[
+  {x:-.82,y:.28,z:-.65,radius:.28},
+  {x:.82,y:.28,z:-.65,radius:.28},
+  {x:0,y:.23,z:3.55,radius:.23}
+ ];
+ for(const heading of [0,Math.PI/2,Math.PI*160/180,Math.PI*1.5]){
+  const contact=solveLandingGearContact({
+   contactPoints:points,mass:757,altitude:500,groundAltitude:500,
+   heading,dt:1/60
+  });
+  assert.ok(Math.abs(contact.moments.pitch)<1e-5,"parked pitch moment should not depend on compass heading");
+  assert.ok(Math.abs(contact.moments.roll)<1e-5,"parked roll moment should not depend on compass heading");
+ });
+});
+
 test("per-wheel terrain elevations produce independent wheel gaps",()=>{
  const points=[{x:-.82,y:.28,z:-.65,radius:.28},{x:.82,y:.28,z:-.65,radius:.28},{x:0,y:.23,z:3.55,radius:.23}];
  const contact=solveLandingGearContact({
