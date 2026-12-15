@@ -313,7 +313,7 @@ export function installFlightSimulator(map,maplibregl){
     state.parts.update(0,{enginePower:0,engineRunning:false,surfaces:{}});
     drawAircraftCards();updateHUD();
     setStatus(modelLoaded
-      ?`Cessna 152 ${nextParts.modelSource || "3D"} model loaded · battery, master, fuel and magnetos first; then hold START.`
+      ?`Cessna 152 ${nextParts.modelSource || "3D"} model loaded · press I to start; W/S throttle, A/D bank, ↑/↓ pitch and ←/→ rudder.`
       :"Emergency procedural Cessna 152 active · both supplied GLB paths and the legacy model failed to load.");
     map.triggerRepaint();
   }
@@ -489,7 +489,16 @@ export function installFlightSimulator(map,maplibregl){
       state.targetPitch=clamp(state.yokePitch+(keys.has("ArrowUp")?1:0)-(keys.has("ArrowDown")?1:0),-1,1);
     }
     state.targetYaw=(keys.has("ArrowRight")?1:0)-(keys.has("ArrowLeft")?1:0);
-    if(state.flightAssist){state.targetRoll=clamp(state.targetRoll,-.62,.62);state.targetPitch=clamp(state.targetPitch,-.7,.7);if(Math.abs(state.targetRoll)<.035)state.targetRoll=approach(state.targetRoll,0,1.8,dt);}
+    if(state.flightAssist){
+      // Keep keyboard and yoke deflections proportional rather than allowing
+      // a full key press to command an abrupt trainer-aircraft manoeuvre.
+      state.targetRoll=clamp(state.targetRoll,-.55,.55);
+      state.targetPitch=clamp(state.targetPitch,-.4,.4);
+      // A released roll input commands a gentle return to wings-level.
+      if(Math.abs(state.targetRoll)<.035){
+        state.targetRoll=clamp(-Math.sin(state.bank)*1.15,-.32,.32);
+      }
+    }
     state.pitchInput=approach(state.pitchInput,state.targetPitch,7.5,dt);
     state.rollInput=approach(state.rollInput,state.targetRoll,7.5,dt);
     state.yawInput=approach(state.yawInput,state.targetYaw,6.5,dt);

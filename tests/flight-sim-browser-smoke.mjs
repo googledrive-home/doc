@@ -35,7 +35,8 @@ const readState = () => page.evaluate(() => {
     parkingBrake:s.parkingBrake,cameraMode:s.cameraMode,renderedCameraMode:s.renderedCameraMode,
     cameraWorldPosition:s.cameraWorldPosition,cameraWorldTarget:s.cameraWorldTarget,
     textureAssets:s.parts?.textureAssets || [],textureStatus:s.parts?.textureStatus || "missing",
-    textureMeshBindings:s.parts?.textureMeshBindings || []
+    textureMeshBindings:s.parts?.textureMeshBindings || [],
+    flightAssist:s.flightAssist,stallAssist:s.stallAssist
   };
 });
 
@@ -100,8 +101,11 @@ try {
 
   // Check actual wheel contact and vertical datum, not just that the renderer exists.
   const groundStart = await readState();
-  if (!groundStart || !groundStart.onGround || groundStart.wheelContactCount < 2) {
+  if (!groundStart || !groundStart.onGround || groundStart.wheelContactCount < 3) {
     throw new Error("Aircraft did not settle onto its landing gear at startup: " + JSON.stringify(groundStart));
+  }
+  if (Math.abs(groundStart.pitch) > .08) {
+    throw new Error("The parked Cessna must sit level on all three gear points: " + JSON.stringify(groundStart));
   }
   if (Math.abs(groundStart.altitude-groundStart.groundAltitude) > .35 ||
       Math.abs(groundStart.agl-groundStart.cgHeight) > .35) {
@@ -109,6 +113,25 @@ try {
   }
   if (Math.abs(groundStart.verticalSpeed) > .25) {
     throw new Error("Parked aircraft has vertical drift: " + JSON.stringify(groundStart));
+  }
+
+  // Verify the real keyboard controls, rather than directly writing flight inputs.
+  if (!groundStart.flightAssist || !groundStart.stallAssist) {
+    throw new Error("New sessions must start with flight and stall assistance enabled.");
+  }
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.down("KeyD");
+  await page.waitForFunction(() => (window.__FLIGHT_SIMULATOR__?.state?.rollInput || 0) > .12, null, {timeout:5000});
+  await page.keyboard.up("KeyD");
+  await page.keyboard.down("ArrowUp");
+  await page.waitForFunction(() => (window.__FLIGHT_SIMULATOR__?.state?.pitchInput || 0) > .1, null, {timeout:5000});
+  await page.keyboard.up("ArrowUp");
+  await page.keyboard.down("ArrowRight");
+  await page.waitForFunction(() => (window.__FLIGHT_SIMULATOR__?.state?.yawInput || 0) > .1, null, {timeout:5000});
+  await page.keyboard.up("ArrowRight");
+  const keyboardState = await readState();
+  if (![keyboardState.rollInput,keyboardState.pitchInput,keyboardState.yawRate,keyboardState.pitch,keyboardState.bank].every(Number.isFinite)) {
+    throw new Error("Flight-control state did not remain finite after keyboard input: " + JSON.stringify(keyboardState));
   }
 
   // Exercise every inspection camera and make sure the camera pose actually changes.

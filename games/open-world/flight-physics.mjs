@@ -70,7 +70,12 @@ export function computeAircraftForces(input){
  const aspectRatio=Math.max(1,cfg.aspectRatio||6.9);
  const dynamicPressure=.5*density*airspeed*airspeed;
  const requiredLiftCoefficient=dynamicPressure>1?mass*9.80665/(dynamicPressure*wingArea):clMax*.92;
- const alphaTrim=clamp((requiredLiftCoefficient-cl0)/Math.max(1,clSlope),-.10,criticalAoA*.86);
+ // Do not chase an unattainable lift/trim target while parked, rolling slowly,
+ // or close to stall. That was adding an unsolicited nose-up moment on take-off.
+ const trimAvailable=!input.onGround&&airspeed>=stallSpeed*1.25;
+ const alphaTrim=trimAvailable
+  ?clamp((requiredLiftCoefficient-cl0)/Math.max(1,clSlope),-.10,criticalAoA*.86)
+  :0;
  const liftDirection=normalize(cross(velocityDirection,right));
  const liftAxis=length(liftDirection)>.5&&dot(liftDirection,up)<0?scale(liftDirection,-1):up;
  const lift=airspeed>.5?dynamicPressure*wingArea*liftCoefficient:0;
@@ -95,7 +100,7 @@ export function computeAircraftForces(input){
 
  const inertia=calculateAircraftInertia(mass,cfg);
  const referenceQ=.5*1.225*stallSpeed*stallSpeed;
- const authority=clamp(dynamicPressure/Math.max(10,referenceQ),.025,3.2);
+ const authority=clamp(dynamicPressure/Math.max(10,referenceQ),.025,1.5);
  const pitchInput=clamp(input.pitchInput||0,-1,1);
  const rollInput=clamp(input.rollInput||0,-1,1);
  const yawInput=clamp(input.yawInput||0,-1,1);
@@ -104,29 +109,30 @@ export function computeAircraftForces(input){
  // Moments are returned both as body-axis scalars and as a world-space vector.
  // Scalar signs are defined so positive input increases the matching state angle.
  const pitchMoment=inertia.pitch*(
-  pitchInput*(cfg.pitchAcceleration??.78)*authority
-  -pitchRate*2.45
-  -(angleOfAttack-alphaTrim)*.52*authority
+  pitchInput*(cfg.pitchAcceleration??.78)*.55*authority
+  -pitchRate*2.8
+  -(trimAvailable?angleOfAttack-alphaTrim:0)*.82*authority
  );
  const rollMoment=inertia.roll*(
-  rollInput*(cfg.rollAcceleration??.88)*authority
-  -rollRate*2.6
-  -Math.sin(bank)*.10
+  rollInput*(cfg.rollAcceleration??.88)*.72*authority
+  -rollRate*3.1
+  -Math.sin(bank)*.24*authority
  );
  // Weathercock stability must turn the nose INTO the relative flight path.
  // Here sideslip is defined from aircraft velocity relative to the air mass;
  // a positive side-speed means the nose is left of the path and requires
  // positive yaw, not negative yaw. The old sign amplified slip into a spin.
  const yawMoment=inertia.yaw*(
-  yawInput*(cfg.yawAcceleration??.17)*authority
-  -yawRate*2.35
-  +sideslip*.82
+  yawInput*(cfg.yawAcceleration??.17)*.75*authority
+  -yawRate*2.8
+  +sideslip*1.05
  );
  const torque=add(add(scale(right,-pitchMoment),scale(forward,-rollMoment)),scale(up,yawMoment));
  return {
   force,torque,pitchMoment,rollMoment,yawMoment,inertia,
   airspeed,groundspeed:Math.hypot(input.velocity.x,input.velocity.z),altitude,density,dynamicPressure,
   angleOfAttack,sideslip,lift,drag,thrust,liftCoefficient,dragCoefficient,
+  controlAuthority:authority,alphaTrim,trimAvailable,
   stalled,groundEffect,
   stallWarning:Boolean(!input.onGround&&airspeed>4&&(stalled||angleOfAttack>criticalAoA*.78||airspeed<stallSpeed*1.12))
  };

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { computeAircraftForces, integrateAircraftState, getAircraftAxes } from "../games/open-world/flight-physics.mjs";
-import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum } from "../games/open-world/flight-ground.mjs";
+import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum, createTricycleContactPoints } from "../games/open-world/flight-ground.mjs";
 
 const config = {
  stallSpeed:22,criticalAoA:.28,wingArea:14.9,aspectRatio:6.9,
@@ -51,6 +51,36 @@ test("groundspeed excludes vertical climb and descent speed",()=>{
  const result=computeAircraftForces(input({velocity:{x:0,y:12,z:30}}));
  assert.equal(result.groundspeed,30);
  assert.ok(result.airspeed>result.groundspeed);
+});
+test("runway roll and near-stall speed do not trigger automatic nose-up trim",()=>{
+ for(const speed of [0,12,22,26]){
+  const runway=computeAircraftForces(input({velocity:{x:0,y:0,z:speed},onGround:true}));
+  assert.ok(Math.abs(runway.pitchMoment)<1e-6,"runway roll must not pitch the nose by itself at "+speed+" m/s");
+ }
+ const slowAirborne=computeAircraftForces(input({velocity:{x:0,y:0,z:22},onGround:false}));
+ assert.equal(slowAirborne.trimAvailable,false);
+ assert.equal(slowAirborne.alphaTrim,0);
+});
+test("control authority is capped above normal trainer flying speeds",()=>{
+ const approach=computeAircraftForces(input({velocity:{x:0,y:0,z:22}}));
+ const cruise=computeAircraftForces(input({velocity:{x:0,y:0,z:40}}));
+ const fast=computeAircraftForces(input({velocity:{x:0,y:0,z:100}}));
+ assert.ok(cruise.controlAuthority<=1.5);
+ assert.equal(fast.controlAuthority,cruise.controlAuthority);
+ assert.ok(approach.controlAuthority<cruise.controlAuthority);
+});
+test("full control input produces a bounded Cessna attitude response",()=>{
+ let state={velocity:{x:0,y:0,z:45},pitch:0,bank:0,heading:0,pitchRate:0,bankRate:0,yawRate:0};
+ for(let step=0;step<60;step++){
+  state=integrateAircraftState(state,input({
+   velocity:state.velocity,position:{x:0,y:100,z:0},
+   pitchInput:1,rollInput:1,yawInput:0
+  }),1/60).state;
+ }
+ assert.ok(Math.abs(state.bank)<.3,"one second of full roll input should not snap the trainer into a steep bank");
+ assert.ok(Math.abs(state.pitch)<.25,"one second of full pitch input should remain recoverable");
+ assert.ok(Math.abs(state.bankRate)<.5,"roll rate should remain bounded after a full control input");
+ assert.ok(Math.abs(state.pitchRate)<.5,"pitch rate should remain bounded after a full control input");
 });
 test("control inputs generate finite aerodynamic moments",()=>{
  const result=computeAircraftForces(input({velocity:{x:0,y:0,z:32},pitchInput:.7,rollInput:-.8,yawInput:.35}));
@@ -156,6 +186,24 @@ test("a newly loaded terrain datum rebases parked aircraft but not airborne airc
  const missing=reconcileGroundDatum(180,130,NaN,true);
  assert.equal(missing.groundAltitude,130);
  assert.equal(missing.altitude,180);
+});
+test("bounds-derived Cessna gear straddles the CG and balances a parked aircraft",()=>{
+ const points=createTricycleContactPoints({
+  min:{x:-5.072,y:-.0005,z:-3.696},
+  max:{x:5.072,y:2.557,z:3.697}
+ });
+ assert.equal(points.length,3);
+ assert.ok(points[0].x<0&&points[1].x>0);
+ assert.ok(points[0].z<0,"main gear must sit aft of the CG");
+ assert.ok(points[2].z>0,"nose gear must sit forward of the CG");
+ const offset=getContactDatumOffset(points);
+ const groundedPoints=points.map(point=>({...point,y:point.y+offset}));
+ const ground=solveLandingGearContact({
+  contactPoints:groundedPoints,mass:757,altitude:500,groundAltitude:500,dt:1/60
+ });
+ assert.equal(ground.contactCount,3,"all three wheels must support a parked aircraft");
+ assert.ok(Math.abs(ground.moments.pitch)<1e-5,"static gear geometry must not pitch the parked aircraft");
+ assert.ok(Math.abs(ground.moments.roll)<1e-5,"symmetric main gear must not roll the parked aircraft");
 });
 test("three gear contact points define a zero-height runway datum",()=>{
  const points=[

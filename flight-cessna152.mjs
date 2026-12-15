@@ -1,6 +1,7 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { aircraftCatalog } from "./flight-aircraft.mjs";
+import { createTricycleContactPoints } from "./games/open-world/flight-ground.mjs";
 
 const MODEL_PARTS = [1,2,3,4].map(index =>
   new URL("./assets/aircraft/cessna-152/model.obj.gz.part-" + index, import.meta.url)
@@ -499,23 +500,13 @@ export async function loadCessna152() {
     });
   });
 
-  // The supplied asset has no named wheel nodes or verified contact-point
-  // metadata. Preserve the existing bounds-based fallback until the source
-  // model's attachment points can be authored and measured in Blender.
-  if (contactPoints.length < 2) {
+  // The supplied GLB contains material groups but no named wheel nodes.
+  // Use bounds-derived points that straddle the CG until authored gear
+  // attachment metadata is available; unverified mesh bounds are not contacts.
+  if (contactPoints.length < 3) {
     const bounds = new THREE.Box3().setFromObject(mesh);
-    const size = bounds.getSize(new THREE.Vector3());
-    const minY = bounds.min.y;
-    const radius = .10;
-    const mainZ = bounds.min.z + size.z * .54;
-    const noseZ = bounds.min.z + size.z * .84;
-    const halfTrack = Math.max(.28, size.x * .12);
     contactPoints.length = 0;
-    contactPoints.push(
-      { x: -halfTrack, y: minY + radius, z: mainZ, radius },
-      { x: halfTrack, y: minY + radius, z: mainZ, radius },
-      { x: 0, y: minY + radius, z: noseZ, radius }
-    );
+    contactPoints.push(...createTricycleContactPoints(bounds));
   }
 
   return {

@@ -6,6 +6,32 @@ const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
 const cross=(a,b)=>({x:a.y*b.z-a.z*b.y,y:a.z*b.x-a.x*b.z,z:a.x*b.y-a.y*b.x});
 const length=a=>Math.hypot(a.x,a.y,a.z);
 
+/**
+ * Build a stable tricycle-gear triangle for the supplied Cessna mesh bounds.
+ * The GLB has no wheel nodes, so guessing wheel points from absent node names
+ * put both main wheels ahead of the CG and made the aircraft rotate nose-up
+ * while parked. These positions follow the Cessna's source-space gear layout:
+ * main gear just aft of the CG, nose gear near the forward end.
+ */
+export function createTricycleContactPoints(bounds,radius=.10){
+ const min=bounds?.min,max=bounds?.max;
+ if(!min||!max||![min.x,min.y,min.z,max.x,max.y,max.z].every(Number.isFinite)){
+  throw new TypeError("Finite aircraft bounds are required for tricycle gear contact points.");
+ }
+ const sizeX=max.x-min.x,sizeZ=max.z-min.z;
+ if(sizeX<=0||sizeZ<=1)throw new RangeError("Aircraft bounds are too small for landing gear placement.");
+ const wheelRadius=Math.max(.05,Number(radius)||.10);
+ const wheelY=min.y+wheelRadius;
+ const halfTrack=Math.max(.28,sizeX*.08);
+ const mainZ=min.z+sizeZ*.414;
+ const noseZ=min.z+sizeZ*.91;
+ return [
+  {x:-halfTrack,y:wheelY,z:mainZ,radius:wheelRadius},
+  {x:halfTrack,y:wheelY,z:mainZ,radius:wheelRadius},
+  {x:0,y:wheelY,z:noseZ,radius:wheelRadius}
+ ];
+}
+
 function calculateWheelLoadShares(points,cgZ=0){
  const shares=Array(points.length).fill(1/Math.max(1,points.length));
  if(points.length!==3)return shares;
