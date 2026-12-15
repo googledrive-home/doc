@@ -905,11 +905,11 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (mode === "cockpit") {
       const yaw = radians(state.cameraLookYaw || 0);
       const pitch = radians(state.cameraLookPitch || 0);
-      position = [0, 1.58, .15];
+      position = [0, 1.54, 1.05];
       target = [
-        Math.sin(yaw) * Math.cos(pitch) * 6,
-        1.58 + Math.sin(pitch) * 6,
-        .15 + Math.cos(yaw) * Math.cos(pitch) * 6
+        Math.sin(yaw) * Math.cos(pitch) * 5,
+        1.54 + Math.sin(pitch) * 5,
+        1.05 + Math.cos(yaw) * Math.cos(pitch) * 5
       ];
     } else if (mode === "close") { position = [0, 2.4, -9]; target = [0, 1.15, 0]; }
     else if (mode === "far") { position = [0, 5.2, -22]; target = [0, 1.0, 0]; }
