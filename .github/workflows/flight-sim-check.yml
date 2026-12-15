@@ -11,6 +11,7 @@ on:
       - "games/open-world/flight-physics.mjs"
       - "games/open-world/flight-ground.mjs"
       - "tests/flight-sim-physics.test.mjs"
+      - "tests/flight-sim-browser-smoke.mjs"
       - ".github/workflows/flight-sim-check.yml"
   push:
     branches: [main]
@@ -52,6 +53,18 @@ jobs:
 
       - name: Test flight physics
         run: node --test tests/flight-sim-physics.test.mjs
+
+      - name: Install Chromium for browser smoke test
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run headless browser smoke test
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/flight-sim-http.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          node tests/flight-sim-browser-smoke.mjs
 
       - name: Check embedded page module syntax
         run: |
