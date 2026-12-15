@@ -105,9 +105,48 @@ function make3DCockpit(group) {
   const interactables = [];
   const instruments = [];
 
+  // A true interior shell: floor, roof, structural sides, firewall and rear bulkhead.
+  addBox(cockpit, 1.12, .085, 3.62, 0, .57, .30, leather, "Cockpit floor");
+  addBox(cockpit, 1.12, .07, 2.75, 0, 2.15, .38, leather, "Cabin roof");
+  addBox(cockpit, .08, .62, 3.30, -.56, .88, .27, panel, "Left lower cabin wall");
+  addBox(cockpit, .08, .62, 3.30, .56, .88, .27, panel, "Right lower cabin wall");
+  addBox(cockpit, .075, .14, 2.95, -.56, 2.01, .32, trim, "Left roof rail");
+  addBox(cockpit, .075, .14, 2.95, .56, 2.01, .32, trim, "Right roof rail");
+  addBox(cockpit, 1.10, 1.42, .075, 0, 1.32, -1.39, panel, "Rear cabin bulkhead");
+  addBox(cockpit, 1.10, 1.52, .085, 0, 1.30, 2.22, panel, "Forward firewall");
+  addBox(cockpit, .035, .05, 2.88, 0, 2.10, .32, trim, "Roof centre bow");
+  // Window-opening frames and two hinged cabin doors, with distinct glazing.
+  const doorPivots = [];
+  for (const side of [-1, 1]) {
+    const doorPivot = new THREE.Group();
+    doorPivot.name = (side < 0 ? "Left" : "Right") + " cabin door hinge";
+    doorPivot.position.set(side * .55, .62, 1.34);
+    cockpit.add(doorPivot);
+    addBox(doorPivot, .055, .48, .92, side * .025, .28, -.48, leather, "Door lower panel");
+    addBox(doorPivot, .055, .055, 1.00, side * .025, .98, -.48, trim, "Door upper frame");
+    addBox(doorPivot, .055, .97, .06, side * .025, .62, -.96, trim, "Door rear post");
+    addBox(doorPivot, .055, .97, .06, side * .025, .62, 0, trim, "Door hinge post");
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(.82, .39), glass);
+    pane.position.set(side * .056, .75, -.48);
+    pane.rotation.y = side * Math.PI / 2;
+    doorPivot.add(pane);
+    const seal = new THREE.Mesh(new THREE.BoxGeometry(.018, .40, .84), trim);
+    seal.position.set(side * .065, .75, -.48);
+    doorPivot.add(seal);
+    const handle = new THREE.Mesh(new THREE.SphereGeometry(.045, 12, 8), switchMetal);
+    handle.position.set(side * .09, .51, -.83);
+    handle.userData.action = "doorOpen";
+    doorPivot.add(handle);
+    interactables.push(handle);
+    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(.025, .025, .22, 10), switchMetal);
+    hinge.position.set(0, .75, -.035);
+    doorPivot.add(hinge);
+    doorPivots.push({ pivot: doorPivot, side });
+  }
+
   // Glare shield, instrument fascia and lower centre console.
   addBox(cockpit, 1.24, .13, .24, 0, 1.46, 2.02, black, "Glare shield");
-  addBox(cockpit, 1.20, .34, .13, 0, 1.23, 2.06, panel, "Instrument panel");
+  addBox(cockpit, 1.20, .58, .13, 0, 1.23, 2.06, panel, "Instrument panel");
   addBox(cockpit, .36, .36, .38, .23, .91, 1.67, panel, "Centre console");
   addBox(cockpit, .04, .55, .035, -.59, 1.77, 2.33, trim, "Left windshield post");
   addBox(cockpit, .04, .55, .035, .59, 1.77, 2.33, trim, "Right windshield post");
@@ -129,12 +168,16 @@ function make3DCockpit(group) {
   }
 
   const gaugeSpecs = [
-    [-.43, 1.28, "ASI", 0, 160],
-    [-.25, 1.28, "ALT", 0, 10000],
-    [-.07, 1.28, "VSI", -2000, 2000],
-    [.11, 1.28, "HDG", 0, 360],
-    [.29, 1.28, "RPM", 0, 3000],
-    [.47, 1.28, "FUEL", 0, 100]
+    [-.43, 1.37, "ASI", 0, 160],
+    [-.25, 1.37, "ALT", 0, 10000],
+    [-.07, 1.37, "VSI", -2000, 2000],
+    [.11, 1.37, "HDG", 0, 360],
+    [.29, 1.37, "RPM", 0, 3000],
+    [.47, 1.37, "FUEL", 0, 100],
+    [-.32, 1.08, "AOA", -10, 30],
+    [-.10, 1.08, "GS", 0, 160],
+    [.12, 1.08, "TURN", -6, 6],
+    [.34, 1.08, "PITCH", -30, 30]
   ];
   for (const spec of gaugeSpecs) instruments.push(buildInstrument(cockpit, spec[0], spec[1], 2.145, spec[2], spec[3], spec[4]));
 
@@ -200,12 +243,17 @@ function make3DCockpit(group) {
     interactables.push(button);
   }
 
-  // Rudder pedals are visible in the footwell.
+  // Separate toe-brake/rudder pedals pivot in the footwell.
+  const pedals = [];
   for (const side of [-1, 1]) {
-    const pedal = addBox(cockpit, .18, .06, .08, side * .22, .55, 2.16, black, "Rudder pedal");
+    const pedalPivot = new THREE.Group();
+    pedalPivot.position.set(side * .22, .60, 2.08);
+    cockpit.add(pedalPivot);
+    const pedal = addBox(pedalPivot, .18, .06, .08, 0, 0, .08, black, "Rudder pedal");
     pedal.rotation.x = -.18;
+    pedals.push({ pivot: pedalPivot, side });
   }
-  return { group: cockpit, instruments, yoke, throttleLever, mixtureLever, flapLever, interactables };
+  return { group: cockpit, instruments, yoke, pedals, doorPivots, throttleLever, mixtureLever, flapLever, interactables };
 }
 
 export function installFlightSimEnhancements(map, maplibregl, simulator) {
@@ -967,19 +1015,25 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
 
   function updateCockpit() {
     if (!cockpitRig || !state.parts?.group) return;
-    cockpitRig.yoke.rotation.z = -(state.yokeRoll || 0) * .48;
-    cockpitRig.yoke.rotation.x = (state.yokePitch || 0) * .24;
+    cockpitRig.yoke.rotation.z = -(state.rollInput || 0) * .48;
+    cockpitRig.yoke.rotation.x = (state.pitchInput || 0) * .24;
+    for (const item of cockpitRig.pedals || []) item.pivot.rotation.x = (state.yawInput || 0) * item.side * .22;
+    for (const item of cockpitRig.doorPivots || []) item.pivot.rotation.y = state.doorOpen ? -item.side * .92 : 0;
     cockpitRig.throttleLever.rotation.z = (state.throttleTarget - .5) * .8;
     cockpitRig.mixtureLever.rotation.z = (state.mixture - .5) * .8;
     cockpitRig.flapLever.rotation.z = (state.flaps - .5) * .7;
     const agl = Math.max(0, state.altitude - state.groundAltitude);
     const values = [
       state.airspeed * 1.943844,
-      agl * 3.28084,
+      state.altitude * 3.28084,
       state.verticalSpeed * 196.85,
       (state.heading * 180 / Math.PI + 360) % 360,
       state.rpm,
-      state.fuelRemaining == null ? 100 : state.fuelRemaining
+      state.fuelRemaining == null ? 100 : state.fuelRemaining,
+      state.angleOfAttack * 180 / Math.PI,
+      (state.groundSpeed || 0) * 1.943844,
+      (state.yawRate || 0) * 180 / Math.PI,
+      state.pitch * 180 / Math.PI
     ];
     cockpitRig.instruments.forEach((item, index) => {
       const fraction = clamp((values[index] - item.min) / Math.max(1, item.max - item.min), 0, 1);
