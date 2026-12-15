@@ -502,7 +502,11 @@ export function createAircraft(type = "cessna172") {
   parts.spec = aircraftCatalog[key] || aircraftCatalog.boeing737;
   parts.type = key;
   parts.gearBlend = 1;
-  parts.gearHomeY = (parts.wheels || []).map(wheel => wheel.position.y);\n  parts.contactPoints = (parts.wheels || []).map(wheel => ({\n    x: wheel.position.x, y: wheel.position.y, z: wheel.position.z, radius: wheel.userData.contactRadius || .1\n  }));\n  parts.contactPoints.sort((a,b) => a.z - b.z);
+  parts.gearHomeY = (parts.wheels || []).map(wheel => wheel.position.y);
+  parts.contactPoints = (parts.wheels || []).map(wheel => ({
+    x: wheel.position.x, y: wheel.position.y, z: wheel.position.z, radius: wheel.userData.contactRadius || .1
+  }));
+  parts.contactPoints.sort((a,b) => a.z - b.z);
   parts.update = (delta, state = {}) => {
     const dt = Math.max(0, Math.min(.06, delta || 0));
     const enginePower = state.engineRunning === false ? 0 : (state.enginePower || 0);
