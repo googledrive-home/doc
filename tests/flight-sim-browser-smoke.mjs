@@ -166,11 +166,27 @@ try {
         {timeout:10000}
       );
     }else{
-      await page.waitForFunction(
-        value => window.__FLIGHT_SIMULATOR__?.state?.renderedCameraMode === value,
-        mode,
-        { timeout: 10000 }
-      );
+      try {
+        await page.waitForFunction(
+          value => window.__FLIGHT_SIMULATOR__?.state?.renderedCameraMode === value,
+          mode,
+          { timeout: 10000 }
+        );
+      } catch (error) {
+        const diagnostic = await page.evaluate(() => {
+          const s=window.__FLIGHT_SIMULATOR__?.state;
+          return {
+            cameraSelect:document.querySelector("#cameraSelect")?.value||null,
+            overlayActive:document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false,
+            externalCameraRenderer:s?.externalCameraRenderer,
+            cameraMode:s?.cameraMode,
+            renderedCameraMode:s?.renderedCameraMode,
+            cameraWorldPosition:s?.cameraWorldPosition,
+            cameraWorldTarget:s?.cameraWorldTarget
+          };
+        });
+        throw new Error("Camera transition to "+mode+" did not render within 10 seconds. State: "+JSON.stringify(diagnostic)+". Original: "+error.message);
+      }
     }
     const state = await readState();
     if (mode === "orbit") {
