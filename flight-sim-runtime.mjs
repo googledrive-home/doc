@@ -652,9 +652,12 @@ export function installFlightSimulator(map,maplibregl){
         state.camera.matrixWorldInverse.identity();
         state.parts.group.visible=true;
         state.parts.group.updateMatrixWorld(true);
-        const localBounds=new THREE.Box3().setFromObject(state.parts.group);
-        const localCentre=localBounds.getCenter(new THREE.Vector3());
-        const projectedCentre=localCentre.clone().applyMatrix4(state.parts.group.matrixWorld).project(state.camera);
+        // Project a known local CG point. Box3.setFromObject returns a
+        // world-space box, so applying group.matrixWorld to its centre again
+        // would transform the point twice and report a false off-screen value.
+        const projectedCentre=new THREE.Vector3(0,1.08,0)
+          .applyMatrix4(state.parts.group.matrixWorld)
+          .project(state.camera);
         state.renderedAircraftNdc={x:projectedCentre.x,y:projectedCentre.y,z:projectedCentre.z};
         if(new URLSearchParams(window.location.search).get("test")==="1"){
           if(!state.renderProbe){
