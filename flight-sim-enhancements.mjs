@@ -509,7 +509,8 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
           headingKnown: Number.isFinite(heading),
           lat: Number.isFinite(lat) ? lat : NaN, lon: Number.isFinite(lon) ? lon : NaN,
           surface: row.surface || "unknown", ident: [row.le_ident, row.he_ident].filter(Boolean).join(" / "),
-          widthFt: Number(row.width_ft) || 0
+          widthFt: Number(row.width_ft) || 0,
+          elevationFt: Number(row.le_elevation_ft ?? row.elevation_ft ?? row.elevation_ft_msl)
         });
       }
     } catch (error) {
@@ -544,8 +545,15 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       altitude = Number(state.groundAltitude) || 0;
       description += " · elevation unavailable; retained current ground elevation as a safe fallback";
     }
-    state.groundAltitude = altitude;
-    state.altitude = state.groundAltitude + clearance;
+    const runwayElevationFt = runway && Number.isFinite(runway.elevationFt) ? runway.elevationFt : airport.elevationFt;
+    const elevationM = Number.isFinite(runwayElevationFt) ? runwayElevationFt * .3048 : altitude;
+    state.runwaySurface = runway ? {
+      latitude: runway.lat, longitude: runway.lon, heading: radians(runway.heading),
+      lengthMetres: runway.lengthFt * .3048, widthMetres: Math.max(18, runway.widthFt || 100) * .3048,
+      elevationM
+    } : null;
+    state.groundAltitude = elevationM;
+    state.altitude = state.groundAltitude;
     state.heading = heading;
     state.east = 0; state.up = 0; state.north = 0;
     state.pitch = 0; state.bank = 0;
