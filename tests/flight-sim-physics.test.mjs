@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeAircraftForces, integrateAircraftState } from "../games/open-world/flight-physics.mjs";
-import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation } from "../games/open-world/flight-ground.mjs";
+import { computeAircraftForces, integrateAircraftState, getAircraftAxes } from "../games/open-world/flight-physics.mjs";
+import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum } from "../games/open-world/flight-ground.mjs";
 
 const config = {
  stallSpeed:22,criticalAoA:.28,wingArea:14.9,aspectRatio:6.9,
@@ -58,6 +58,34 @@ test("control inputs generate finite aerodynamic moments",()=>{
  assert.ok(result.yawMoment>0);
  for(const axis of ["x","y","z"])assert.ok(Number.isFinite(result.torque[axis]));
 });
+test("weathercock stability yaws the nose toward the flight path instead of diverging",()=>{
+ const rightSlip=computeAircraftForces(input({velocity:{x:8,y:0,z:25}}));
+ const leftSlip=computeAircraftForces(input({velocity:{x:-8,y:0,z:25}}));
+ assert.ok(rightSlip.sideslip>0);
+ assert.ok(leftSlip.sideslip<0);
+ assert.ok(rightSlip.yawMoment>0,"rightward path slip should yaw the nose right toward the path");
+ assert.ok(leftSlip.yawMoment<0,"leftward path slip should yaw the nose left toward the path");
+});
+test("uncommanded sideslip damps instead of building a yaw spin",()=>{
+ let state={velocity:{x:8,y:0,z:25},pitch:0,bank:0,heading:0,pitchRate:0,bankRate:0,yawRate:0};
+ const initial=computeAircraftForces(input({velocity:state.velocity}));
+ let maximumYawRate=0;
+ for(let step=0;step<360;step++){
+  const tick=integrateAircraftState(state,input({
+   velocity:state.velocity,position:{x:0,y:100,z:0},throttle:0,
+   pitchInput:0,rollInput:0,yawInput:0
+  }),1/60);
+  state=tick.state;
+  maximumYawRate=Math.max(maximumYawRate,Math.abs(state.yawRate));
+ }
+ const finalAxes=getAircraftAxes(state.pitch,state.bank,state.heading);
+ const final=computeAircraftForces(input({
+  velocity:state.velocity,position:{x:0,y:100,z:0},onGround:false,...finalAxes
+ }));
+ assert.ok(maximumYawRate<.7,"yaw rate must remain damped rather than racing into a spin");
+ assert.ok(Math.abs(final.sideslip)<Math.abs(initial.sideslip),"weathercock stability should reduce the initial sideslip");
+});
+
 test("pitch torque is integrated into the aircraft attitude, not just displayed",()=>{
  const state={velocity:{x:0,y:0,z:30},pitch:0,bank:0,heading:0,pitchRate:0,bankRate:0,yawRate:0};
  const result=integrateAircraftState(state,input({pitchInput:.7}),.5);
@@ -109,13 +137,24 @@ test("a trimmed Cessna configuration can remain approximately level",()=>{
  }
  assert.ok(Math.abs(altitude)<2,"near-trim flight should not create an arbitrary climb or dive");
 });
-test("runway elevation interpolates between threshold elevations around its midpoint",()=>{
+test("runway elevation interpolates from the low-end threshold coordinate",()=>{
  const runway={heading:0,lengthMetres:1000,widthMetres:30,elevationM:100,farElevationM:110};
- assert.equal(sampleRunwayElevation(runway,0,-500),100);
- assert.equal(sampleRunwayElevation(runway,0,0),105);
- assert.equal(sampleRunwayElevation(runway,0,500),110);
- assert.ok(Number.isNaN(sampleRunwayElevation(runway,40,0)),"outside the runway width must not use runway elevation");
- assert.ok(Number.isNaN(sampleRunwayElevation(runway,0,600)),"outside the runway length must not use runway elevation");
+ assert.equal(sampleRunwayElevation(runway,0,0),100);
+ assert.equal(sampleRunwayElevation(runway,0,500),105);
+ assert.equal(sampleRunwayElevation(runway,0,1000),110);
+ assert.ok(Number.isNaN(sampleRunwayElevation(runway,40,500)),"outside the runway width must not use runway elevation");
+ assert.ok(Number.isNaN(sampleRunwayElevation(runway,0,1200)),"beyond the far threshold must not use runway elevation");
+});
+test("a newly loaded terrain datum rebases parked aircraft but not airborne aircraft",()=>{
+ const grounded=reconcileGroundDatum(130,130,121,true);
+ assert.equal(grounded.groundAltitude,121);
+ assert.equal(grounded.altitude,121);
+ const airborne=reconcileGroundDatum(180,130,121,false);
+ assert.equal(airborne.groundAltitude,121);
+ assert.equal(airborne.altitude,180);
+ const missing=reconcileGroundDatum(180,130,NaN,true);
+ assert.equal(missing.groundAltitude,130);
+ assert.equal(missing.altitude,180);
 });
 test("three gear contact points define a zero-height runway datum",()=>{
  const points=[
@@ -132,6 +171,22 @@ test("three gear contact points define a zero-height runway datum",()=>{
  assert.ok(Math.abs(contact.moments.roll)<1e-6,"symmetric main gear should not roll the parked aircraft");
  assert.ok(Math.abs(contact.loadShares[2]-.155)<.01,"nose wheel should carry a smaller share than the main gear");
 });
+test("static gear moments remain zero at every heading",()=>{
+ const points=[
+  {x:-.82,y:.28,z:-.65,radius:.28},
+  {x:.82,y:.28,z:-.65,radius:.28},
+  {x:0,y:.23,z:3.55,radius:.23}
+ ];
+ for(const heading of [0,Math.PI/2,Math.PI*160/180,Math.PI*1.5]){
+  const contact=solveLandingGearContact({
+   contactPoints:points,mass:757,altitude:500,groundAltitude:500,
+   heading,dt:1/60
+  });
+  assert.ok(Math.abs(contact.moments.pitch)<1e-5,"parked pitch moment should not depend on compass heading");
+  assert.ok(Math.abs(contact.moments.roll)<1e-5,"parked roll moment should not depend on compass heading");
+ }
+});
+
 test("per-wheel terrain elevations produce independent wheel gaps",()=>{
  const points=[{x:-.82,y:.28,z:-.65,radius:.28},{x:.82,y:.28,z:-.65,radius:.28},{x:0,y:.23,z:3.55,radius:.23}];
  const contact=solveLandingGearContact({

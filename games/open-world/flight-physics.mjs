@@ -113,10 +113,14 @@ export function computeAircraftForces(input){
   -rollRate*2.6
   -Math.sin(bank)*.10
  );
+ // Weathercock stability must turn the nose INTO the relative flight path.
+ // Here sideslip is defined from aircraft velocity relative to the air mass;
+ // a positive side-speed means the nose is left of the path and requires
+ // positive yaw, not negative yaw. The old sign amplified slip into a spin.
  const yawMoment=inertia.yaw*(
   yawInput*(cfg.yawAcceleration??.17)*authority
-  -yawRate*1.85
-  -sideslip*.78
+  -yawRate*2.35
+  +sideslip*.82
  );
  const torque=add(add(scale(right,-pitchMoment),scale(forward,-rollMoment)),scale(up,yawMoment));
  return {

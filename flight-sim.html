@@ -1260,6 +1260,12 @@
           attachMapEvents();
           if (map.getZoom() >= LOCAL_ZOOM_ON) setProjectionAndTerrain();
           flightSimulator = installFlightSimulator(map, maplibregl);
+          // A read-only test hook is enabled only for the browser regression
+          // harness (?test=1); the normal public page exposes no debug globals.
+          if (new URLSearchParams(location.search).get("test") === "1") {
+            window.__FLIGHT_SIMULATOR__ = flightSimulator;
+            window.__FLIGHT_SIM_MAP__ = map;
+          }
           installFlightSimEnhancements(map, maplibregl, flightSimulator);
           map.dragRotate.disable();
           mapLoading.classList.add("done");

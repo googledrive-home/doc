@@ -2,7 +2,7 @@ import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 import { createAircraft, createBackupCessna152, aircraftCatalog } from "./flight-aircraft.mjs";
 import { loadCessna152 } from "./flight-cessna152.mjs";
 import { computeAircraftForces, integrateAircraftState } from "./games/open-world/flight-physics.mjs";
-import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, rotateLandingPoint } from "./games/open-world/flight-ground.mjs";
+import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, rotateLandingPoint, reconcileGroundDatum } from "./games/open-world/flight-ground.mjs";
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const radians=degrees=>degrees*Math.PI/180;
@@ -86,12 +86,16 @@ export function installFlightSimulator(map,maplibregl){
       const height=map.queryTerrainElevation([lon,lat],{exaggerated:true});
       if(Number.isFinite(height))return height;
     }catch(_){}
-    return state.groundAltitude;
+    return NaN;
   }
   function groundHeight(){
+    // Match MapLibre's visible, exaggerated terrain first. Published runway
+    // elevations are a fallback when the DEM tile is not ready; using raw
+    // runway MSL against an exaggerated terrain mesh creates false wheel gaps.
+    const terrainHeight=groundHeightAt(state.longitude,state.latitude);
+    if(Number.isFinite(terrainHeight))return terrainHeight;
     const runwayHeight=runwayElevationAtPosition();
-    if(Number.isFinite(runwayHeight))return runwayHeight;
-    return groundHeightAt(state.longitude,state.latitude);
+    return Number.isFinite(runwayHeight)?runwayHeight:state.groundAltitude;
   }
   function sampleWheelGroundHeights(contactPoints){
     const cosine=Math.max(.12,Math.cos(radians(state.latitude)));
@@ -101,13 +105,17 @@ export function installFlightSimulator(map,maplibregl){
     const runwayNorth=runway?(state.latitude-runway.latitude)*latScale:0;
     return contactPoints.map(point=>{
       const offset=rotateLandingPoint(point,state.pitch,state.bank,state.heading);
+      const wheelLat=state.latitude+offset.z/latScale;
+      const wheelLon=state.longitude+offset.x/lonScale;
+      // Query the exact terrain mesh under each tyre first. This includes
+      // MapLibre terrain exaggeration and its local DEM flattening.
+      const terrainHeight=groundHeightAt(wheelLon,wheelLat);
+      if(Number.isFinite(terrainHeight))return terrainHeight;
       if(runway){
         const runwayHeight=sampleRunwayElevation(runway,runwayEast+offset.x,runwayNorth+offset.z);
         if(Number.isFinite(runwayHeight))return runwayHeight;
       }
-      const wheelLat=state.latitude+offset.z/latScale;
-      const wheelLon=state.longitude+offset.x/lonScale;
-      return groundHeightAt(wheelLon,wheelLat);
+      return state.groundAltitude;
     });
   }
 
@@ -405,7 +413,13 @@ export function installFlightSimulator(map,maplibregl){
     const contactPoints=rawContacts.map(point=>({...point,y:point.y+state.contactDatumOffset}));
     if(state.lastTerrainSample<state.time-.15){
       const sampled=groundHeight();
-      if(Number.isFinite(sampled))state.groundAltitude=sampled;
+      if(Number.isFinite(sampled)){
+        // Reconcile the aircraft datum with the exact DEM height used by
+        // per-wheel contact sampling. Airborne altitude remains absolute.
+        const rebased=reconcileGroundDatum(state.altitude,state.groundAltitude,sampled,state.onGround);
+        state.altitude=rebased.altitude;
+        state.groundAltitude=rebased.groundAltitude;
+      }
       state.wheelGroundAltitudes=sampleWheelGroundHeights(contactPoints);
       state.lastTerrainSample=state.time;
       void loadNearbyAirportSurfaces(false);
@@ -445,6 +459,8 @@ export function installFlightSimulator(map,maplibregl){
     state.cgAltitude=state.altitude+state.cgHeight;
     state.agl=Math.max(0,state.cgAltitude-state.groundAltitude);
     state.onGround=afterGround.onGround;state.groundContact=afterGround.onGround;state.groundContactForce=afterGround.normalForce;
+    state.minGearGap=afterGround.minGap;state.wheelContactCount=afterGround.contactCount;
+    state.wheelGaps=afterGround.gaps;state.wheelLoads=afterGround.loads;
     state.gearCompression=afterGround.compression;state.gearStaticCompression=afterGround.staticCompression;
     state.airspeed=result?.airspeed||0;state.groundSpeed=getGroundSpeed();
     state.angleOfAttack=result?.angleOfAttack||0;state.sideslip=result?.sideslip||0;state.stall=Boolean(result?.stalled||result?.stallWarning);state.verticalSpeed=state.up;
@@ -493,18 +509,24 @@ export function installFlightSimulator(map,maplibregl){
       mapFollowAt+=dt;
       if(mapFollowAt>.033){
         mapFollowAt=0;
-        const heading=degrees(state.heading);
-        const ahead=state.cameraMode==="cockpit"?.00006:.00012;
+        const usesWorldChase=state.cameraMode==="chase";
+        const ahead=usesWorldChase?.00012:.00005;
         const targetLat=state.latitude+Math.cos(state.heading)*ahead;
         const targetLon=state.longitude+Math.sin(state.heading)*ahead/Math.max(.2,Math.cos(radians(state.latitude)));
-        const bearing=heading+state.cameraLookYaw;
-        const pitch=clamp((state.cameraMode==="cockpit"?74:58)+state.cameraLookPitch,42,82);
+        // MapLibre is the aircraft camera only in chase mode. The separate
+        // Three.js inspection/orbit/cockpit cameras must not rotate the Earth
+        // underneath themselves every time the aircraft yaws; keep that
+        // backdrop north-up and follow position only.
+        const bearing=usesWorldChase?degrees(state.heading):0;
+        const pitch=usesWorldChase?58:(state.cameraMode==="cockpit"?22:34);
         const current=map.getCenter(),blend=.16;
         const lon=current.lng+(targetLon-current.lng)*blend;
         const lat=current.lat+(targetLat-current.lat)*blend;
         const currentBearing=map.getBearing();
         const bearingDelta=((bearing-currentBearing+540)%360)-180;
-        const smoothBearing=currentBearing+clamp(bearingDelta*.18,-3.2,3.2);
+        const smoothBearing=usesWorldChase
+          ?currentBearing+clamp(bearingDelta*.18,-3.2,3.2)
+          :bearing;
         const zoom=Math.min(state.cameraZoom,map.getMaxZoom());
         if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||
            Math.abs(bearingDelta)>.12||Math.abs(map.getZoom()-zoom)>.01||
@@ -868,7 +890,9 @@ export function installFlightSimulator(map,maplibregl){
     });
     document.addEventListener("keydown",event=>{
       const target=event.target;
-      if(target&&["INPUT","SELECT","TEXTAREA","BUTTON"].includes(target.tagName))return;
+      // Keep text/range/select controls usable, but do not let a recently
+      // clicked button (ENGINE, BRAKE, etc.) swallow the flight keys.
+      if(target&&["INPUT","SELECT","TEXTAREA"].includes(target.tagName))return;
       const code=event.code;
       if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(code))event.preventDefault();
       keys.add(code);
@@ -929,13 +953,20 @@ export function installFlightSimulator(map,maplibregl){
   function animationLoop(now){
     if(!isRunning)return;
     raf=requestAnimationFrame(animationLoop);
-    const elapsed=Math.min(.05,Math.max(0,(now-lastFrame)/1000));
+    // Preserve simulation time on slower devices. Discarding every frame
+    // interval above 50 ms made throttle, control response and flight physics
+    // run far slower than real time whenever rendering dipped below 20 FPS.
+    // Catch up with bounded fixed steps; a long background-tab pause is still
+    // capped so the browser cannot be trapped in an unbounded physics loop.
+    const elapsed=Math.min(.2,Math.max(0,(now-lastFrame)/1000));
     lastFrame=now;
     accumulator+=elapsed;
     const fixedStep=1/60;
-    while(accumulator>=fixedStep){
+    let steps=0;
+    while(accumulator>=fixedStep&&steps<12){
       moveAircraft(fixedStep);
       accumulator-=fixedStep;
+      steps++;
     }
     map.triggerRepaint();
     // The independent minimap repaints itself; aircraft markers are refreshed on the fixed-step loop.
