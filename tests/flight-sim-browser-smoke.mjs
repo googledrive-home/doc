@@ -43,6 +43,9 @@ const readState = () => page.evaluate(() => {
     cameraActualPitch:s.cameraActualPitch,
     cameraMode:s.cameraMode,
     externalCameraRenderer:Boolean(s.externalCameraRenderer),
+    customLayerRenderCount:s.customLayerRenderCount||0,
+    customLayerDrawCalls:s.customLayerDrawCalls||0,
+    customLayerLastMode:s.customLayerLastMode||null,
     contactPoints:s.contactPoints,cgZ:s.parts?.contactCGZ||0,
     noseWheel:Boolean(s.parts?.noseWheel),
     cameraOrbitBearing:s.cameraOrbitBearing,cameraOrbitPitch:s.cameraOrbitPitch,
@@ -124,8 +127,10 @@ try {
     throw new Error("Landing-gear contact points do not match the visible Cessna wheel layout: " + JSON.stringify(groundStart.contactPoints));
   }
   if (!groundStart.aircraftLayerVisible || !groundStart.shadowVisible ||
-      groundStart.externalCameraRenderer || groundStart.cameraMode!=="orbit") {
-    throw new Error("Orbit must render the aircraft and its ground shadow in the shared map camera: "+JSON.stringify(groundStart));
+      groundStart.externalCameraRenderer || groundStart.cameraMode!=="orbit" ||
+      groundStart.customLayerRenderCount<5 || groundStart.customLayerDrawCalls<2 ||
+      groundStart.customLayerLastMode!=="orbit") {
+    throw new Error("Orbit must actually submit aircraft mesh draw calls through the shared map renderer: "+JSON.stringify(groundStart));
   }
   if (groundStart.cameraActualPitch<70 || groundStart.cameraActualPitch>82) {
     throw new Error("The applied map camera pitch was clamped away from the oblique orbit target: "+JSON.stringify(groundStart));

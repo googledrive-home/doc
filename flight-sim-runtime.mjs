@@ -33,7 +33,9 @@ export function installFlightSimulator(map,maplibregl){
     mousePitch:0,mouseRoll:0,mouseActive:false,
     time:0,lastTerrainSample:0,lastCameraUpdate:0,
     aircraftType:"cessna152",parts:null,layer:null,renderer:null,scene:null,camera:null,
-    cameraMode:"chase",cameraZoom:18.1,cameraLookYaw:0,cameraLookPitch:0,externalCameraRenderer:false,shadowMesh:null,
+    cameraMode:"chase",cameraZoom:18.8,cameraLookYaw:0,cameraLookPitch:0,externalCameraRenderer:false,shadowMesh:null,
+    cameraOrbitBearing:0,cameraOrbitPitch:76,cameraMapBearing:0,cameraMapPitch:76,cameraActualPitch:0,
+    customLayerRenderCount:0,customLayerDrawCalls:0,customLayerLastMode:null,
     cameraOrbitBearing:0,cameraOrbitPitch:76,cameraMapBearing:0,cameraMapPitch:76,cameraActualPitch:0,
     cameraOrbitBearing:0,cameraOrbitPitch:68,cameraMapBearing:0,cameraMapPitch:0,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
@@ -609,6 +611,8 @@ export function installFlightSimulator(map,maplibregl){
       },
       render(gl,matrixOrArgs){
         if(!state.renderer||!state.parts||map.getZoom()<4.6)return;
+        state.customLayerRenderCount++;
+        state.customLayerLastMode=state.cameraMode;
         const usesMapAircraftCamera=state.cameraMode==="chase"||state.cameraMode==="orbit";
         if(state.externalCameraRenderer || !usesMapAircraftCamera){
           state.parts.group.visible=false;
@@ -644,6 +648,7 @@ export function installFlightSimulator(map,maplibregl){
         state.scene.updateMatrixWorld(true);
         state.renderer.resetState();
         state.renderer.render(state.scene,state.camera);
+        state.customLayerDrawCalls=state.renderer.info?.render?.calls||0;
         state.renderer.resetState();
       },
       onRemove(){
