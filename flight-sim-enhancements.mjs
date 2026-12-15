@@ -110,6 +110,7 @@ function make3DCockpit(group) {
   const trim = new THREE.MeshStandardMaterial({ color: 0xb7c1c0, roughness: .42, metalness: .48 });
   const black = new THREE.MeshStandardMaterial({ color: 0x101619, roughness: .68 });
   const leather = new THREE.MeshStandardMaterial({ color: 0x292b29, roughness: .91 });
+  const headliner = new THREE.MeshStandardMaterial({ color: 0x9aa6a9, roughness: .92 });
   const glass = new THREE.MeshPhysicalMaterial({
     color: 0xa9d7e5, roughness: .08, metalness: .05, transparent: true,
     opacity: .12, transmission: .55, thickness: .018, side: THREE.DoubleSide,
@@ -125,7 +126,7 @@ function make3DCockpit(group) {
 
   // A true interior shell: floor, roof, structural sides, firewall and rear bulkhead.
   addBox(cockpit, 1.12, .085, 3.62, 0, .57, .30, leather, "Cockpit floor");
-  addBox(cockpit, 1.12, .07, 2.75, 0, 2.15, .38, leather, "Cabin roof");
+  addBox(cockpit, 1.12, .05, 2.55, 0, 2.15, .38, headliner, "Cabin roof");
   addBox(cockpit, .08, .62, 3.30, -.56, .88, .27, panel, "Left lower cabin wall");
   addBox(cockpit, .08, .62, 3.30, .56, .88, .27, panel, "Right lower cabin wall");
   addBox(cockpit, .075, .14, 2.95, -.56, 2.01, .32, trim, "Left roof rail");
@@ -163,7 +164,7 @@ function make3DCockpit(group) {
   }
 
   // Glare shield, instrument fascia and lower centre console.
-  addBox(cockpit, 1.24, .13, .24, 0, 1.46, 2.02, black, "Glare shield");
+  addBox(cockpit, 1.24, .055, .13, 0, 1.52, 2.02, panel, "Glare shield");
   addBox(cockpit, 1.20, .58, .13, 0, 1.23, 2.06, panel, "Instrument panel");
   addBox(cockpit, .36, .36, .38, .23, .91, 1.67, panel, "Centre console");
   addBox(cockpit, .04, .55, .035, -.59, 1.77, 2.33, trim, "Left windshield post");
