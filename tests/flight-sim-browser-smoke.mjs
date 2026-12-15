@@ -53,7 +53,9 @@ try {
   );
   await page.locator("#cameraSelect").selectOption("cockpit");
   await page.waitForTimeout(900);
-  await page.locator("#cameraSelect").selectOption("chase");
+  // Cockpit mode intentionally hides the dock to maximise the view. Exit
+  // through the persistent top-bar cockpit toggle, just as a player does.
+  await page.locator("#cockpitToggle").click();
   await page.waitForFunction(
     () => !document.querySelector("canvas.flight-3d-view")?.classList.contains("active"),
     null,
