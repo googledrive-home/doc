@@ -1,20 +1,22 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 
+const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+
 export const aircraftCatalog = {
   cessna152: {
     name: "Cessna 152",
     role: "Two-seat trainer",
-    length: 7.34, wingspan: 10.16, height: 2.59, groundClearance: 0.32,
+    length: 7.34, wingspan: 10.16, height: 2.59, groundClearance: 0, cgHeight: 1.08,
     mass: 757, stallSpeed: 22, cruiseSpeed: 55, maxSpeed: 65,
     maxThrust: 2300, wingArea: 14.9, aspectRatio: 6.9, retractableGear: false,
-    cl0: 0.42, clSlope: 4.65, clMax: 1.82, criticalAoA: 0.28,
+    cl0: 0.32, clSlope: 4.65, clMax: 1.82, criticalAoA: 0.28,
     cd0: 0.034, pitchAcceleration: 0.78, rollAcceleration: 0.88, yawAcceleration: 0.17,
     inertia: [5.1, 0.62, 4.1], propeller: true
   },
   cessna172: {
     name: "Cessna 172 Skyhawk",
     role: "Light trainer",
-    length: 8.28, wingspan: 11.00, height: 2.72, groundClearance: 0.25,
+    length: 8.28, wingspan: 11.00, height: 2.72, groundClearance: 0, cgHeight: 1.12,
     mass: 1110, stallSpeed: 24, cruiseSpeed: 58, maxSpeed: 70,
     maxThrust: 2000, wingArea: 16.2, aspectRatio: 7.5, retractableGear: false,
     cl0: 0.42, clSlope: 4.7, clMax: 1.9, criticalAoA: 0.28,
@@ -24,7 +26,7 @@ export const aircraftCatalog = {
   airbusA320: {
     name: "Airbus A320",
     role: "Twin-engine airliner",
-    length: 37.57, wingspan: 35.80, height: 11.76, groundClearance: 1.65,
+    length: 37.57, wingspan: 35.80, height: 11.76, groundClearance: 0, cgHeight: 1.75,
     mass: 64500, stallSpeed: 63, cruiseSpeed: 225, maxSpeed: 250,
     maxThrust: 240000, wingArea: 122.6, aspectRatio: 9.4, retractableGear: true,
     cl0: 0.25, clSlope: 5.0, clMax: 2.0, criticalAoA: 0.22,
@@ -34,7 +36,7 @@ export const aircraftCatalog = {
   boeing737: {
     name: "Boeing 737-800",
     role: "Twin-engine airliner",
-    length: 39.47, wingspan: 35.79, height: 12.55, groundClearance: 1.65,
+    length: 39.47, wingspan: 35.79, height: 12.55, groundClearance: 0, cgHeight: 1.85,
     mass: 66000, stallSpeed: 64, cruiseSpeed: 225, maxSpeed: 250,
     maxThrust: 240000, wingArea: 124.6, aspectRatio: 9.4, retractableGear: true,
     cl0: 0.25, clSlope: 5.0, clMax: 2.0, criticalAoA: 0.22,
@@ -186,6 +188,7 @@ function addPlanform(parent, points, thickness, y, materialValue) {
 function addWheel(plane, x, y, z, radius, rubber, hub, gearParts) {
   const gear = new THREE.Group();
   gear.position.set(x, y, z);
+  gear.userData.contactRadius = radius;
   plane.add(gear);
 
   const tyre = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, Math.max(0.12, radius * 0.42), 18), rubber);
@@ -340,7 +343,7 @@ function makeCessna() {
   const wheels = [
     addWheel(plane, -.82, .05, -.65, .28, rubber, metal, gearParts),
     addWheel(plane, .82, .05, -.65, .28, rubber, metal, gearParts),
-    addWheel(plane, 0, .06, -3.55, .23, rubber, metal, gearParts)
+    addWheel(plane, 0, 0, 3.55, .23, rubber, metal, gearParts)
   ];
 
   // Wingtip navigation lights, door handle, antennas and inspection panels.
@@ -353,7 +356,7 @@ function makeCessna() {
   addCylinder(plane, .018, .018, .52, 6, metal, 0, 2.53, -1.8, "y");
   addRivets(plane, 11, 2.05, -.55, 18);
 
-  return { group: plane, propeller, engineFans: [], wheels, flaps, ailerons, elevator, rudder, gearParts };
+  return { group: plane, propeller, engineFans: [], wheels, noseWheel: wheels[2], flaps, ailerons, elevator, rudder, gearParts };
 }
 
 function makeAirliner(type = "boeing737") {
@@ -502,6 +505,10 @@ export function createAircraft(type = "cessna172") {
   parts.type = key;
   parts.gearBlend = 1;
   parts.gearHomeY = (parts.wheels || []).map(wheel => wheel.position.y);
+  parts.contactPoints = (parts.wheels || []).map(wheel => ({
+    x: wheel.position.x, y: wheel.position.y, z: wheel.position.z, radius: wheel.userData.contactRadius || .1
+  }));
+  parts.contactPoints.sort((a,b) => a.z - b.z);
   parts.update = (delta, state = {}) => {
     const dt = Math.max(0, Math.min(.06, delta || 0));
     const enginePower = state.engineRunning === false ? 0 : (state.enginePower || 0);
@@ -529,6 +536,16 @@ export function createAircraft(type = "cessna172") {
     if (parts.elevator) parts.elevator.rotation.x = -(surfaces.pitch || 0) * .28;
     if (parts.rudder) parts.rudder.rotation.y = (surfaces.yaw || 0) * .22;
     if (state.wheelsRotation) for (const wheel of parts.wheels || []) wheel.rotation.x = state.wheelsRotation;
+    if (parts.noseWheel) parts.noseWheel.rotation.y = clamp(surfaces.steering || 0, -1, 1) * 0.42;
+    if (Array.isArray(state.gearCompression) && !parts.spec.retractableGear) {
+      (parts.wheels || []).forEach((wheel,index) => {
+        const baseline = Array.isArray(state.gearStaticCompression)
+          ? (Number(state.gearStaticCompression[index]) || 0)
+          : (Number(state.gearStaticCompression) || 0);
+        wheel.position.y = (parts.gearHomeY[index] ?? wheel.position.y)
+          + (Number(state.gearCompression[index]) || 0) - baseline;
+      });
+    }
   };
   return parts;
 }

@@ -1,10 +1,21 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
+import { createCameraDampingState, dampCameraPose } from "./games/open-world/camera-rig.mjs";
+import { sampleRunwayElevation } from "./games/open-world/flight-ground.mjs";
 
 const $ = id => document.getElementById(id);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const radians = degrees => degrees * Math.PI / 180;
 const AIRPORTS_URL = "https://davidmegginson.github.io/ourairports-data/airports.csv";
 const RUNWAYS_URL = "https://davidmegginson.github.io/ourairports-data/runways.csv";
+
+function firstFiniteNumber(...values) {
+  for (const value of values) {
+    if (value == null || String(value).trim() === "") continue;
+    const number = Number(value);
+    if (Number.isFinite(number)) return number;
+  }
+  return NaN;
+}
 
 function parseCsv(source) {
   const rows = [];
@@ -32,43 +43,46 @@ function parseCsv(source) {
 
 function buildInstrument(parent, x, y, z, label, min, max) {
   const root = new THREE.Group();
-  root.position.set(x, y, z);
+  root.position.set(x, y, z - .20);
   parent.add(root);
   const metal = new THREE.MeshStandardMaterial({ color: 0x87969b, metalness: .78, roughness: .28 });
   const dial = new THREE.MeshStandardMaterial({ color: 0xf0eee3, roughness: .82 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x111a1e, roughness: .5 });
   const bezel = new THREE.Mesh(new THREE.CylinderGeometry(.105, .105, .025, 32), metal);
-  bezel.rotation.x = Math.PI / 2;
+  bezel.rotation.x = -Math.PI / 2;
   root.add(bezel);
   const face = new THREE.Mesh(new THREE.CircleGeometry(.092, 32), dial);
-  face.position.z = .014;
+  face.position.z = -.014;
+  face.rotation.y = Math.PI;
   root.add(face);
   const ticks = new THREE.Group();
   for (let i = 0; i <= 10; i++) {
     const angle = -Math.PI * .78 + i / 10 * Math.PI * 1.56;
     const tick = new THREE.Mesh(new THREE.BoxGeometry(.004, i % 5 === 0 ? .020 : .012, .004), dark);
-    tick.position.set(Math.sin(angle) * .073, Math.cos(angle) * .073, .020);
+    tick.position.set(Math.sin(angle) * .073, Math.cos(angle) * .073, -.020);
     tick.rotation.z = -angle;
     ticks.add(tick);
   }
   root.add(ticks);
   const needlePivot = new THREE.Group();
-  needlePivot.position.z = .027;
+  needlePivot.position.z = -.027;
   const needle = new THREE.Mesh(new THREE.BoxGeometry(.007, .066, .006), new THREE.MeshStandardMaterial({ color: 0xb33b2d, roughness: .42 }));
   needle.position.y = .031;
   needlePivot.add(needle);
   root.add(needlePivot);
   const hub = new THREE.Mesh(new THREE.SphereGeometry(.009, 12, 8), metal);
-  hub.position.z = .035;
+  hub.position.z = -.035;
   root.add(hub);
-  const labelMesh = new THREE.Mesh(new THREE.PlaneGeometry(.19, .026), new THREE.MeshBasicMaterial({ color: 0x172126 }));
-  labelMesh.position.set(0, -.073, .022);
+  const labelMesh = new THREE.Mesh(new THREE.PlaneGeometry(.14, .024), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  labelMesh.position.set(0, -.078, -.022);
+  labelMesh.rotation.y = Math.PI;
+  labelMesh.scale.x = 1;
   root.add(labelMesh);
   const labelCanvas = document.createElement("canvas");
   labelCanvas.width = 256; labelCanvas.height = 48;
   const ctx = labelCanvas.getContext("2d");
-  ctx.fillStyle = "#172126"; ctx.fillRect(0, 0, 256, 48);
-  ctx.fillStyle = "#f5f3e9"; ctx.font = "bold 25px Arial";
+  ctx.fillStyle = "#d7deda"; ctx.fillRect(0, 0, 256, 48);
+  ctx.fillStyle = "#172126"; ctx.font = "bold 25px Arial";
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(label, 128, 24);
   const texture = new THREE.CanvasTexture(labelCanvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -92,22 +106,66 @@ function make3DCockpit(group) {
   cockpit.name = "Cessna 152 · interactive 3D cockpit";
   group.add(cockpit);
 
-  const panel = new THREE.MeshStandardMaterial({ color: 0x252d30, roughness: .76, metalness: .16 });
+  const panel = new THREE.MeshStandardMaterial({ color: 0x3a454a, roughness: .76, metalness: .16 });
   const trim = new THREE.MeshStandardMaterial({ color: 0xb7c1c0, roughness: .42, metalness: .48 });
   const black = new THREE.MeshStandardMaterial({ color: 0x101619, roughness: .68 });
   const leather = new THREE.MeshStandardMaterial({ color: 0x292b29, roughness: .91 });
+  const headliner = new THREE.MeshStandardMaterial({ color: 0x9aa6a9, roughness: .92 });
   const glass = new THREE.MeshPhysicalMaterial({
     color: 0xa9d7e5, roughness: .08, metalness: .05, transparent: true,
     opacity: .12, transmission: .55, thickness: .018, side: THREE.DoubleSide,
     depthWrite: false, clearcoat: .8
   });
   const switchMetal = new THREE.MeshStandardMaterial({ color: 0xb4c0c1, metalness: .82, roughness: .24 });
+  cockpit.add(new THREE.HemisphereLight(0xe8f5ff, 0x64717a, 1.7));
+  const cabinFill = new THREE.PointLight(0xd9efff, 2.8, 9, 2);
+  cabinFill.position.set(0, 1.85, .3);
+  cockpit.add(cabinFill);
   const interactables = [];
   const instruments = [];
 
+  // A true interior shell: floor, roof, structural sides, firewall and rear bulkhead.
+  addBox(cockpit, 1.12, .085, 3.62, 0, .57, .30, leather, "Cockpit floor");
+  addBox(cockpit, 1.12, .05, 2.55, 0, 2.15, .38, headliner, "Cabin roof");
+  addBox(cockpit, .08, .62, 3.30, -.56, .88, .27, panel, "Left lower cabin wall");
+  addBox(cockpit, .08, .62, 3.30, .56, .88, .27, panel, "Right lower cabin wall");
+  addBox(cockpit, .075, .14, 2.95, -.56, 2.01, .32, trim, "Left roof rail");
+  addBox(cockpit, .075, .14, 2.95, .56, 2.01, .32, trim, "Right roof rail");
+  addBox(cockpit, 1.10, 1.42, .075, 0, 1.32, -1.39, panel, "Rear cabin bulkhead");
+  // The instrument fascia is the forward bulkhead; leaving the windshield unobstructed gives a proper pilot sightline.
+  addBox(cockpit, .035, .05, 2.88, 0, 2.10, .32, trim, "Roof centre bow");
+  // Window-opening frames and two hinged cabin doors, with distinct glazing.
+  const doorPivots = [];
+  for (const side of [-1, 1]) {
+    const doorPivot = new THREE.Group();
+    doorPivot.name = (side < 0 ? "Left" : "Right") + " cabin door hinge";
+    doorPivot.position.set(side * .55, .62, 1.34);
+    cockpit.add(doorPivot);
+    addBox(doorPivot, .055, .48, .92, side * .025, .28, -.48, leather, "Door lower panel");
+    addBox(doorPivot, .055, .055, 1.00, side * .025, .98, -.48, trim, "Door upper frame");
+    addBox(doorPivot, .055, .97, .06, side * .025, .62, -.96, trim, "Door rear post");
+    addBox(doorPivot, .055, .97, .06, side * .025, .62, 0, trim, "Door hinge post");
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(.82, .39), glass);
+    pane.position.set(side * .056, .75, -.48);
+    pane.rotation.y = side * Math.PI / 2;
+    doorPivot.add(pane);
+    const seal = new THREE.Mesh(new THREE.BoxGeometry(.018, .40, .84), trim);
+    seal.position.set(side * .065, .75, -.48);
+    doorPivot.add(seal);
+    const handle = new THREE.Mesh(new THREE.SphereGeometry(.045, 12, 8), switchMetal);
+    handle.position.set(side * .09, .51, -.83);
+    handle.userData.action = "doorOpen";
+    doorPivot.add(handle);
+    interactables.push(handle);
+    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(.025, .025, .22, 10), switchMetal);
+    hinge.position.set(0, .75, -.035);
+    doorPivot.add(hinge);
+    doorPivots.push({ pivot: doorPivot, side });
+  }
+
   // Glare shield, instrument fascia and lower centre console.
-  addBox(cockpit, 1.24, .13, .24, 0, 1.46, 2.02, black, "Glare shield");
-  addBox(cockpit, 1.20, .34, .13, 0, 1.23, 2.06, panel, "Instrument panel");
+  addBox(cockpit, 1.24, .055, .13, 0, 1.52, 2.02, panel, "Glare shield");
+  addBox(cockpit, 1.20, .58, .13, 0, 1.23, 2.06, panel, "Instrument panel");
   addBox(cockpit, .36, .36, .38, .23, .91, 1.67, panel, "Centre console");
   addBox(cockpit, .04, .55, .035, -.59, 1.77, 2.33, trim, "Left windshield post");
   addBox(cockpit, .04, .55, .035, .59, 1.77, 2.33, trim, "Right windshield post");
@@ -129,12 +187,16 @@ function make3DCockpit(group) {
   }
 
   const gaugeSpecs = [
-    [-.43, 1.28, "ASI", 0, 160],
-    [-.25, 1.28, "ALT", 0, 10000],
-    [-.07, 1.28, "VSI", -2000, 2000],
-    [.11, 1.28, "HDG", 0, 360],
-    [.29, 1.28, "RPM", 0, 3000],
-    [.47, 1.28, "FUEL", 0, 100]
+    [-.43, 1.37, "ASI", 0, 160],
+    [-.25, 1.37, "ALT", 0, 10000],
+    [-.07, 1.37, "VSI", -2000, 2000],
+    [.11, 1.37, "HDG", 0, 360],
+    [.29, 1.37, "RPM", 0, 3000],
+    [.47, 1.37, "FUEL", 0, 100],
+    [-.32, 1.08, "AOA", -10, 30],
+    [-.10, 1.08, "GS", 0, 160],
+    [.12, 1.08, "TURN", -6, 6],
+    [.34, 1.08, "PITCH", -30, 30]
   ];
   for (const spec of gaugeSpecs) instruments.push(buildInstrument(cockpit, spec[0], spec[1], 2.145, spec[2], spec[3], spec[4]));
 
@@ -180,8 +242,8 @@ function make3DCockpit(group) {
     ["fuelValve", .08, 1.02], ["carbHeat", .25, 1.02], ["navLights", .42, 1.02]
   ];
   for (const [action, x, y] of switchNames) {
-    const base = addBox(cockpit, .095, .06, .08, x, y, 2.16, black, "Switch base · " + action);
-    const lever = addBox(cockpit, .025, .10, .035, x, y + .075, 2.18, switchMetal, "Switch · " + action);
+    const base = addBox(cockpit, .095, .06, .08, x, y, 1.94, black, "Switch base · " + action);
+    const lever = addBox(cockpit, .025, .10, .035, x, y + .075, 1.92, switchMetal, "Switch · " + action);
     base.userData.action = action; lever.userData.action = action;
     interactables.push(base, lever);
   }
@@ -193,25 +255,30 @@ function make3DCockpit(group) {
   for (const [action, x, y] of buttonSpecs) {
     const button = new THREE.Mesh(new THREE.CylinderGeometry(.047, .052, .045, 16),
       new THREE.MeshStandardMaterial({ color: action === "starter" ? 0x9e3e31 : 0x4a575d, metalness: .4, roughness: .42 }));
-    button.rotation.x = Math.PI / 2;
-    button.position.set(x, y, 2.19);
+    button.rotation.x = -Math.PI / 2;
+    button.position.set(x, y, 1.93);
     button.userData.action = action;
     cockpit.add(button);
     interactables.push(button);
   }
 
-  // Rudder pedals are visible in the footwell.
+  // Separate toe-brake/rudder pedals pivot in the footwell.
+  const pedals = [];
   for (const side of [-1, 1]) {
-    const pedal = addBox(cockpit, .18, .06, .08, side * .22, .55, 2.16, black, "Rudder pedal");
+    const pedalPivot = new THREE.Group();
+    pedalPivot.position.set(side * .22, .60, 2.08);
+    cockpit.add(pedalPivot);
+    const pedal = addBox(pedalPivot, .18, .06, .08, 0, 0, .08, black, "Rudder pedal");
     pedal.rotation.x = -.18;
+    pedals.push({ pivot: pedalPivot, side });
   }
-  return { group: cockpit, instruments, yoke, throttleLever, mixtureLever, flapLever, interactables };
+  return { group: cockpit, instruments, yoke, pedals, doorPivots, throttleLever, mixtureLever, flapLever, interactables };
 }
 
 export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const state = simulator.state;
   const defaults = {
-    cameraMode: "chase", chaseZoom: 18.1, cameraFov: 70, lookSensitivity: .12,
+    cameraMode: "close", chaseZoom: 18.1, cameraFov: 70, lookSensitivity: .12,
     lookLimit: 68, flightAssist: false, stallAssist: false,
     windSpeed: 0, windDirection: 270, turbulence: 0, cloudCover: 35,
     visibility: 70, uiScale: 100
@@ -232,7 +299,9 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const tmpTarget = new THREE.Vector3();
   const tmpUp = new THREE.Vector3();
   const smoothedLookTarget = new THREE.Vector3();
-  let cameraPoseInitialized = false;
+  const cameraDamping = createCameraDampingState();
+  let cameraDampingTime = performance.now();
+  let lastRenderedCameraMode = null;
   const airportPanel = document.createElement("aside");
   const settingsPanel = document.createElement("aside");
   let selectedAirport = null, selectedDeparture = null, selectedDestination = null, runwayIndex = new Map(), airportSearchIndex = null, airportIndexPromise = null, runwayDataReady = Promise.resolve(false);
@@ -314,11 +383,14 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     document.body.classList.toggle("cockpit-active", cockpitActive);
     if ($("cockpitToggle")) $("cockpitToggle").classList.toggle("active", cockpitActive);
     if ($("cockpitView")) $("cockpitView").hidden = true;
+    const usesMapProjection = state.cameraMode === "chase";
+    state.externalCameraRenderer = !usesMapProjection;
     if (overlay) {
-      // Use a transparent 3D camera layer in every camera mode so a failed
-      // MapLibre custom-layer projection cannot leave the aircraft invisible.
-      overlay.classList.add("active");
-      overlay.style.pointerEvents = "auto";
+      // The default chase view is rendered by MapLibre's perspective/depth
+      // transform, so aircraft altitude and terrain share the same camera.
+      // Dedicated Three.js views are reserved for cockpit and inspection modes.
+      overlay.classList.toggle("active", !usesMapProjection);
+      overlay.style.pointerEvents = usesMapProjection ? "none" : "auto";
     }
     if (state.cameraMode === "cockpit") notify("3D cockpit view · drag to look around; click the physical switches, yoke and engine levers.");
     else if (state.cameraMode === "chase") notify("Chase camera · aircraft remains integrated with the satellite world.");
@@ -506,7 +578,9 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
           headingKnown: Number.isFinite(heading),
           lat: Number.isFinite(lat) ? lat : NaN, lon: Number.isFinite(lon) ? lon : NaN,
           surface: row.surface || "unknown", ident: [row.le_ident, row.he_ident].filter(Boolean).join(" / "),
-          widthFt: Number(row.width_ft) || 0
+          widthFt: Number(row.width_ft) || 0,
+          elevationFt: firstFiniteNumber(row.le_elevation_ft, row.elevation_ft, row.elevation_ft_msl),
+          farElevationFt: firstFiniteNumber(row.he_elevation_ft)
         });
       }
     } catch (error) {
@@ -517,7 +591,6 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   function spawnAtAirport(airport) {
     const runways = (runwayIndex.get(airport.ident) || []).filter(item => item.lengthFt >= 1000 && item.headingKnown && Number.isFinite(item.lat) && Number.isFinite(item.lon));
     const runway = runways.sort((a, b) => b.lengthFt - a.lengthFt)[0];
-    const clearance = state.parts?.spec?.groundClearance || .32;
     let lat = airport.latitude, lon = airport.longitude, heading = state.heading;
     let description = "No suitable mapped runway was found; positioned at the airport reference point.";
     if (runway) {
@@ -541,8 +614,23 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       altitude = Number(state.groundAltitude) || 0;
       description += " · elevation unavailable; retained current ground elevation as a safe fallback";
     }
-    state.groundAltitude = altitude;
-    state.altitude = state.groundAltitude + clearance;
+    const runwayElevationFt = runway && Number.isFinite(runway.elevationFt) ? runway.elevationFt : airport.elevationFt;
+    const elevationM = Number.isFinite(runwayElevationFt) ? runwayElevationFt * .3048 : altitude;
+    state.runwaySurface = runway ? {
+      latitude: runway.lat, longitude: runway.lon, heading: radians(runway.heading),
+      lengthMetres: runway.lengthFt * .3048, widthMetres: Math.max(18, runway.widthFt || 100) * .3048,
+      farElevationM: Number.isFinite(runway.farElevationFt) ? runway.farElevationFt * .3048 : elevationM,
+      elevationM
+    } : null;
+    const spawnRunwayHeight=runway
+      ?sampleRunwayElevation(state.runwaySurface,Math.sin(radians(runway.heading))*100,Math.cos(radians(runway.heading))*100)
+      :NaN;
+    state.groundAltitude=Number.isFinite(spawnRunwayHeight)?spawnRunwayHeight:elevationM;
+    state.altitude=state.groundAltitude;
+    state.wheelGroundAltitudes=[];
+    state.lastTerrainSample=-Infinity;
+    state.cgAltitude=state.altitude+(Number(state.cgHeight)||1.08);
+    state.agl = Math.max(0, state.cgAltitude - state.groundAltitude);
     state.heading = heading;
     state.east = 0; state.up = 0; state.north = 0;
     state.pitch = 0; state.bank = 0;
@@ -813,6 +901,13 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
 
   function updateCameraForMode(group) {
     const mode = state.cameraMode;
+    if (mode !== lastRenderedCameraMode) {
+      // Initialise a new camera mode at its own eye point instead of blending
+      // from the prior mode; damping then applies to motion within this mode.
+      cameraDamping.initialized = false;
+      cameraDampingTime = performance.now();
+      lastRenderedCameraMode = mode;
+    }
     const fov = clamp(Number(settings.cameraFov) || 70, 48, 100);
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     let position = [0, 3, -12], target = [0, 1, 0], up = [0, 1, 0];
@@ -839,14 +934,18 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     }
     tmpPosition.copy(localToWorld(group, position[0], position[1], position[2]));
     tmpTarget.copy(localToWorld(group, target[0], target[1], target[2]));
-    if (!cameraPoseInitialized) {
-      camera.position.copy(tmpPosition);
-      smoothedLookTarget.copy(tmpTarget);
-      cameraPoseInitialized = true;
-    } else {
-      camera.position.lerp(tmpPosition, .18);
-      smoothedLookTarget.lerp(tmpTarget, .18);
-    }
+    const now = performance.now();
+    const deltaSeconds = Math.max(0, Math.min(.1, (now - cameraDampingTime) / 1000));
+    cameraDampingTime = now;
+    const pose = dampCameraPose(
+      cameraDamping,
+      { x: tmpPosition.x, y: tmpPosition.y, z: tmpPosition.z },
+      { x: tmpTarget.x, y: tmpTarget.y, z: tmpTarget.z },
+      deltaSeconds,
+      { positionTimeConstant: .16, targetTimeConstant: .11 }
+    );
+    camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+    smoothedLookTarget.set(pose.target.x, pose.target.y, pose.target.z);
     tmpUp.set(up[0], up[1], up[2]).applyQuaternion(group.getWorldQuaternion(new THREE.Quaternion())).normalize();
     camera.up.copy(tmpUp);
     camera.lookAt(smoothedLookTarget);
@@ -956,19 +1055,25 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
 
   function updateCockpit() {
     if (!cockpitRig || !state.parts?.group) return;
-    cockpitRig.yoke.rotation.z = -(state.yokeRoll || 0) * .48;
-    cockpitRig.yoke.rotation.x = (state.yokePitch || 0) * .24;
+    cockpitRig.yoke.rotation.z = -(state.rollInput || 0) * .48;
+    cockpitRig.yoke.rotation.x = (state.pitchInput || 0) * .24;
+    for (const item of cockpitRig.pedals || []) item.pivot.rotation.x = (state.yawInput || 0) * item.side * .22;
+    for (const item of cockpitRig.doorPivots || []) item.pivot.rotation.y = state.doorOpen ? -item.side * .92 : 0;
     cockpitRig.throttleLever.rotation.z = (state.throttleTarget - .5) * .8;
     cockpitRig.mixtureLever.rotation.z = (state.mixture - .5) * .8;
     cockpitRig.flapLever.rotation.z = (state.flaps - .5) * .7;
     const agl = Math.max(0, state.altitude - state.groundAltitude);
     const values = [
       state.airspeed * 1.943844,
-      agl * 3.28084,
+      (state.cgAltitude || state.altitude) * 3.28084,
       state.verticalSpeed * 196.85,
       (state.heading * 180 / Math.PI + 360) % 360,
       state.rpm,
-      state.fuelRemaining == null ? 100 : state.fuelRemaining
+      state.fuelRemaining == null ? 100 : state.fuelRemaining,
+      state.angleOfAttack * 180 / Math.PI,
+      (state.groundSpeed || 0) * 1.943844,
+      (state.yawRate || 0) * 180 / Math.PI,
+      state.pitch * 180 / Math.PI
     ];
     cockpitRig.instruments.forEach((item, index) => {
       const fraction = clamp((values[index] - item.min) / Math.max(1, item.max - item.min), 0, 1);
@@ -982,6 +1087,12 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     ensureCockpit();
     if (!renderer || !state.scene || !state.parts?.group) return;
     const group = state.parts.group;
+    if (state.cameraMode === "chase") {
+      // MapLibre owns visibility and drawing in this mode. Do not race its
+      // custom-layer render by mutating the shared aircraft group's visibility
+      // from this independent requestAnimationFrame loop.
+      return;
+    }
     if (state.cameraMode === "cockpit" && !cockpitRig) return;
     overlay.classList.add("active");
     updateCameraForMode(group);

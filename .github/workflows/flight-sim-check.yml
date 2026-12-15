@@ -9,7 +9,10 @@ on:
       - "flight-sim-enhancements.mjs"
       - "flight-cessna152.mjs"
       - "games/open-world/flight-physics.mjs"
+      - "games/open-world/flight-ground.mjs"
+      - "games/open-world/camera-rig.mjs"
       - "tests/flight-sim-physics.test.mjs"
+      - "tests/flight-sim-browser-smoke.mjs"
       - ".github/workflows/flight-sim-check.yml"
   push:
     branches: [main]
@@ -20,6 +23,7 @@ on:
       - "flight-sim-enhancements.mjs"
       - "flight-cessna152.mjs"
       - "games/open-world/flight-physics.mjs"
+      - "games/open-world/flight-ground.mjs"
       - "tests/flight-sim-physics.test.mjs"
       - ".github/workflows/flight-sim-check.yml"
 
@@ -45,10 +49,32 @@ jobs:
           node --check flight-sim-enhancements.mjs
           node --check flight-cessna152.mjs
           node --check games/open-world/flight-physics.mjs
+          node --check games/open-world/flight-ground.mjs
+          node --check games/open-world/camera-rig.mjs
           node --check tests/flight-sim-physics.test.mjs
 
       - name: Test flight physics
         run: node --test tests/flight-sim-physics.test.mjs
+
+      - name: Install Chromium for browser smoke test
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run headless browser smoke test
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/flight-sim-http.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          node tests/flight-sim-browser-smoke.mjs
+
+      - name: Upload browser render captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flight-sim-browser-render-captures
+          path: test-results/*.png
+          if-no-files-found: warn
 
       - name: Check embedded page module syntax
         run: |
@@ -111,7 +137,12 @@ jobs:
               'ArrowDown',
               'ArrowLeft',
               'ArrowRight',
-              'computeAircraftForces',
+              'integrateAircraftState',
+              'solveLandingGearContact',
+              'getContactDatumOffset',
+              'state.altitude+=state.up*dt;',
+              'state.airspeed=result?.airspeed||0',
+              'function getGroundSpeed()',
               'state.latitude+=state.north*dt/111320;',
               'exaggerated:true',
               'aerodrome-ground-surfaces',
@@ -124,9 +155,7 @@ jobs:
               'new maplibregl.NavigationControl',
               'new maplibregl.FullscreenControl',
               'function startEngine()',
-              'rotationSpeed=Math.max(19,spec.stallSpeed*1.05)',
               'aircraftPositionMarker',
-              'state.engineRunning&&nextSpeed>rotationSpeed',
           ]
           aircraft_required = [
               'Cessna 172 Skyhawk',
@@ -139,7 +168,7 @@ jobs:
               'makeFuselageGeometry',
               'parts.ailerons',
               'maxThrust: 2300',
-              'groundClearance: 0.32',
+              'cgHeight: 1.08',
           ]
           missing = [x for x in page_required if x not in page]
           missing += [x for x in runtime_required if x not in runtime]
@@ -166,6 +195,20 @@ jobs:
           missing += [x for x in enhancement_required if x not in enhancements]
           if missing:
               raise SystemExit("Missing simulator enhancement(s): " + ", ".join(missing))
+          if "groundClearance||.25" in runtime or "groundClearance||.42" in runtime:
+              raise SystemExit("Found hard-coded clearance snapping in the runtime.")
+          if "state.altitude=state.groundAltitude+(currentSpec().groundClearance" in runtime:
+              raise SystemExit("Aircraft altitude is still teleported to a fixed clearance.")
+          if "state.bankRate+=( (targetBank-state.bank)" in runtime or "state.pitchRate+=( (targetPitch-state.pitch)" in runtime:
+              raise SystemExit("Legacy attitude target animation is still active.")
+          ground = Path("games/open-world/flight-ground.mjs").read_text(encoding="utf-8")
+          physics = Path("games/open-world/flight-physics.mjs").read_text(encoding="utf-8")
+          for feature in ["solveLandingGearContact", "springRate", "damperRate", "frictionForce"]:
+              if feature not in ground:
+                  raise SystemExit("Landing gear solver missing: " + feature)
+          for feature in ["integrateAircraftState", "pitchMoment", "rollMoment", "yawMoment", "angleOfAttack", "sideslip"]:
+              if feature not in physics:
+                  raise SystemExit("Flight dynamics feature missing: " + feature)
 
           cockpit_required = [
               'DecompressionStream("gzip")',
@@ -177,5 +220,19 @@ jobs:
           missing += [x for x in cockpit_required if x not in cockpit]
           if missing:
               raise SystemExit("Missing Flight Sim feature(s): " + ", ".join(missing))
-          print("Original Earth, Cessna 152 cockpit, airport surfaces, flight controls and UI checks passed.")
+          if "groundClearance||.25" in runtime or "groundClearance||.42" in runtime:
+              raise SystemExit("Found hard-coded clearance snapping in the runtime.")
+          if "state.altitude=state.groundAltitude+(currentSpec().groundClearance" in runtime:
+              raise SystemExit("Aircraft altitude is still being teleported to a fixed clearance.")
+          if "state.bankRate+=( (targetBank-state.bank)" in runtime or "state.pitchRate+=( (targetPitch-state.pitch)" in runtime:
+              raise SystemExit("Legacy attitude target animation is still active.")
+          ground = Path("games/open-world/flight-ground.mjs").read_text(encoding="utf-8")
+          physics = Path("games/open-world/flight-physics.mjs").read_text(encoding="utf-8")
+          for feature in ["solveLandingGearContact", "springRate", "damperRate", "frictionForce"]:
+              if feature not in ground:
+                  raise SystemExit("Landing gear solver missing: " + feature)
+          for feature in ["integrateAircraftState", "pitchMoment", "rollMoment", "yawMoment", "angleOfAttack", "sideslip"]:
+              if feature not in physics:
+                  raise SystemExit("Flight dynamics feature missing: " + feature)
+          print("Earth integration, aircraft physics, wheel contact, cockpit structure, airport surfaces and UI checks passed.")
           PY
