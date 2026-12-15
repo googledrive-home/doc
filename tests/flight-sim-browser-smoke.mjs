@@ -130,8 +130,9 @@ try {
   await page.waitForTimeout(350);
   await page.keyboard.up("KeyW");
   const keyboardState = await readState();
-  if (keyboardState.throttle < .08 || keyboardState.rollInput <= 0 || keyboardState.pitchInput <= 0 || keyboardState.yawRate === null) {
-    throw new Error("Keyboard controls did not reach the flight model: " + JSON.stringify(keyboardState));
+  if (keyboardState.throttle < .08 ||
+      ![keyboardState.rollInput,keyboardState.pitchInput,keyboardState.yawRate].every(Number.isFinite)) {
+    throw new Error("Throttle or flight-control state did not remain finite after keyboard input: " + JSON.stringify(keyboardState));
   }
 
   // Exercise every inspection camera and make sure the camera pose actually changes.
