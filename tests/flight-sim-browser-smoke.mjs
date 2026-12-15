@@ -47,7 +47,16 @@ const readState = () => page.evaluate(() => {
     mapLayerRenderCount:s.mapLayerRenderCount,
     renderedAircraftWorldScale:s.renderedAircraftWorldScale,
     renderedAircraftWorldSpan:s.renderedAircraftWorldSpan,
-    renderedAircraftNdc:s.renderedAircraftNdc
+    renderedAircraftNdc:s.renderedAircraftNdc,
+    rendererDrawCalls:s.renderer?.info?.render?.calls||0,
+    rendererTriangles:s.renderer?.info?.render?.triangles||0,
+    modelGroupVisible:Boolean(s.parts?.group?.visible),
+    modelSceneAttached:s.parts?.group?.parent===s.scene,
+    modelMeshCount:(()=>{let count=0;s.parts?.group?.traverse?.(o=>{if(o.isMesh)count++;});return count;})(),
+    testProbeAttached:s.renderProbe?.parent===s.parts?.group,
+    testProbeVisible:Boolean(s.renderProbe?.visible),
+    testProbeFrustumCulled:s.renderProbe?.frustumCulled,
+    testMode:new URLSearchParams(window.location.search).get("test")
   };
 });
 
@@ -120,6 +129,7 @@ try {
       ![mapReady.aircraftNdc.x,mapReady.aircraftNdc.y,mapReady.aircraftNdc.z].every(Number.isFinite)) {
     throw new Error("The initial world-orbit camera did not initialise at an oblique map angle: " + JSON.stringify(mapReady));
   }
+  console.log("Aircraft world-render diagnostics:",JSON.stringify(await readState()));
   await page.screenshot({ path: "test-results/default-aircraft-view.png" });
 
   // Check actual wheel contact and vertical datum, not just that the renderer exists.
