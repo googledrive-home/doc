@@ -929,6 +929,8 @@ export function installFlightSimulator(map,maplibregl){
   state.groundAltitude=groundHeight();
   void loadNearbyAirportSurfaces(true);
   state.altitude=state.groundAltitude;
+  state.cgAltitude=state.altitude+state.cgHeight;
+  state.agl=state.cgHeight;
   bindControls();
   drawAircraftCards();
   updateHUD();
