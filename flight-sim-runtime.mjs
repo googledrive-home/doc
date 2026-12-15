@@ -284,6 +284,7 @@ export function installFlightSimulator(map,maplibregl){
       {x:-.82,y:.05,z:-.65,radius:.28},{x:.82,y:.05,z:-.65,radius:.28},{x:0,y:0,z:3.55,radius:.23}
     ];
     state.contactDatumOffset=getContactDatumOffset(state.contactPoints);
+    state.wheelGroundAltitudes=[];state.lastTerrainSample=-Infinity;
     state.cgHeight=Number(spec.cgHeight)||1.08;
     state.gearCompression=[];state.gearStaticCompression=0;state.groundContact=true;
     state.parts.group.position.set(0,state.contactDatumOffset,0);state.parts.group.rotation.set(0,0,0);
