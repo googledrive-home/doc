@@ -338,11 +338,17 @@ export function installFlightSimulator(map,maplibregl){
   function updateHUD(){
     const speed=getAirspeed();
     const agl=Math.max(0,state.cgAltitude-state.groundAltitude);
+    const msl=Math.max(0,state.cgAltitude);
     if($("airspeedReadout"))$("airspeedReadout").textContent=Math.round(speed*1.943844);
     if($("altitudeReadout"))$("altitudeReadout").textContent=Math.round(agl);
+    if($("altitudeMslReadout"))$("altitudeMslReadout").textContent=Math.round(msl);
+    if($("groundSpeedReadout"))$("groundSpeedReadout").textContent=Math.round((state.groundSpeed||0)*1.943844);
+    if($("angleOfAttackReadout"))$("angleOfAttackReadout").textContent=(state.angleOfAttack*180/Math.PI).toFixed(1);
     if($("headingReadout"))$("headingReadout").textContent=String(Math.round((degrees(state.heading)+360)%360)).padStart(3,"0")+"°";
     if($("cockpitAirspeed"))$("cockpitAirspeed").textContent=String(Math.round(speed*1.943844));
     if($("cockpitAltitude"))$("cockpitAltitude").textContent=String(Math.round(agl));
+    if($("cockpitAltitudeMsl"))$("cockpitAltitudeMsl").textContent=String(Math.round(msl));
+    if($("cockpitGroundSpeed"))$("cockpitGroundSpeed").textContent=String(Math.round((state.groundSpeed||0)*1.943844));
     if($("cockpitHeading"))$("cockpitHeading").textContent=String(Math.round((degrees(state.heading)+360)%360)).padStart(3,"0");
     if($("cockpitVertical"))$("cockpitVertical").textContent=state.verticalSpeed.toFixed(1);
     if($("cockpitRpm"))$("cockpitRpm").textContent=String(Math.round(state.rpm));
