@@ -387,11 +387,11 @@ export function installFlightSimulator(map,maplibregl){
     const airspeed=getAirspeed();
     const bankLimit=state.aircraftType==="boeing737"||state.aircraftType==="airbusA320"?radians(38):radians(55);
     const targetBank=state.targetRoll*bankLimit;
-    const targetPitch=state.targetPitch*radians(17);
+    const targetPitch=state.targetPitch*radians(state.onGround?10:17);
     state.bankRate+=( (targetBank-state.bank)*8.2-state.bankRate*4.25)*dt;
     state.pitchRate+=( (targetPitch-state.pitch)*6.8-state.pitchRate*3.75)*dt;
     state.bank=clamp(state.bank+state.bankRate*dt,-bankLimit,bankLimit);
-    state.pitch=clamp(state.pitch+state.pitchRate*dt,radians(-18),radians(22));
+    state.pitch=clamp(state.pitch+state.pitchRate*dt,radians(-18),radians(state.onGround?12:22));
 
     // Coordinated turn rate: banking curves the flight path while rudder
     // provides a smaller independent yaw input. Both axes are rate damped.
@@ -476,6 +476,7 @@ export function installFlightSimulator(map,maplibregl){
   function sampleControls(dt){
     const throttleAxis=(keys.has("KeyW")?1:0)-(keys.has("KeyS")?1:0);
     state.throttleTarget=clamp(state.throttleTarget+throttleAxis*.45*dt,0,1);
+    if(state.onGround&&state.engineRunning&&state.throttleTarget>.08)state.parkingBrake=false;
     if(state.mouseActive){
       state.targetRoll=clamp(state.mouseRoll+((keys.has("KeyD")?1:0)-(keys.has("KeyA")?1:0)),-1,1);
       state.targetPitch=clamp(state.mousePitch+((keys.has("ArrowUp")?1:0)-(keys.has("ArrowDown")?1:0)),-1,1);
@@ -626,7 +627,7 @@ export function installFlightSimulator(map,maplibregl){
         ]
       },
       center:[state.longitude,state.latitude],
-      zoom:1.65,
+      zoom:0.75,
       minZoom:0,
       maxZoom:18,
       pitch:0,
@@ -690,7 +691,7 @@ export function installFlightSimulator(map,maplibregl){
   function showWholeWorld(){
     initMiniMap();
     if(!miniMapInstance)return;
-    miniMapInstance.easeTo({center:[0,20],zoom:1.65,bearing:0,pitch:0,duration:550});
+    miniMapInstance.easeTo({center:[0,20],zoom:0.75,bearing:0,pitch:0,duration:550});
   }
 
   function openDock(tab){
@@ -932,7 +933,7 @@ export function installFlightSimulator(map,maplibregl){
       accumulator-=fixedStep;
     }
     map.triggerRepaint();
-    if(!$("miniMapPanel").hidden&&miniMapInstance)miniMapInstance.triggerRepaint();
+    // The independent minimap repaints itself; aircraft markers are refreshed on the fixed-step loop.
   }
 
   // The main map remains the existing MapLibre Earth. This layer draws the
