@@ -43,7 +43,7 @@ function parseCsv(source) {
 
 function buildInstrument(parent, x, y, z, label, min, max) {
   const root = new THREE.Group();
-  root.position.set(x, y, z - .13);
+  root.position.set(x, y, z - .20);
   parent.add(root);
   const metal = new THREE.MeshStandardMaterial({ color: 0x87969b, metalness: .78, roughness: .28 });
   const dial = new THREE.MeshStandardMaterial({ color: 0xf0eee3, roughness: .82 });
