@@ -242,7 +242,10 @@ export function installFlightSimulator(map,maplibregl){
         }
       });
     }
-    state.parts=nextParts;state.scene?.add(state.parts.group);
+    state.parts=nextParts;
+    state.parts.group.traverse(object=>{if(object.isMesh)object.frustumCulled=false;});
+    state.scene?.add(state.parts.group);
+    state.parts.group.visible=true;
     state.parts.group.position.set(0,0,0);state.parts.group.rotation.set(0,0,0);
     const spec=currentSpec();
     state.east=0;state.up=0;state.north=0;
@@ -548,6 +551,8 @@ export function installFlightSimulator(map,maplibregl){
         rim.position.set(5,4,-6);state.scene.add(rim);
         state.parts=createAircraft(state.aircraftType);
         state.parts.group.name="Player aircraft";
+        state.parts.group.traverse(object=>{if(object.isMesh)object.frustumCulled=false;});
+        state.parts.group.visible=true;
         state.scene.add(state.parts.group);
         state.parts.group.rotation.set(0,state.heading,0);
         if(state.aircraftType==="cessna152")void buildAircraft("cessna152");
@@ -570,6 +575,8 @@ export function installFlightSimulator(map,maplibregl){
         state.camera.projectionMatrixInverse.copy(state.camera.projectionMatrix).invert();
         state.camera.matrixWorld.identity();
         state.camera.matrixWorldInverse.identity();
+        state.parts.group.visible=true;
+        state.scene.updateMatrixWorld(true);
         state.renderer.resetState();
         state.renderer.render(state.scene,state.camera);
         state.renderer.resetState();
@@ -633,6 +640,7 @@ export function installFlightSimulator(map,maplibregl){
     miniMapInstance.addControl(new maplibregl.NavigationControl({
       showCompass:true,showZoom:true,visualizePitch:false
     }),"top-right");
+    miniMapInstance.addControl(new maplibregl.FullscreenControl(),"top-right");
     miniMapInstance.addControl(new maplibregl.ScaleControl({maxWidth:85,unit:"metric"}),"bottom-left");
     miniMapInstance.on("load",()=>{
       try{miniMapInstance.setProjection({type:"globe"});}catch(_){}
