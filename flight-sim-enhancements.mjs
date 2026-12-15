@@ -560,7 +560,8 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
           lat: Number.isFinite(lat) ? lat : NaN, lon: Number.isFinite(lon) ? lon : NaN,
           surface: row.surface || "unknown", ident: [row.le_ident, row.he_ident].filter(Boolean).join(" / "),
           widthFt: Number(row.width_ft) || 0,
-          elevationFt: Number(row.le_elevation_ft ?? row.elevation_ft ?? row.elevation_ft_msl)
+          elevationFt: Number(row.le_elevation_ft ?? row.elevation_ft ?? row.elevation_ft_msl),
+          farElevationFt: Number(row.he_elevation_ft)
         });
       }
     } catch (error) {
@@ -571,7 +572,6 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   function spawnAtAirport(airport) {
     const runways = (runwayIndex.get(airport.ident) || []).filter(item => item.lengthFt >= 1000 && item.headingKnown && Number.isFinite(item.lat) && Number.isFinite(item.lon));
     const runway = runways.sort((a, b) => b.lengthFt - a.lengthFt)[0];
-    const clearance = state.parts?.spec?.groundClearance || .32;
     let lat = airport.latitude, lon = airport.longitude, heading = state.heading;
     let description = "No suitable mapped runway was found; positioned at the airport reference point.";
     if (runway) {
@@ -600,6 +600,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     state.runwaySurface = runway ? {
       latitude: runway.lat, longitude: runway.lon, heading: radians(runway.heading),
       lengthMetres: runway.lengthFt * .3048, widthMetres: Math.max(18, runway.widthFt || 100) * .3048,
+      farElevationM: Number.isFinite(runway.farElevationFt) ? runway.farElevationFt * .3048 : elevationM,
       elevationM
     } : null;
     state.groundAltitude = elevationM;
