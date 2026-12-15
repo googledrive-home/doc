@@ -934,6 +934,9 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     }
     tmpPosition.copy(localToWorld(group, position[0], position[1], position[2]));
     tmpTarget.copy(localToWorld(group, target[0], target[1], target[2]));
+    state.renderedCameraMode = mode;
+    state.cameraWorldPosition = { x: tmpPosition.x, y: tmpPosition.y, z: tmpPosition.z };
+    state.cameraWorldTarget = { x: tmpTarget.x, y: tmpTarget.y, z: tmpTarget.z };
     const now = performance.now();
     const deltaSeconds = Math.max(0, Math.min(.1, (now - cameraDampingTime) / 1000));
     cameraDampingTime = now;
@@ -1039,6 +1042,12 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (!dragStart) return;
     const moved = Math.hypot(event.clientX - dragStart.x, event.clientY - dragStart.y);
     if (dragAction && moved < 7) actOnCockpitControl(dragAction);
+    // A yoke is a spring-centred control. Do not leave a permanent elevator
+    // or aileron command latched after the player releases the pointer.
+    if (dragAction === "yoke") {
+      state.yokeRoll = 0;
+      state.yokePitch = 0;
+    }
     dragStart = null; dragAction = null; lookDragging = false;
   }
 
