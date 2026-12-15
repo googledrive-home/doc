@@ -37,6 +37,12 @@ const readState = () => page.evaluate(() => {
     textureAssets:s.parts?.textureAssets || [],textureStatus:s.parts?.textureStatus || "missing",
     textureMeshBindings:s.parts?.textureMeshBindings || [],
     flightAssist:s.flightAssist,stallAssist:s.stallAssist,
+    aircraftLayerVisible:Boolean(s.parts?.group?.visible),
+    shadowVisible:Boolean(s.shadowMesh?.visible),
+    cameraMapPitch:s.cameraMapPitch,
+    cameraActualPitch:s.cameraActualPitch,
+    cameraMode:s.cameraMode,
+    externalCameraRenderer:Boolean(s.externalCameraRenderer),
     contactPoints:s.contactPoints,cgZ:s.parts?.contactCGZ||0,
     noseWheel:Boolean(s.parts?.noseWheel),
     cameraOrbitBearing:s.cameraOrbitBearing,cameraOrbitPitch:s.cameraOrbitPitch,
@@ -101,7 +107,7 @@ try {
   }));
   if (!mapReady.mapCanvas || !mapReady.aircraftCanvas ||
       mapReady.initialCamera!=="orbit" || mapReady.overlayActive ||
-      mapReady.cameraMapPitch<58 || mapReady.cameraMapPitch>78) {
+      mapReady.cameraMapPitch<70 || mapReady.cameraMapPitch>82) {
     throw new Error("The initial world-orbit camera did not initialise at an oblique map angle: " + JSON.stringify(mapReady));
   }
   await page.screenshot({ path: "test-results/default-aircraft-view.png" });
@@ -116,6 +122,13 @@ try {
       Math.abs(groundStart.contactPoints[0].z-groundStart.contactPoints[1].z)>.05 ||
       groundStart.contactPoints[2].z<2.5) {
     throw new Error("Landing-gear contact points do not match the visible Cessna wheel layout: " + JSON.stringify(groundStart.contactPoints));
+  }
+  if (!groundStart.aircraftLayerVisible || !groundStart.shadowVisible ||
+      groundStart.externalCameraRenderer || groundStart.cameraMode!=="orbit") {
+    throw new Error("Orbit must render the aircraft and its ground shadow in the shared map camera: "+JSON.stringify(groundStart));
+  }
+  if (groundStart.cameraActualPitch<70 || groundStart.cameraActualPitch>82) {
+    throw new Error("The applied map camera pitch was clamped away from the oblique orbit target: "+JSON.stringify(groundStart));
   }
   if (Math.abs(groundStart.pitch) > .08) {
     throw new Error("The parked Cessna must sit level on all three gear points: " + JSON.stringify(groundStart));
@@ -209,7 +222,7 @@ try {
          Math.abs(after.longitude-before.longitude)>.000001){
         throw new Error("Orbit drag changed the aircraft attitude or position: before="+JSON.stringify(before)+" after="+JSON.stringify(after));
       }
-      if(after.cameraMapPitch<58||after.cameraMapPitch>78){
+      if(after.cameraMapPitch<70||after.cameraMapPitch>82||after.cameraActualPitch<70||after.cameraActualPitch>82){
         throw new Error("Orbit camera is too close to a straight-down view: "+after.cameraMapPitch);
       }
       await page.screenshot({ path:"test-results/orbit-camera.png" });
