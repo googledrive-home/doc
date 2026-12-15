@@ -6,6 +6,7 @@ on:
       - "flight-sim.html"
       - "flight-aircraft.mjs"
       - "flight-sim-runtime.mjs"
+      - "flight-sim-enhancements.mjs"
       - "flight-cessna152.mjs"
       - "games/open-world/flight-physics.mjs"
       - "tests/flight-sim-physics.test.mjs"
@@ -40,6 +41,7 @@ jobs:
         run: |
           node --check flight-aircraft.mjs
           node --check flight-sim-runtime.mjs
+          node --check flight-sim-enhancements.mjs
           node --check flight-cessna152.mjs
           node --check games/open-world/flight-physics.mjs
           node --check tests/flight-sim-physics.test.mjs
@@ -70,6 +72,7 @@ jobs:
           runtime = Path("flight-sim-runtime.mjs").read_text(encoding="utf-8")
           aircraft = Path("flight-aircraft.mjs").read_text(encoding="utf-8")
           cockpit = Path("flight-cessna152.mjs").read_text(encoding="utf-8")
+          enhancements = Path("flight-sim-enhancements.mjs").read_text(encoding="utf-8")
 
           page_required = [
               'id="map"',
@@ -144,6 +147,23 @@ jobs:
               raise SystemExit("Missing Flight Sim feature(s): " + ", ".join(missing))
           if 'buildWorldTexture' in runtime or 'new THREE.SphereGeometry(3' in runtime:
               raise SystemExit("A replacement Earth model was added; use the original Earth map.")
+          enhancement_required = [
+              "make3DCockpit",
+              "WebGLRenderer",
+              "raycaster.intersectObjects",
+              "updateCameraForMode",
+              "flightSimAdvancedSettings",
+              "spawnAtAirport",
+              "flight-plan-route",
+              "loadRunwayRegister",
+              "windSpeed",
+              "turbulence",
+              "setDepartureAirport",
+          ]
+          missing += [x for x in enhancement_required if x not in enhancements]
+          if missing:
+              raise SystemExit("Missing simulator enhancement(s): " + ", ".join(missing))
+
           cockpit_required = [
               'DecompressionStream("gzip")',
               'model.obj.gz.part-',
