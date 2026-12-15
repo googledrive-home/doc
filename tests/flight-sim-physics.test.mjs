@@ -90,3 +90,11 @@ test("released ground contact does not continue to apply runway support",()=>{
  assert.equal(airborne.onGround,false);
  assert.equal(airborne.normalForce,0);
 });
+test("wing lift unloads landing gear before the aircraft leaves the runway",()=>{
+ const points=[{x:-.8,y:.28,z:-.65,radius:.28},{x:.8,y:.28,z:-.65,radius:.28},{x:0,y:.29,z:3.55,radius:.23}];
+ const fullSupport=solveLandingGearContact({contactPoints:points,mass:757,altitude:500,groundAltitude:500,supportLoad:757*9.80665*.5,dt:1/60});
+ assert.ok(Math.abs(fullSupport.normalForce-757*9.80665*.5)<2);
+ const airborne=solveLandingGearContact({contactPoints:points,mass:757,altitude:500,groundAltitude:500,supportLoad:0,dt:1/60});
+ assert.equal(airborne.normalForce,0);
+ assert.equal(airborne.onGround,false);
+});
