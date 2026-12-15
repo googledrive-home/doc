@@ -26,7 +26,7 @@ export function getContactDatumOffset(contactPoints,pitch=0,bank=0,heading=0){
   const rotated=rotateLandingPoint(point,pitch,bank,heading);
   lowest=Math.min(lowest,rotated.y-Math.max(0,point.radius));
  }
- return Number.isFinite(lowest)?Math.max(0,-lowest):0;
+ return Number.isFinite(lowest)?-lowest:0;
 }
 
 /**
