@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Aerodynamic forces and rotorcraft control torques for Box3D rigid bodies.
-// All quantities use SI units. Vectors are plain records to keep the model testable.
+// Fixed-step, SI-unit flight dynamics for the browser simulator.
+// World axes: +X east, +Y up, +Z north. Heading zero points north;
+// positive pitch raises the nose, positive bank lowers the right wing.
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
 const add=(a,b)=>({x:a.x+b.x,y:a.y+b.y,z:a.z+b.z});
@@ -12,9 +13,29 @@ const normalize=a=>{const n=length(a);return n>1e-8?scale(a,1/n):{x:0,y:0,z:0};}
 const finiteVector=a=>a&&Number.isFinite(a.x)&&Number.isFinite(a.y)&&Number.isFinite(a.z);
 const zero=()=>({x:0,y:0,z:0});
 
+export function getAircraftAxes(pitch=0,bank=0,heading=0){
+ const cp=Math.cos(pitch),sp=Math.sin(pitch),cb=Math.cos(bank),sb=Math.sin(bank);
+ const ch=Math.cos(heading),sh=Math.sin(heading);
+ return {
+  forward:{x:sh*cp,y:sp,z:ch*cp},
+  right:{x:ch*cb+sh*sb*sp,y:-sb*cp,z:-sh*cb+ch*sb*sp},
+  up:{x:ch*sb-sh*cb*sp,y:cb*cp,z:-sh*sb-ch*cb*sp}
+ };
+}
+
+export function calculateAircraftInertia(mass,config={}){
+ const m=Math.max(1,Number(mass)||1);
+ const halfX=Math.max(.1,config.halfX||5.1),halfY=Math.max(.1,config.halfY||.62),halfZ=Math.max(.1,config.halfZ||4.1);
+ return {
+  pitch:m*(halfY*halfY+halfZ*halfZ)/3,
+  roll:m*(halfX*halfX+halfY*halfY)/3,
+  yaw:m*(halfX*halfX+halfZ*halfZ)/3
+ };
+}
+
 export function computeAircraftForces(input){
- const required=['position','velocity','forward','right','up'];
- for(const key of required)if(!finiteVector(input[key]))throw new TypeError('Aircraft '+key+' must be a finite XYZ vector.');
+ const required=["position","velocity","forward","right","up"];
+ for(const key of required)if(!finiteVector(input[key]))throw new TypeError("Aircraft "+key+" must be a finite XYZ vector.");
  const cfg=input.config||{};
  const mass=Math.max(1,Number(input.mass)||1);
  const altitude=Math.max(0,input.position.y);
@@ -25,49 +46,126 @@ export function computeAircraftForces(input){
  const velocityDirection=normalize(relativeVelocity);
  const forward=normalize(input.forward),right=normalize(input.right),up=normalize(input.up);
  const forwardSpeed=dot(relativeVelocity,forward);
- const alpha=Math.atan2(-dot(relativeVelocity,up),Math.max(Math.abs(forwardSpeed),1));
+ const sideSpeed=dot(relativeVelocity,right);
+ const normalSpeed=dot(relativeVelocity,up);
+ const angleOfAttack=Math.atan2(-normalSpeed,Math.max(Math.abs(forwardSpeed),1));
+ const sideslip=airspeed>1?Math.asin(clamp(sideSpeed/airspeed,-1,1)):0;
  const stallSpeed=Math.max(1,cfg.stallSpeed||22);
- const criticalAoA=cfg.criticalAoA||.28;
- const stalled=(airspeed<stallSpeed*.88&&altitude>1.5)||(alpha>criticalAoA&&altitude>1.5);
+ const criticalAoA=clamp(cfg.criticalAoA||.28,.12,.55);
  const flapSetting=clamp(input.flaps||0,0,1);
- const cl0=(cfg.cl0??.42)+flapSetting*.32,clSlope=cfg.clSlope??4.7,clMax=(cfg.clMax??1.9)+flapSetting*.36;
- let cl=clamp(cl0+alpha*clSlope,-.45,clMax);
- if(stalled)cl=Math.min(cl,clMax*.48);
- const wingArea=Math.max(.1,cfg.wingArea||16.2);
- const aspectRatio=Math.max(1,cfg.aspectRatio||7.2);
+ const cl0=(cfg.cl0??.42)+flapSetting*.28;
+ const clSlope=cfg.clSlope??4.65;
+ const clMax=(cfg.clMax??1.82)+flapSetting*.34;
+ const alphaTrim=clamp((.78-cl0)/Math.max(1,clSlope),-.08,.18);
+ let liftCoefficient=cl0+angleOfAttack*clSlope;
+ const stalled=Boolean(!input.onGround&&airspeed>4&&angleOfAttack>criticalAoA);
+ if(angleOfAttack>criticalAoA){
+  const peak=cl0+criticalAoA*clSlope;
+  liftCoefficient=peak*Math.exp(-3.25*(angleOfAttack-criticalAoA));
+ }else if(angleOfAttack< -criticalAoA*.72){
+  const peak=cl0-criticalAoA*.72*clSlope;
+  liftCoefficient=peak*Math.exp(-3.0*(Math.abs(angleOfAttack)-criticalAoA*.72));
+ }
+ liftCoefficient=clamp(liftCoefficient,-.75,clMax);
+ const wingArea=Math.max(.1,cfg.wingArea||14.9);
+ const aspectRatio=Math.max(1,cfg.aspectRatio||6.9);
  const dynamicPressure=.5*density*airspeed*airspeed;
  const liftDirection=normalize(cross(velocityDirection,right));
- const liftAxis=dot(liftDirection,up)<0?scale(liftDirection,-1):liftDirection;
- const lift=airspeed>.5?dynamicPressure*wingArea*cl:0;
+ const liftAxis=length(liftDirection)>.5&&dot(liftDirection,up)<0?scale(liftDirection,-1):up;
+ const lift=airspeed>.5?dynamicPressure*wingArea*liftCoefficient:0;
  const efficiency=clamp(cfg.oswaldEfficiency??.82,.55,.98);
- const cd0=Math.max(.005,cfg.cd0??.032);
- const induced=cl*cl/(Math.PI*aspectRatio*efficiency);
- const dragCoefficient=cd0+induced+flapSetting*.035+(stalled?.12:0);
+ const cd0=Math.max(.005,cfg.cd0??.034);
+ const induced=liftCoefficient*liftCoefficient/(Math.PI*aspectRatio*efficiency);
+ const groundEffect=clamp(Number(input.heightAGL??altitude)/Math.max(1,cfg.wingspan||10.16),0,1);
+ const inducedGroundEffect=1-.18*(1-groundEffect);
+ const dragCoefficient=cd0+induced*inducedGroundEffect+flapSetting*.038+(stalled?.14:0);
  const drag=dynamicPressure*wingArea*dragCoefficient;
- const baseThrust=Math.max(0,cfg.maxThrust||2000);
- const maxThrust=baseThrust*(input.afterburner?1.55:1);
+ const sideForce=-dynamicPressure*wingArea*(cfg.sideForceSlope??.52)*sideslip;
  const throttle=clamp(input.throttle||0,0,1);
- let force=scale(forward,maxThrust*throttle);
+ const maxThrust=Math.max(0,cfg.maxThrust||2000);
+ // Propeller thrust falls with forward speed; turbofan configurations can opt out.
+ const propellerFactor=cfg.propeller===false?clamp(1-airspeed/330,.68,1):clamp(1-airspeed/135,.52,1);
+ const thrust=maxThrust*throttle*propellerFactor;
+ let force=scale(forward,thrust);
  force=add(force,scale(liftAxis,lift));
  force=sub(force,scale(velocityDirection,drag));
- 
- const hx=Math.max(.1,cfg.halfX||5.6),hy=Math.max(.1,cfg.halfY||1.2),hz=Math.max(.1,cfg.halfZ||4.7);
- const inertiaPitch=mass*(hy*hy+hz*hz)/3;
- const inertiaYaw=mass*(hx*hx+hz*hz)/3;
- const inertiaRoll=mass*(hx*hx+hy*hy)/3;
- const authority=clamp((airspeed/stallSpeed)**2,.08,2.6);
- const pitchAccel=Math.max(.05,cfg.pitchAcceleration??.72);
- const rollAccel=Math.max(.05,cfg.rollAcceleration??.8);
- const yawAccel=Math.max(.01,cfg.yawAcceleration??.16);
- const pitchTorque=scale(right,-clamp(input.pitchInput||0,-1,1)*inertiaPitch*pitchAccel*authority);
- const rollTorque=scale(forward,-clamp(input.rollInput||0,-1,1)*inertiaRoll*rollAccel*authority);
- const yawTorque=scale(up,clamp(input.yawInput||0,-1,1)*inertiaYaw*yawAccel*authority);
- const torque=add(add(pitchTorque,rollTorque),yawTorque);
+ force=add(force,scale(right,sideForce));
+
+ const inertia=calculateAircraftInertia(mass,cfg);
+ const referenceQ=.5*1.225*stallSpeed*stallSpeed;
+ const authority=clamp(dynamicPressure/Math.max(10,referenceQ),.025,3.2);
+ const pitchInput=clamp(input.pitchInput||0,-1,1);
+ const rollInput=clamp(input.rollInput||0,-1,1);
+ const yawInput=clamp(input.yawInput||0,-1,1);
+ const pitchRate=Number(input.pitchRate)||0,rollRate=Number(input.rollRate)||0,yawRate=Number(input.yawRate)||0;
+ const bank=Number(input.bank)||0;
+ // Moments are returned both as body-axis scalars and as a world-space vector.
+ // Scalar signs are defined so positive input increases the matching state angle.
+ const pitchMoment=inertia.pitch*(
+  pitchInput*(cfg.pitchAcceleration??.78)*authority
+  -pitchRate*2.45
+  -(angleOfAttack-alphaTrim)*.52
+ );
+ const rollMoment=inertia.roll*(
+  rollInput*(cfg.rollAcceleration??.88)*authority
+  -rollRate*2.6
+  -Math.sin(bank)*.10
+ );
+ const yawMoment=inertia.yaw*(
+  yawInput*(cfg.yawAcceleration??.17)*authority
+  -yawRate*1.85
+  -sideslip*.78
+ );
+ const torque=add(add(scale(right,-pitchMoment),scale(forward,-rollMoment)),scale(up,yawMoment));
  return {
-  force,torque,airspeed,altitude,density,dynamicPressure,angleOfAttack:alpha,
-  liftCoefficient:cl,dragCoefficient,stalled,
-  stallWarning:stalled||alpha>criticalAoA*.78||airspeed<stallSpeed*1.12
+  force,torque,pitchMoment,rollMoment,yawMoment,inertia,
+  airspeed,groundspeed:length(input.velocity),altitude,density,dynamicPressure,
+  angleOfAttack,sideslip,lift,drag,thrust,liftCoefficient,dragCoefficient,
+  stalled,groundEffect,
+  stallWarning:Boolean(!input.onGround&&airspeed>4&&(stalled||angleOfAttack>criticalAoA*.78||airspeed<stallSpeed*1.12))
  };
+}
+
+/**
+ * Integrate one browser physics tick with bounded semi-implicit substeps.
+ * The supplied axes are recalculated from attitude at every substep, so force,
+ * torque, velocity and rendered attitude share one authoritative state.
+ */
+export function integrateAircraftState(current,input,deltaSeconds){
+ if(!current||!finiteVector(current.velocity))throw new TypeError("A finite aircraft state velocity is required.");
+ const state={
+  velocity:{...current.velocity},pitch:Number(current.pitch)||0,bank:Number(current.bank)||0,heading:Number(current.heading)||0,
+  pitchRate:Number(current.pitchRate)||0,bankRate:Number(current.bankRate)||0,yawRate:Number(current.yawRate)||0
+ };
+ const totalDt=clamp(Number(deltaSeconds)||0,0,.1);
+ const steps=Math.max(1,Math.ceil(totalDt/(1/120)));
+ const dt=steps?totalDt/steps:0;
+ let forces=null,acceleration=zero();
+ for(let i=0;i<steps&&dt>0;i++){
+  const axes=getAircraftAxes(state.pitch,state.bank,state.heading);
+  forces=computeAircraftForces({
+   ...input,velocity:state.velocity,forward:axes.forward,right:axes.right,up:axes.up,
+   pitchRate:state.pitchRate,rollRate:state.bankRate,yawRate:state.yawRate,bank:state.bank
+  });
+  const extra=finiteVector(input.groundForce)?input.groundForce:zero();
+  const mass=Math.max(1,Number(input.mass)||1);
+  const net=add(forces.force,extra);
+  acceleration={x:net.x/mass,y:net.y/mass-9.80665,z:net.z/mass};
+  state.velocity.x+=acceleration.x*dt;
+  state.velocity.y+=acceleration.y*dt;
+  state.velocity.z+=acceleration.z*dt;
+  const moments=input.groundMoments||{};
+  state.pitchRate+=((forces.pitchMoment+(Number(moments.pitch)||0))/forces.inertia.pitch)*dt;
+  state.bankRate+=((forces.rollMoment+(Number(moments.roll)||0))/forces.inertia.roll)*dt;
+  state.yawRate+=((forces.yawMoment+(Number(moments.yaw)||0))/forces.inertia.yaw)*dt;
+  state.pitchRate=clamp(state.pitchRate,-1.45,1.45);
+  state.bankRate=clamp(state.bankRate,-1.85,1.85);
+  state.yawRate=clamp(state.yawRate,-1.1,1.1);
+  state.pitch=clamp(state.pitch+state.pitchRate*dt,-.48,.58);
+  state.bank=clamp(state.bank+state.bankRate*dt,-1.45,1.45);
+  state.heading=((state.heading+state.yawRate*dt)%(Math.PI*2)+Math.PI*2)%(Math.PI*2);
+ }
+ return {state,forces,acceleration};
 }
 
 export function computeHelicopterForces(input){
