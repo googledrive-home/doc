@@ -568,7 +568,17 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       map.addSource("flight-plan-route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({
         id: "flight-plan-line", type: "line", source: "flight-plan-route",
+        filter: ["==", ["geometry-type"], "LineString"],
         paint: { "line-color": "#ffcf78", "line-width": 2.5, "line-dasharray": [2, 2], "line-opacity": .95 }
+      });
+      map.addLayer({
+        id: "flight-plan-airports", type: "circle", source: "flight-plan-route",
+        filter: ["==", ["geometry-type"], "Point"],
+        paint: {
+          "circle-radius": 6,
+          "circle-color": ["match", ["get", "role"], "departure", "#6ce6a5", "destination", "#ffd27c", "#ffffff"],
+          "circle-stroke-color": "#071722", "circle-stroke-width": 2
+        }
       });
     }
     routeLayerReady = true;
