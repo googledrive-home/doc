@@ -52,6 +52,27 @@ test("groundspeed excludes vertical climb and descent speed",()=>{
  assert.equal(result.groundspeed,30);
  assert.ok(result.airspeed>result.groundspeed);
 });
+test("control authority is capped above normal trainer flying speeds",()=>{
+ const approach=computeAircraftForces(input({velocity:{x:0,y:0,z:22}}));
+ const cruise=computeAircraftForces(input({velocity:{x:0,y:0,z:40}}));
+ const fast=computeAircraftForces(input({velocity:{x:0,y:0,z:100}}));
+ assert.ok(cruise.controlAuthority<=1.5);
+ assert.equal(fast.controlAuthority,cruise.controlAuthority);
+ assert.ok(approach.controlAuthority<cruise.controlAuthority);
+});
+test("full control input produces a bounded Cessna attitude response",()=>{
+ let state={velocity:{x:0,y:0,z:45},pitch:0,bank:0,heading:0,pitchRate:0,bankRate:0,yawRate:0};
+ for(let step=0;step<60;step++){
+  state=integrateAircraftState(state,input({
+   velocity:state.velocity,position:{x:0,y:100,z:0},
+   pitchInput:1,rollInput:1,yawInput:0
+  }),1/60).state;
+ }
+ assert.ok(Math.abs(state.bank)<.3,"one second of full roll input should not snap the trainer into a steep bank");
+ assert.ok(Math.abs(state.pitch)<.25,"one second of full pitch input should remain recoverable");
+ assert.ok(Math.abs(state.bankRate)<.5,"roll rate should remain bounded after a full control input");
+ assert.ok(Math.abs(state.pitchRate)<.5,"pitch rate should remain bounded after a full control input");
+});
 test("control inputs generate finite aerodynamic moments",()=>{
  const result=computeAircraftForces(input({velocity:{x:0,y:0,z:32},pitchInput:.7,rollInput:-.8,yawInput:.35}));
  assert.ok(result.pitchMoment>0);
