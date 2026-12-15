@@ -19,7 +19,7 @@ const AIRCRAFT=[
 export function installFlightSimulator(map,maplibregl){
   const state={
     latitude:47.4438,longitude:-122.3088,altitude:130.6,groundAltitude:130,
-    contactDatumOffset:0,cgHeight:1.08,contactPoints:[],gearCompression:[],gearStaticCompression:0,
+    contactDatumOffset:0,cgHeight:1.08,cgAltitude:131.68,agl:1.08,contactPoints:[],gearCompression:[],gearStaticCompression:0,
     groundContact:false,groundContactForce:0,groundSpeed:0,airspeed:0,angleOfAttack:0,sideslip:0,runwaySurface:null,
     east:0,up:0,north:0,heading:radians(160),pitch:0,bank:0,
     yawRate:0,pitchRate:0,bankRate:0,
@@ -282,7 +282,7 @@ export function installFlightSimulator(map,maplibregl){
     state.fuelValve=true;state.starter=false;state.navLights=false;state.beaconLights=false;
     state.strobeLights=false;state.landingLights=false;state.doorOpen=false;
     state.parkingBrake=true;state.gearDown=true;state.flaps=0;state.onGround=true;
-    state.altitude=state.groundAltitude;
+    state.altitude=state.groundAltitude;state.cgAltitude=state.altitude+state.cgHeight;state.agl=state.cgHeight;
     state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=0;state.fuelRemaining=100;
     state.parts.update(0,{enginePower:0,engineRunning:false,surfaces:{}});
     drawAircraftCards();updateHUD();
@@ -337,7 +337,7 @@ export function installFlightSimulator(map,maplibregl){
 
   function updateHUD(){
     const speed=getAirspeed();
-    const agl=Math.max(0,state.altitude-state.groundAltitude);
+    const agl=Math.max(0,state.cgAltitude-state.groundAltitude);
     if($("airspeedReadout"))$("airspeedReadout").textContent=Math.round(speed*1.943844);
     if($("altitudeReadout"))$("altitudeReadout").textContent=Math.round(agl);
     if($("headingReadout"))$("headingReadout").textContent=String(Math.round((degrees(state.heading)+360)%360)).padStart(3,"0")+"°";
@@ -394,21 +394,21 @@ export function installFlightSimulator(map,maplibregl){
     const velocity={x:state.east,y:state.up,z:state.north};
     const config={stallSpeed:spec.stallSpeed,criticalAoA:spec.criticalAoA,wingArea:spec.wingArea,aspectRatio:spec.aspectRatio,cl0:spec.cl0,clSlope:spec.clSlope,clMax:spec.clMax,maxThrust:spec.maxThrust,cd0:spec.cd0,propeller:spec.propeller,pitchAcceleration:spec.pitchAcceleration,rollAcceleration:spec.rollAcceleration,yawAcceleration:spec.yawAcceleration,halfX:spec.inertia[0],halfY:spec.inertia[1],halfZ:spec.inertia[2]};
     const aeroEstimate=computeAircraftForces({
-      position:{x:0,y:Math.max(0,state.altitude-state.groundAltitude+state.cgHeight),z:0},
+      position:{x:0,y:Math.max(0,state.altitude+state.cgHeight),z:0},
       velocity,forward:{x:forward.x,y:forward.y,z:forward.z},
       right:{x:right.x,y:right.y,z:right.z},up:{x:up.x,y:up.y,z:up.z},
       mass,throttle:state.engineRunning?state.enginePower:0,
       pitchInput:state.pitchInput,rollInput:state.rollInput,yawInput:state.yawInput,
       flaps:state.flaps,wind,onGround:state.onGround,
-      heightAGL:Math.max(0,state.altitude-state.groundAltitude),config
+      heightAGL:Math.max(0,state.altitude+state.cgHeight-state.groundAltitude),config
     });
     const supportLoad=Math.max(0,mass*9.80665-aeroEstimate.force.y);
     const ground=solveLandingGearContact({contactPoints,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,supportLoad});
     const previousGround=state.onGround;
     const integrated=integrateAircraftState({velocity,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,yawRate:state.yawRate},{
-      position:{x:0,y:Math.max(0,state.altitude-state.groundAltitude+state.cgHeight),z:0},mass,throttle:state.engineRunning?state.enginePower:0,
+      position:{x:0,y:Math.max(0,state.altitude+state.cgHeight),z:0},mass,throttle:state.engineRunning?state.enginePower:0,
       pitchInput:state.pitchInput,rollInput:state.rollInput,yawInput:state.yawInput,flaps:state.flaps,wind,onGround:ground.onGround,
-      heightAGL:Math.max(0,state.altitude-state.groundAltitude),config,groundForce:ground.groundForce,groundMoments:ground.moments
+      heightAGL:Math.max(0,state.altitude+state.cgHeight-state.groundAltitude),config,groundForce:ground.groundForce,groundMoments:ground.moments
     },dt);
     const next=integrated.state,result=integrated.forces;
     state.east=next.velocity.x;state.up=next.velocity.y;state.north=next.velocity.z;
@@ -419,6 +419,8 @@ export function installFlightSimulator(map,maplibregl){
     state.longitude+=state.east*dt/(111320*cosine);state.longitude=((state.longitude+180)%360+360)%360-180;
     const afterSupport=Math.max(0,mass*9.80665-(result?.force.y||0));
     const afterGround=solveLandingGearContact({contactPoints,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,supportLoad:afterSupport});
+    state.cgAltitude=state.altitude+state.cgHeight;
+    state.agl=Math.max(0,state.cgAltitude-state.groundAltitude);
     state.onGround=afterGround.onGround;state.groundContact=afterGround.onGround;state.groundContactForce=afterGround.normalForce;
     state.gearCompression=afterGround.compression;state.gearStaticCompression=afterGround.staticCompression;
     state.airspeed=result?.airspeed||0;state.groundSpeed=getGroundSpeed();
