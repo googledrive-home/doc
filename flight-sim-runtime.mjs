@@ -2,7 +2,7 @@ import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 import { createAircraft, createBackupCessna152, aircraftCatalog } from "./flight-aircraft.mjs";
 import { loadCessna152 } from "./flight-cessna152.mjs";
 import { computeAircraftForces, integrateAircraftState } from "./games/open-world/flight-physics.mjs";
-import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, rotateLandingPoint } from "./games/open-world/flight-ground.mjs";
+import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, rotateLandingPoint, reconcileGroundDatum } from "./games/open-world/flight-ground.mjs";
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const radians=degrees=>degrees*Math.PI/180;
@@ -414,16 +414,11 @@ export function installFlightSimulator(map,maplibregl){
     if(state.lastTerrainSample<state.time-.15){
       const sampled=groundHeight();
       if(Number.isFinite(sampled)){
-        const previousGround=state.groundAltitude;
-        // A new DEM tile may replace the initial fallback ground height by
-        // several metres. If the wheels were grounded before that sample,
-        // move the aircraft datum by the full same delta in this fixed tick.
-        // Smoothing only the ground reference makes the contact solver see the
-        // true new wheel heights while the fuselage is still at the old height;
-        // it then declares liftoff and leaves the aircraft permanently floating.
-        // In flight, preserve absolute altitude and let AGL follow terrain.
-        if(state.onGround)state.altitude+=sampled-previousGround;
-        state.groundAltitude=sampled;
+        // Reconcile the aircraft datum with the exact DEM height used by
+        // per-wheel contact sampling. Airborne altitude remains absolute.
+        const rebased=reconcileGroundDatum(state.altitude,state.groundAltitude,sampled,state.onGround);
+        state.altitude=rebased.altitude;
+        state.groundAltitude=rebased.groundAltitude;
       }
       state.wheelGroundAltitudes=sampleWheelGroundHeights(contactPoints);
       state.lastTerrainSample=state.time;
