@@ -677,6 +677,22 @@ export function installFlightSimulator(map,maplibregl){
           .applyMatrix4(state.parts.group.matrixWorld)
           .project(state.camera);
         state.renderedAircraftNdc={x:projectedCentre.x,y:projectedCentre.y,z:projectedCentre.z};
+        const mapPoint=map.project([state.longitude,state.latitude]);
+        const canvas=map.getCanvas();
+        const layerIds=(map.getStyle()?.layers||[]).map(layer=>layer.id);
+        state.renderedMapDiagnostics={
+          projection:map.getProjection?.()?.type||"unknown",
+          zoom:map.getZoom(),pitch:map.getPitch(),
+          mapPoint:{x:mapPoint.x,y:mapPoint.y},
+          expectedNdc:{
+            x:mapPoint.x/Math.max(1,canvas.clientWidth)*2-1,
+            y:1-mapPoint.y/Math.max(1,canvas.clientHeight)*2
+          },
+          aircraftNdc:state.renderedAircraftNdc,
+          customLayerIndex:layerIds.indexOf("flight-aircraft-3d"),
+          lastLayerIndex:layerIds.length-1,
+          layersAfterAircraft:layerIds.slice(layerIds.indexOf("flight-aircraft-3d")+1)
+        };
         if(new URLSearchParams(window.location.search).get("test")==="1"){
           if(!state.renderProbe){
             state.renderProbe=new THREE.Mesh(
@@ -689,6 +705,10 @@ export function installFlightSimulator(map,maplibregl){
           if(state.renderProbe.parent!==state.parts.group)state.parts.group.add(state.renderProbe);
           state.renderProbe.position.set(0,3.2,0);
           state.renderProbe.visible=true;
+          const probePoint=new THREE.Vector3(0,3.2,0)
+            .applyMatrix4(state.parts.group.matrixWorld)
+            .project(state.camera);
+          state.renderedProbeNdc={x:probePoint.x,y:probePoint.y,z:probePoint.z};
         }
         if(state.shadowMesh){
           const agl=Math.max(0,state.altitude-state.groundAltitude);

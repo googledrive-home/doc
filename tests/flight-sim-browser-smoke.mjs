@@ -51,6 +51,8 @@ const readState = () => page.evaluate(() => {
     mapGroundElevation:s.mapGroundElevation,
     renderedAircraftAGL:s.renderedAircraftAGL,
     renderedAircraftBaseElevation:s.renderedAircraftBaseElevation,
+    renderedMapDiagnostics:s.renderedMapDiagnostics||null,
+    renderedProbeNdc:s.renderedProbeNdc||null,
     rendererDrawCalls:s.renderer?.info?.render?.calls||0,
     rendererTriangles:s.renderer?.info?.render?.triangles||0,
     modelGroupVisible:Boolean(s.parts?.group?.visible),
