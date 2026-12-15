@@ -1,5 +1,5 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
-import { createAircraft, aircraftCatalog } from "./flight-aircraft.mjs";
+import { createAircraft, createBackupCessna152, aircraftCatalog } from "./flight-aircraft.mjs";
 import { loadCessna152 } from "./flight-cessna152.mjs";
 import { computeAircraftForces } from "./games/open-world/flight-physics.mjs";
 
@@ -24,7 +24,7 @@ export function installFlightSimulator(map,maplibregl){
     batteryOn:false,masterOn:false,magnetos:0,fuelValve:true,starter:false,carbHeat:false,
     navLights:false,beaconLights:false,strobeLights:false,landingLights:false,doorOpen:false,
     parkingBrake:true,gearDown:true,flaps:0,onGround:true,stall:false,
-    airspeed:0,rpm:900,verticalSpeed:0,
+    airspeed:0,rpm:900,verticalSpeed:0,fuelRemaining:100,wind:{x:0,y:0,z:0},turbulence:0,flightAssist:false,stallAssist:false,
     pitchInput:0,rollInput:0,yawInput:0,
     targetPitch:0,targetRoll:0,targetYaw:0,
     mousePitch:0,mouseRoll:0,mouseActive:false,
@@ -225,11 +225,12 @@ export function installFlightSimulator(map,maplibregl){
     state.aircraftType=aircraftCatalog[type]?type:"cessna152";
     let nextParts,modelLoaded=true;
     if(state.aircraftType==="cessna152"){
+      setStatus("Preparing Cessna 152 · checking supplied OBJ/MTL assets and validating the 3D model…");
       try{nextParts=await loadCessna152();}
       catch(error){
         modelLoaded=false;
         console.warn("Cessna 152 model assets are not yet installed.",error);
-        nextParts=createAircraft("cessna152");
+        nextParts=createBackupCessna152();
       }
     }else nextParts=createAircraft(state.aircraftType);
     if(state.parts?.group){
@@ -258,12 +259,12 @@ export function installFlightSimulator(map,maplibregl){
     state.strobeLights=false;state.landingLights=false;state.doorOpen=false;
     state.parkingBrake=true;state.gearDown=true;state.flaps=0;state.onGround=true;
     state.altitude=state.groundAltitude+(currentSpec().groundClearance||.42);
-    state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=0;
+    state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=0;state.fuelRemaining=100;
     state.parts.update(0,{enginePower:0,engineRunning:false,surfaces:{}});
     drawAircraftCards();updateHUD();
     setStatus(modelLoaded
       ?"Cessna 152 model loaded · battery, master, fuel and magnetos first; then hold START."
-      :"Cessna 152 fallback active · put all four model.obj.gz.part files in assets/aircraft/cessna-152 to load your supplied model.");
+      :"Backup 3D Cessna 152 active · the optional supplied OBJ/GLB asset was unavailable, so the simulator continued with its independent detailed aircraft model.");
     map.triggerRepaint();
   }
   function drawAircraftCards(){
@@ -380,9 +381,19 @@ export function installFlightSimulator(map,maplibregl){
       throttle:state.engineRunning?state.enginePower:0,
       pitchInput:state.pitchInput,rollInput:state.rollInput,yawInput:state.yawInput,
       flaps:state.flaps,
+      wind:(()=>{
+        const base=state.wind||{x:0,y:0,z:0};
+        const turbulence=clamp(Number(state.turbulence)||0,0,1);
+        return {
+          x:base.x+Math.sin(state.time*7.3)*turbulence*2.4,
+          y:base.y+Math.cos(state.time*9.1)*turbulence*1.1,
+          z:base.z+Math.cos(state.time*5.7)*turbulence*2
+        };
+      })(),
       config
     });
     state.stall=result.stalled||result.stallWarning;
+    if(state.stallAssist && result.stalled){state.targetPitch=Math.min(state.targetPitch,-.28);state.targetRoll*=.88;}
     force.set(result.force.x,result.force.y,result.force.z);
     const airspeed=getAirspeed();
     const bankLimit=state.aircraftType==="boeing737"||state.aircraftType==="airbusA320"?radians(38):radians(55);
@@ -485,11 +496,13 @@ export function installFlightSimulator(map,maplibregl){
       state.targetPitch=clamp(state.yokePitch+(keys.has("ArrowUp")?1:0)-(keys.has("ArrowDown")?1:0),-1,1);
     }
     state.targetYaw=(keys.has("ArrowRight")?1:0)-(keys.has("ArrowLeft")?1:0);
+    if(state.flightAssist){state.targetRoll=clamp(state.targetRoll,-.62,.62);state.targetPitch=clamp(state.targetPitch,-.7,.7);if(Math.abs(state.targetRoll)<.035)state.targetRoll=approach(state.targetRoll,0,1.8,dt);}
     state.pitchInput=approach(state.pitchInput,state.targetPitch,7.5,dt);
     state.rollInput=approach(state.rollInput,state.targetRoll,7.5,dt);
     state.yawInput=approach(state.yawInput,state.targetYaw,6.5,dt);
     const engineReady=state.batteryOn&&state.masterOn&&state.fuelValve&&state.magnetos>0;
     if(!engineReady)state.engineRunning=false;
+    if(state.engineRunning){state.fuelRemaining=Math.max(0,(state.fuelRemaining??100)-dt*(.004+state.enginePower*.018));if(state.fuelRemaining<=0){state.engineRunning=false;setStatus("Fuel exhausted · engine stopped.");}}
     state.enginePower=approach(state.enginePower,state.engineRunning?state.throttleTarget*state.mixture:0,3.25,dt);
     state.throttle=state.throttleTarget;
     const targetRpm=state.engineRunning?700+state.enginePower*1850:0;
@@ -502,7 +515,7 @@ export function installFlightSimulator(map,maplibregl){
     state.time+=dt;
     sampleControls(dt);
     updateFlightForces(dt);
-    if(state.cameraMode==="chase"||state.cameraMode==="cockpit"){
+    if(state.cameraMode!=="map"){
       mapFollowAt+=dt;
       if(mapFollowAt>.033){
         mapFollowAt=0;
@@ -560,6 +573,7 @@ export function installFlightSimulator(map,maplibregl){
       },
       render(gl,matrixOrArgs){
         if(!state.renderer||!state.parts||map.getZoom()<4.6)return;
+        if(state.cameraMode!=="chase"){state.parts.group.visible=false;return;}
         let matrix=matrixOrArgs;
         if(matrixOrArgs?.defaultProjectionData?.mainMatrix)matrix=matrixOrArgs.defaultProjectionData.mainMatrix;
         if(matrixOrArgs?.modelViewProjectionMatrix)matrix=matrixOrArgs.modelViewProjectionMatrix;
@@ -735,15 +749,6 @@ export function installFlightSimulator(map,maplibregl){
     $("centerAircraft")?.addEventListener("click",()=>{
       map.easeTo({center:[state.longitude,state.latitude],zoom:Math.max(15.5,map.getZoom()),pitch:58,bearing:degrees(state.heading),duration:700});
     });
-    $("cameraSelect")?.addEventListener("change",event=>{
-      state.cameraMode=event.target.value==="cockpit"?"cockpit":"chase";
-      state.cameraLookYaw=0;state.cameraLookPitch=0;
-      if($("cockpitView"))$("cockpitView").hidden=state.cameraMode!=="cockpit";
-      document.body.classList.toggle("cockpit-active",state.cameraMode==="cockpit");
-      if($("cockpitToggle"))$("cockpitToggle").classList.toggle("active",state.cameraMode==="cockpit");
-      map.jumpTo({center:[state.longitude,state.latitude],zoom:state.cameraZoom,bearing:degrees(state.heading),pitch:state.cameraMode==="cockpit"?74:58});
-      setStatus(state.cameraMode==="cockpit"?"Cockpit camera locked · drag the windscreen to look around.":"Chase camera locked to the aircraft.");
-    });
     $("throttleSlider")?.addEventListener("input",event=>{
       state.throttleTarget=clamp(Number(event.target.value)/100,0,1);
       state.throttle=state.throttleTarget;
@@ -766,16 +771,6 @@ export function installFlightSimulator(map,maplibregl){
     });
     $("engineToggle")?.addEventListener("click",toggleEngine);
     $("cockpitEngineToggle")?.addEventListener("click",toggleEngine);
-    $("cockpitToggle")?.addEventListener("click",()=>{
-      const cockpit=state.cameraMode!=="cockpit";
-      state.cameraMode=cockpit?"cockpit":"chase";
-      if($("cameraSelect"))$("cameraSelect").value=state.cameraMode;
-      if($("cockpitView"))$("cockpitView").hidden=!cockpit;
-      document.body.classList.toggle("cockpit-active",cockpit);
-      $("cockpitToggle").classList.toggle("active",cockpit);
-      state.cameraLookYaw=0;state.cameraLookPitch=0;
-      map.jumpTo({center:[state.longitude,state.latitude],zoom:state.cameraZoom,bearing:degrees(state.heading),pitch:cockpit?74:58});
-    });
     $("cockpitWindscreen")?.addEventListener("pointerdown",event=>{
       if(event.button!==0)return;
       state.lookPointer=event.pointerId;state.lookStart={x:event.clientX,y:event.clientY};
@@ -956,6 +951,7 @@ export function installFlightSimulator(map,maplibregl){
   return {
     state,
     selectAircraft:buildAircraft,
+    getMiniMap:()=>miniMapInstance,
     setCameraMode:mode=>{state.cameraMode=mode;},
     center:()=>map.easeTo({center:[state.longitude,state.latitude],zoom:Math.max(map.getZoom(),15.5),bearing:degrees(state.heading),pitch:58,duration:700}),
     stop:()=>{

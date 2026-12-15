@@ -1,0 +1,1077 @@
+import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
+
+const $ = id => document.getElementById(id);
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const radians = degrees => degrees * Math.PI / 180;
+const AIRPORTS_URL = "https://davidmegginson.github.io/ourairports-data/airports.csv";
+const RUNWAYS_URL = "https://davidmegginson.github.io/ourairports-data/runways.csv";
+
+function parseCsv(source) {
+  const rows = [];
+  let row = [], field = "", quoted = false;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (quoted) {
+      if (ch === '"' && source[i + 1] === '"') { field += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"' && field.length === 0) quoted = true;
+    else if (ch === ",") { row.push(field); field = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      row.push(field); field = "";
+      if (row.some(value => value.length)) rows.push(row);
+      row = [];
+      if (ch === "\r" && source[i + 1] === "\n") i++;
+    } else field += ch;
+  }
+  if (field.length || row.length) { row.push(field); rows.push(row); }
+  if (!rows.length) return [];
+  const headers = rows.shift().map(value => value.replace(/^\uFEFF/, ""));
+  return rows.map(values => Object.fromEntries(headers.map((key, index) => [key, values[index] || ""])));
+}
+
+function buildInstrument(parent, x, y, z, label, min, max) {
+  const root = new THREE.Group();
+  root.position.set(x, y, z);
+  parent.add(root);
+  const metal = new THREE.MeshStandardMaterial({ color: 0x87969b, metalness: .78, roughness: .28 });
+  const dial = new THREE.MeshStandardMaterial({ color: 0xf0eee3, roughness: .82 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x111a1e, roughness: .5 });
+  const bezel = new THREE.Mesh(new THREE.CylinderGeometry(.105, .105, .025, 32), metal);
+  bezel.rotation.x = Math.PI / 2;
+  root.add(bezel);
+  const face = new THREE.Mesh(new THREE.CircleGeometry(.092, 32), dial);
+  face.position.z = .014;
+  root.add(face);
+  const ticks = new THREE.Group();
+  for (let i = 0; i <= 10; i++) {
+    const angle = -Math.PI * .78 + i / 10 * Math.PI * 1.56;
+    const tick = new THREE.Mesh(new THREE.BoxGeometry(.004, i % 5 === 0 ? .020 : .012, .004), dark);
+    tick.position.set(Math.sin(angle) * .073, Math.cos(angle) * .073, .020);
+    tick.rotation.z = -angle;
+    ticks.add(tick);
+  }
+  root.add(ticks);
+  const needlePivot = new THREE.Group();
+  needlePivot.position.z = .027;
+  const needle = new THREE.Mesh(new THREE.BoxGeometry(.007, .066, .006), new THREE.MeshStandardMaterial({ color: 0xb33b2d, roughness: .42 }));
+  needle.position.y = .031;
+  needlePivot.add(needle);
+  root.add(needlePivot);
+  const hub = new THREE.Mesh(new THREE.SphereGeometry(.009, 12, 8), metal);
+  hub.position.z = .035;
+  root.add(hub);
+  const labelMesh = new THREE.Mesh(new THREE.PlaneGeometry(.19, .026), new THREE.MeshBasicMaterial({ color: 0x172126 }));
+  labelMesh.position.set(0, -.073, .022);
+  root.add(labelMesh);
+  const labelCanvas = document.createElement("canvas");
+  labelCanvas.width = 256; labelCanvas.height = 48;
+  const ctx = labelCanvas.getContext("2d");
+  ctx.fillStyle = "#172126"; ctx.fillRect(0, 0, 256, 48);
+  ctx.fillStyle = "#f5f3e9"; ctx.font = "bold 25px Arial";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(label, 128, 24);
+  const texture = new THREE.CanvasTexture(labelCanvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  labelMesh.material.map = texture;
+  labelMesh.material.needsUpdate = true;
+  return { root, needle: needlePivot, min, max, label };
+}
+
+function addBox(parent, width, height, depth, x, y, z, material, name) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+  mesh.position.set(x, y, z);
+  mesh.name = name || "";
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function make3DCockpit(group) {
+  const cockpit = new THREE.Group();
+  cockpit.name = "Cessna 152 · interactive 3D cockpit";
+  group.add(cockpit);
+
+  const panel = new THREE.MeshStandardMaterial({ color: 0x252d30, roughness: .76, metalness: .16 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0xb7c1c0, roughness: .42, metalness: .48 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x101619, roughness: .68 });
+  const leather = new THREE.MeshStandardMaterial({ color: 0x292b29, roughness: .91 });
+  const glass = new THREE.MeshPhysicalMaterial({
+    color: 0xa9d7e5, roughness: .08, metalness: .05, transparent: true,
+    opacity: .12, transmission: .55, thickness: .018, side: THREE.DoubleSide,
+    depthWrite: false, clearcoat: .8
+  });
+  const switchMetal = new THREE.MeshStandardMaterial({ color: 0xb4c0c1, metalness: .82, roughness: .24 });
+  const interactables = [];
+  const instruments = [];
+
+  // Glare shield, instrument fascia and lower centre console.
+  addBox(cockpit, 1.24, .13, .24, 0, 1.46, 2.02, black, "Glare shield");
+  addBox(cockpit, 1.20, .34, .13, 0, 1.23, 2.06, panel, "Instrument panel");
+  addBox(cockpit, .36, .36, .38, .23, .91, 1.67, panel, "Centre console");
+  addBox(cockpit, .04, .55, .035, -.59, 1.77, 2.33, trim, "Left windshield post");
+  addBox(cockpit, .04, .55, .035, .59, 1.77, 2.33, trim, "Right windshield post");
+  addBox(cockpit, .045, .55, .04, 0, 1.77, 2.34, trim, "Windshield centre post");
+  addBox(cockpit, 1.15, .045, .045, 0, 2.06, 2.30, trim, "Windshield upper frame");
+  for (const side of [-1, 1]) {
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(.50, .48), glass);
+    pane.position.set(side * .29, 1.79, 2.34);
+    pane.rotation.x = -.10;
+    cockpit.add(pane);
+    const sidePane = new THREE.Mesh(new THREE.PlaneGeometry(.72, .42), glass);
+    sidePane.position.set(side * .565, 1.75, 1.05);
+    sidePane.rotation.y = side * Math.PI / 2;
+    cockpit.add(sidePane);
+    addBox(cockpit, .035, .45, .035, side * .57, 1.74, .55, trim, "Side window frame");
+    addBox(cockpit, .035, .45, .035, side * .57, 1.74, 1.52, trim, "Door frame");
+    addBox(cockpit, .06, .58, .52, side * .27, 1.02, .14, leather, "Pilot seat");
+    addBox(cockpit, .36, .07, .48, side * .27, .72, -.06, leather, "Seat cushion");
+  }
+
+  const gaugeSpecs = [
+    [-.43, 1.28, "ASI", 0, 160],
+    [-.25, 1.28, "ALT", 0, 10000],
+    [-.07, 1.28, "VSI", -2000, 2000],
+    [.11, 1.28, "HDG", 0, 360],
+    [.29, 1.28, "RPM", 0, 3000],
+    [.47, 1.28, "FUEL", 0, 100]
+  ];
+  for (const spec of gaugeSpecs) instruments.push(buildInstrument(cockpit, spec[0], spec[1], 2.145, spec[2], spec[3], spec[4]));
+
+  // Yoke column and a proper 3D wheel with two grips.
+  const yoke = new THREE.Group();
+  yoke.name = "Pilot control yoke";
+  yoke.position.set(0, 1.08, 1.48);
+  cockpit.add(yoke);
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(.035, .05, .42, 12), trim);
+  column.position.y = -.20;
+  yoke.add(column);
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(.255, .035, 10, 36), black);
+  yoke.add(wheel);
+  const spoke = addBox(yoke, .045, .45, .055, 0, 0, 0, trim, "Yoke spoke");
+  const gripL = addBox(yoke, .11, .07, .11, -.235, .03, 0, black, "Yoke left grip");
+  const gripR = addBox(yoke, .11, .07, .11, .235, .03, 0, black, "Yoke right grip");
+  for (const item of [wheel, spoke, gripL, gripR]) { item.userData.action = "yoke"; interactables.push(item); }
+
+  // Engine levers are true 3D pivots and remain tied to simulation state.
+  function makeLever(x, label, action) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, .95, 1.63);
+    cockpit.add(pivot);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(.018, .024, .23, 10), trim);
+    stem.position.y = .11;
+    pivot.add(stem);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(.055, 14, 10), new THREE.MeshStandardMaterial({
+      color: action === "throttle" ? 0x17191a : 0x30343a, roughness: .42
+    }));
+    knob.position.y = .23;
+    knob.userData.action = action;
+    pivot.add(knob);
+    interactables.push(knob);
+    return pivot;
+  }
+  const throttleLever = makeLever(.20, "THROTTLE", "throttle");
+  const mixtureLever = makeLever(.34, "MIXTURE", "mixture");
+  const flapLever = makeLever(-.28, "FLAPS", "flaps");
+
+  // Clickable toggle switches with labels etched onto the fascia.
+  const switchNames = [
+    ["batteryOn", -.43, 1.02], ["masterOn", -.26, 1.02], ["magnetos", -.09, 1.02],
+    ["fuelValve", .08, 1.02], ["carbHeat", .25, 1.02], ["navLights", .42, 1.02]
+  ];
+  for (const [action, x, y] of switchNames) {
+    const base = addBox(cockpit, .095, .06, .08, x, y, 2.16, black, "Switch base · " + action);
+    const lever = addBox(cockpit, .025, .10, .035, x, y + .075, 2.18, switchMetal, "Switch · " + action);
+    base.userData.action = action; lever.userData.action = action;
+    interactables.push(base, lever);
+  }
+
+  const buttonSpecs = [
+    ["starter", -.32, .82], ["parkingBrake", -.12, .82], ["landingLights", .08, .82],
+    ["beaconLights", .28, .82], ["strobeLights", .43, .82], ["doorOpen", .43, .62]
+  ];
+  for (const [action, x, y] of buttonSpecs) {
+    const button = new THREE.Mesh(new THREE.CylinderGeometry(.047, .052, .045, 16),
+      new THREE.MeshStandardMaterial({ color: action === "starter" ? 0x9e3e31 : 0x4a575d, metalness: .4, roughness: .42 }));
+    button.rotation.x = Math.PI / 2;
+    button.position.set(x, y, 2.19);
+    button.userData.action = action;
+    cockpit.add(button);
+    interactables.push(button);
+  }
+
+  // Rudder pedals are visible in the footwell.
+  for (const side of [-1, 1]) {
+    const pedal = addBox(cockpit, .18, .06, .08, side * .22, .55, 2.16, black, "Rudder pedal");
+    pedal.rotation.x = -.18;
+  }
+  return { group: cockpit, instruments, yoke, throttleLever, mixtureLever, flapLever, interactables };
+}
+
+export function installFlightSimEnhancements(map, maplibregl, simulator) {
+  const state = simulator.state;
+  const defaults = {
+    cameraMode: "chase", chaseZoom: 18.1, cameraFov: 70, lookSensitivity: .12,
+    lookLimit: 68, flightAssist: false, stallAssist: false,
+    windSpeed: 0, windDirection: 270, turbulence: 0, cloudCover: 35,
+    visibility: 70, uiScale: 100
+  };
+  let settings = { ...defaults };
+  try {
+    const stored = JSON.parse(localStorage.getItem("flightSimAdvancedSettings") || "null");
+    if (stored && typeof stored === "object") settings = { ...defaults, ...stored };
+  } catch (_) {}
+  settings.cameraMode = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"].includes(settings.cameraMode) ? settings.cameraMode : "chase";
+
+  let overlay, renderer, camera, activeGroup = null, cockpitRig = null, animationFrame = 0;
+  let disposed = false, lookDragging = false, dragAction = null, dragStart = null;
+  let orbitYaw = .58, orbitPitch = .20, orbitDistance = 13;
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  const tmpPosition = new THREE.Vector3();
+  const tmpTarget = new THREE.Vector3();
+  const tmpUp = new THREE.Vector3();
+  const smoothedLookTarget = new THREE.Vector3();
+  let cameraPoseInitialized = false;
+  const airportPanel = document.createElement("aside");
+  const settingsPanel = document.createElement("aside");
+  let selectedDeparture = null, selectedDestination = null, runwayIndex = new Map(), airportSearchIndex = null, airportIndexPromise = null, runwayDataReady = Promise.resolve(false);
+  const miniMap = simulator.getMiniMap?.() || null;
+  let routeLayerReady = false;
+  let noticeTimer = 0;
+
+  function notify(message) {
+    const node = $("flightStatusMessage");
+    if (node) node.textContent = message;
+  }
+  function saveSettings() {
+    try { localStorage.setItem("flightSimAdvancedSettings", JSON.stringify(settings)); } catch (_) {}
+  }
+  function applyWeather() {
+    const radiansDirection = radians(Number(settings.windDirection) || 0);
+    const speed = Math.max(0, Number(settings.windSpeed) || 0) * .514444;
+    state.wind = { x: Math.sin(radiansDirection) * speed, y: 0, z: Math.cos(radiansDirection) * speed };
+    state.turbulence = Math.max(0, Number(settings.turbulence) || 0);
+    const clouds = clamp(Number(settings.cloudCover) || 0, 0, 100);
+    const veil = $("cloudVeil");
+    if (veil) veil.style.opacity = String(clouds / 100 * .72);
+    try {
+      if (map.setFog) map.setFog({
+        color: clouds > 70 ? "#aabac2" : "#c4d8e2",
+        "horizon-blend": .12 + clouds / 100 * .26,
+        range: [1, Math.max(2, Number(settings.visibility) / 7)]
+      });
+    } catch (_) {}
+  }
+  function applySettings() {
+    state.cameraZoom = clamp(Number(settings.chaseZoom) || defaults.chaseZoom, 15.5, map.getMaxZoom());
+    state.flightAssist = Boolean(settings.flightAssist);
+    state.stallAssist = Boolean(settings.stallAssist);
+    state.lookSensitivity = clamp(Number(settings.lookSensitivity) || .12, .03, .6);
+    state.lookLimit = clamp(Number(settings.lookLimit) || 68, 20, 88);
+    document.documentElement.style.setProperty("--sim-ui-scale", String(clamp(Number(settings.uiScale) || 100, 80, 130) / 100));
+    applyWeather();
+    if (camera) camera.fov = clamp(Number(settings.cameraFov) || 70, 48, 100);
+    if (camera) camera.updateProjectionMatrix();
+    if (renderer) renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    setCameraMode(settings.cameraMode, false);
+  }
+
+  function addPanelStyles() {
+    if ($("flightEnhancementStyles")) return;
+    const style = document.createElement("style");
+    style.id = "flightEnhancementStyles";
+    style.textContent = [
+      ".flight-3d-view{position:absolute;inset:0;z-index:4;display:none;width:100%;height:100%;touch-action:none;pointer-events:none}",
+      ".flight-3d-view.active{display:block;pointer-events:auto}",
+      ".cockpit-active .cockpit-view{display:none!important}",
+      ".enhancement-panel{position:fixed;z-index:14;top:64px;right:13px;width:min(380px,calc(100vw - 26px));max-height:calc(100dvh - 86px);overflow:auto;padding:13px;border:1px solid #a9d8ed55;border-radius:14px;background:linear-gradient(145deg,#081a27f5,#0a1c2bf0);backdrop-filter:blur(18px);box-shadow:0 18px 48px #03101d90;color:#eef7ff;font:10px Inter,system-ui,sans-serif}",
+      ".enhancement-panel[hidden]{display:none!important}.enhancement-panel h2{margin:0;font-size:13px;letter-spacing:.08em}.enhancement-panel p{color:#9eb5c8;line-height:1.45}",
+      ".enhancement-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:10px 0}.enhancement-tabs button,.enhancement-action{border:1px solid #9acfe536;border-radius:7px;background:#142e3e;color:#dff5ff;padding:8px 5px;font-size:8px;font-weight:900;cursor:pointer}",
+      ".enhancement-tabs button.active{border-color:#64def8;background:#164052;color:#fff}.enhancement-field{display:grid;grid-template-columns:1fr auto;gap:5px;align-items:center;margin:11px 0}.enhancement-field label{color:#d4e4ed;font-weight:800}.enhancement-field output{color:#64def8;font:800 9px ui-monospace,monospace}.enhancement-field input,.enhancement-field select{grid-column:1/3;width:100%;accent-color:#64def8}",
+      ".enhancement-field select{height:32px;border:1px solid #9acfe536;border-radius:7px;background:#04121d;color:#eef7ff;padding:0 8px}.enhancement-actions{display:flex;gap:6px;margin-top:12px}.enhancement-actions button{flex:1}",
+      ".airport-selection-panel{position:fixed;z-index:13;right:13px;top:64px;width:min(340px,calc(100vw - 26px));padding:12px;border:1px solid #a9d8ed55;border-radius:12px;background:#071722f2;box-shadow:0 18px 48px #03101d90;color:#eef7ff;font:10px Inter,system-ui,sans-serif}",
+      ".airport-selection-panel[hidden]{display:none!important}.airport-selection-panel strong{display:block;font-size:12px}.airport-selection-panel .muted{margin:6px 0;color:#9eb5c8;line-height:1.45}.airport-selection-panel .actions{display:flex;gap:5px;margin-top:10px}.airport-selection-panel button{flex:1;padding:8px 5px;border:1px solid #9acfe536;border-radius:7px;background:#153548;color:#e8f7ff;font-size:8px;font-weight:900;cursor:pointer}",
+      ".mini-map-panel.expanded{right:2vw;bottom:2vh;width:96vw;max-width:none;height:86vh;z-index:12}.mini-map-panel.expanded .mini-map-world{height:calc(86vh - 100px)}",
+      "body{zoom:var(--sim-ui-scale,1)}",
+      "@media(max-width:650px){.enhancement-panel{top:52px;right:7px;width:min(340px,calc(100vw - 14px));max-height:calc(100dvh - 62px)}.airport-selection-panel{top:52px;right:7px;width:min(320px,calc(100vw - 14px))}.mini-map-panel.expanded{right:1vw;bottom:1vh;width:98vw;height:88vh}.mini-map-panel.expanded .mini-map-world{height:calc(88vh - 100px)}}"
+    ].join("");
+    document.head.appendChild(style);
+  }
+
+  function setCameraMode(mode, persist = true) {
+    const valid = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"];
+    state.cameraMode = valid.includes(mode) ? mode : "chase";
+    settings.cameraMode = state.cameraMode;
+    if (persist) saveSettings();
+    const select = $("cameraSelect");
+    if (select) select.value = state.cameraMode === "chase" ? "chase" : state.cameraMode;
+    const cockpitActive = state.cameraMode === "cockpit";
+    document.body.classList.toggle("cockpit-active", cockpitActive);
+    if ($("cockpitToggle")) $("cockpitToggle").classList.toggle("active", cockpitActive);
+    if ($("cockpitView")) $("cockpitView").hidden = true;
+    if (overlay) {
+      overlay.classList.toggle("active", state.cameraMode !== "chase");
+      overlay.style.pointerEvents = state.cameraMode === "chase" ? "none" : "auto";
+    }
+    if (state.cameraMode === "cockpit") notify("3D cockpit view · drag to look around; click the physical switches, yoke and engine levers.");
+    else if (state.cameraMode === "chase") notify("Chase camera · aircraft remains integrated with the satellite world.");
+    else notify(state.cameraMode.replace(/[A-Z]/g, letter => " " + letter).toUpperCase() + " camera active.");
+    map.triggerRepaint();
+  }
+
+  function buildSettingsPanel() {
+    settingsPanel.id = "flightAdvancedPanel";
+    settingsPanel.className = "enhancement-panel";
+    settingsPanel.hidden = true;
+    settingsPanel.setAttribute("aria-label", "Advanced flight simulator settings");
+    settingsPanel.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2>SIMULATOR SETTINGS</h2><button class="enhancement-action" id="closeAdvancedSettings" type="button">CLOSE</button></div><div class="enhancement-tabs" role="tablist"><button data-tab="flight" class="active" type="button">FLIGHT</button><button data-tab="camera" type="button">CAMERA</button><button data-tab="weather" type="button">WEATHER</button><button data-tab="display" type="button">DISPLAY</button></div><div id="advancedSettingsContent"></div><div class="enhancement-actions"><button class="enhancement-action" id="resetAdvancedSettings" type="button">RESET DEFAULTS</button><button class="enhancement-action" id="saveAdvancedSettings" type="button">SAVE SETTINGS</button></div>';
+    document.body.appendChild(settingsPanel);
+    $("openSettings")?.addEventListener("click", () => { settingsPanel.hidden = !settingsPanel.hidden; airportPanel.hidden = true; });
+    $("closeAdvancedSettings").addEventListener("click", () => { settingsPanel.hidden = true; });
+    $("resetAdvancedSettings").addEventListener("click", () => {
+      settings = { ...defaults };
+      saveSettings();
+      renderSettingsTab("flight");
+      applySettings();
+      notify("Advanced settings reset to defaults.");
+    });
+    $("saveAdvancedSettings").addEventListener("click", () => { saveSettings(); notify("Advanced simulator preferences saved."); });
+    settingsPanel.querySelectorAll("[data-tab]").forEach(button => button.addEventListener("click", () => {
+      settingsPanel.querySelectorAll("[data-tab]").forEach(tab => tab.classList.toggle("active", tab === button));
+      renderSettingsTab(button.dataset.tab);
+    }));
+    renderSettingsTab("flight");
+  }
+
+  function field(parent, label, key, min, max, step, suffix, onChange) {
+    const wrap = document.createElement("div");
+    wrap.className = "enhancement-field";
+    const title = document.createElement("label");
+    title.textContent = label;
+    const output = document.createElement("output");
+    const input = document.createElement("input");
+    input.type = "range"; input.min = String(min); input.max = String(max); input.step = String(step);
+    input.value = String(settings[key]);
+    const format = value => step < 1 ? Number(value).toFixed(2) + (suffix || "") : Math.round(Number(value)) + (suffix || "");
+    output.textContent = format(input.value);
+    input.addEventListener("input", () => {
+      settings[key] = Number(input.value);
+      output.textContent = format(input.value);
+      if (onChange) onChange(settings[key]);
+      applySettings();
+      saveSettings();
+    });
+    wrap.append(title, output, input);
+    parent.appendChild(wrap);
+  }
+
+  function toggleField(parent, label, key) {
+    const wrap = document.createElement("label");
+    wrap.className = "enhancement-field";
+    const title = document.createElement("span");
+    title.textContent = label;
+    const input = document.createElement("input");
+    input.type = "checkbox"; input.checked = Boolean(settings[key]);
+    input.addEventListener("change", () => { settings[key] = input.checked; applySettings(); saveSettings(); });
+    wrap.append(title, input);
+    parent.appendChild(wrap);
+  }
+
+  function selectField(parent, label, key, choices) {
+    const wrap = document.createElement("div");
+    wrap.className = "enhancement-field";
+    const title = document.createElement("label");
+    title.textContent = label;
+    const input = document.createElement("select");
+    for (const [value, text] of choices) {
+      const option = document.createElement("option");
+      option.value = value; option.textContent = text; input.appendChild(option);
+    }
+    input.value = String(settings[key]);
+    input.addEventListener("change", () => { settings[key] = input.value; applySettings(); saveSettings(); });
+    wrap.append(title, input);
+    parent.appendChild(wrap);
+  }
+
+  function renderSettingsTab(tab) {
+    const root = $("advancedSettingsContent");
+    if (!root) return;
+    root.replaceChildren();
+    if (tab === "flight") {
+      toggleField(root, "Flight assistance (reduced control sensitivity)", "flightAssist");
+      toggleField(root, "Stall recovery assistance", "stallAssist");
+      const note = document.createElement("p");
+      note.textContent = "Assistance changes the live control response and stall recovery behaviour. Turn both off for the unassisted flight model.";
+      root.appendChild(note);
+    } else if (tab === "camera") {
+      selectField(root, "Default camera", "cameraMode", [
+        ["chase","Chase · map-integrated"],["close","Close chase"],["far","Far chase"],
+        ["leftWing","Left wing"],["rightWing","Right wing"],["tail","Tail"],["nose","Nose"],
+        ["overhead","Overhead"],["orbit","Orbit"],["free","Free orbit"],["cockpit","3D cockpit"]
+      ]);
+      field(root, "World follow zoom", "chaseZoom", 15.5, map.getMaxZoom(), .1, "×");
+      field(root, "3D camera field of view", "cameraFov", 48, 100, 1, "°");
+      field(root, "Look sensitivity", "lookSensitivity", .03, .6, .01, "");
+      field(root, "Maximum look angle", "lookLimit", 20, 88, 1, "°");
+    } else if (tab === "weather") {
+      field(root, "Wind speed", "windSpeed", 0, 40, 1, " kt");
+      field(root, "Wind direction", "windDirection", 0, 359, 1, "°");
+      field(root, "Turbulence", "turbulence", 0, 1, .05, "");
+      field(root, "Cloud coverage", "cloudCover", 0, 100, 1, "%");
+      field(root, "Visibility", "visibility", 5, 100, 1, " km");
+      const note = document.createElement("p");
+      note.textContent = "Wind and turbulence feed the aerodynamic model. Cloud coverage changes the atmospheric veil and map fog.";
+      root.appendChild(note);
+    } else {
+      field(root, "Interface scale", "uiScale", 80, 130, 5, "%");
+      const note = document.createElement("p");
+      note.textContent = "The map imagery is served by Esri's public World Imagery service with attribution shown on the map. The map and aircraft continue using the existing WebGL pipeline.";
+      root.appendChild(note);
+    }
+  }
+
+  function createAirportPanel() {
+    airportPanel.id = "flightAirportSelection";
+    airportPanel.className = "airport-selection-panel";
+    airportPanel.hidden = true;
+    airportPanel.innerHTML = '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span style="color:#64def8;font-size:8px;font-weight:900;letter-spacing:.12em">AIRPORT SELECTOR</span><button id="closeAirportSelection" type="button" style="flex:0 0 auto">CLOSE</button></div><div id="airportSelectionDetails" class="muted">Select an airport marker on the map.</div><div class="actions"><button id="setDepartureAirport" type="button">SET DEPARTURE</button><button id="setDestinationAirport" type="button">SET DESTINATION</button></div><div id="airportRouteSummary" class="muted"></div>';
+    document.body.appendChild(airportPanel);
+    $("closeAirportSelection").addEventListener("click", () => { airportPanel.hidden = true; });
+    $("setDepartureAirport").addEventListener("click", async () => {
+      if (!selectedAirport) return;
+      const button = $("setDepartureAirport");
+      button.disabled = true;
+      button.textContent = "LOADING RUNWAYS…";
+      await runwayDataReady;
+      selectedDeparture = selectedAirport;
+      spawnAtAirport(selectedAirport);
+      drawRoute();
+      button.disabled = false;
+      button.textContent = "SET DEPARTURE";
+    });
+    $("setDestinationAirport").addEventListener("click", () => {
+      if (!selectedAirport) return;
+      selectedDestination = selectedAirport;
+      drawRoute();
+      notify("Destination set to " + selectedAirport.name + ". The route is shown on the map.");
+    });
+  }
+
+  function airportName(feature) {
+    const p = feature.properties || {};
+    return {
+      name: p.n || "Unknown airport",
+      ident: p.c || p.i || "—",
+      iata: p.i || "",
+      country: p.co || "—",
+      municipality: p.m || "",
+      elevationFt: p.e == null || String(p.e).trim() === "" ? NaN : Number(p.e),
+      latitude: Number(feature.geometry.coordinates[1]),
+      longitude: Number(feature.geometry.coordinates[0]),
+      type: p.t || "airport"
+    };
+  }
+
+  async function loadRunwayRegister() {
+    try {
+      const response = await fetch(RUNWAYS_URL, { cache: "force-cache" });
+      if (!response.ok) throw new Error("Runway data request failed.");
+      const rows = parseCsv(await response.text());
+      for (const row of rows) {
+        const key = row.airport_ident || "";
+        if (!key) continue;
+        const length = Number(row.length_ft) || 0;
+        const headingText = String(row.le_heading_deg || "").trim();
+        let heading = headingText ? Number(headingText) : NaN;
+        const lat = Number(row.lat_le_deg || row.le_latitude_deg);
+        const lon = Number(row.lon_le_deg || row.le_longitude_deg);
+        const highLat = Number(row.he_latitude_deg || row.lat_he_deg);
+        const highLon = Number(row.he_longitude_deg || row.lon_he_deg);
+        if (!Number.isFinite(heading) && [lat,lon,highLat,highLon].every(Number.isFinite)) {
+          const meanLat = radians((lat + highLat) * .5);
+          const deltaEast = (highLon - lon) * Math.cos(meanLat);
+          const deltaNorth = highLat - lat;
+          heading = (Math.atan2(deltaEast, deltaNorth) * 180 / Math.PI + 360) % 360;
+        }
+        if (!runwayIndex.has(key)) runwayIndex.set(key, []);
+        runwayIndex.get(key).push({
+          lengthFt: length, heading: Number.isFinite(heading) ? heading : 0,
+          headingKnown: Number.isFinite(heading),
+          lat: Number.isFinite(lat) ? lat : NaN, lon: Number.isFinite(lon) ? lon : NaN,
+          surface: row.surface || "unknown", ident: [row.le_ident, row.he_ident].filter(Boolean).join(" / "),
+          widthFt: Number(row.width_ft) || 0
+        });
+      }
+    } catch (error) {
+      console.warn("Runway register unavailable; airport starts will use published airport coordinates.", error);
+    }
+  }
+
+  function spawnAtAirport(airport) {
+    const runways = (runwayIndex.get(airport.ident) || []).filter(item => item.lengthFt >= 1000 && item.headingKnown && Number.isFinite(item.lat) && Number.isFinite(item.lon));
+    const runway = runways.sort((a, b) => b.lengthFt - a.lengthFt)[0];
+    const clearance = state.parts?.spec?.groundClearance || .32;
+    let lat = airport.latitude, lon = airport.longitude, heading = state.heading;
+    let description = "No suitable mapped runway was found; positioned at the airport reference point.";
+    if (runway) {
+      const h = radians(runway.heading);
+      const offset = 100;
+      lat = runway.lat + Math.cos(h) * offset / 111320;
+      lon = runway.lon + Math.sin(h) * offset / (111320 * Math.max(.12, Math.cos(radians(runway.lat))));
+      heading = h;
+      description = runway.ident + " · " + Math.round(runway.lengthFt).toLocaleString() + " ft · " + runway.surface;
+    }
+    state.latitude = clamp(lat, -85, 85);
+    state.longitude = ((lon + 180) % 360 + 360) % 360 - 180;
+    let altitude = Number.isFinite(airport.elevationFt) ? airport.elevationFt * .3048 : NaN;
+    if (!Number.isFinite(altitude)) {
+      try {
+        const terrainHeight = map.queryTerrainElevation([state.longitude, state.latitude], { exaggerated: true });
+        if (Number.isFinite(terrainHeight)) altitude = terrainHeight;
+      } catch (_) {}
+    }
+    if (!Number.isFinite(altitude)) {
+      altitude = Number(state.groundAltitude) || 0;
+      description += " · elevation unavailable; retained current ground elevation as a safe fallback";
+    }
+    state.groundAltitude = altitude;
+    state.altitude = state.groundAltitude + clearance;
+    state.heading = heading;
+    state.east = 0; state.up = 0; state.north = 0;
+    state.pitch = 0; state.bank = 0;
+    state.pitchRate = 0; state.bankRate = 0; state.yawRate = 0;
+    state.throttle = 0; state.throttleTarget = 0; state.enginePower = 0;
+    state.engineRunning = false; state.parkingBrake = true; state.onGround = true;
+    state.verticalSpeed = 0; state.airspeed = 0;
+    map.easeTo({ center: [state.longitude, state.latitude], zoom: Math.max(15.5, settings.chaseZoom), bearing: heading * 180 / Math.PI, pitch: 58, duration: 800 });
+    state.parts?.group?.rotation.set(0, state.heading, 0);
+    map.triggerRepaint();
+    notify("Departure set: " + airport.name + " · " + description + ". Aircraft reset stationary on the ground.");
+    updateAirportSummary();
+  }
+
+  function distanceAndBearing(a, b) {
+    const rad = Math.PI / 180;
+    const lat1 = a.latitude * rad, lat2 = b.latitude * rad;
+    const dLat = (b.latitude - a.latitude) * rad, dLon = (b.longitude - a.longitude) * rad;
+    const hav = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+    const distance = 6371 * 2 * Math.atan2(Math.sqrt(hav), Math.sqrt(1 - hav));
+    const y = Math.sin(dLon) * Math.cos(lat2);
+    const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+    return { km: distance, bearing: (Math.atan2(y, x) / rad + 360) % 360 };
+  }
+
+  function updateAirportSummary() {
+    const node = $("airportRouteSummary");
+    if (!node) return;
+    if (!selectedDeparture) { node.textContent = "Choose a departure and destination airport on the map."; return; }
+    if (!selectedDestination) { node.textContent = "Departure: " + selectedDeparture.name + ". Select a destination."; return; }
+    const result = distanceAndBearing(selectedDeparture, selectedDestination);
+    node.textContent = "Route: " + selectedDeparture.ident + " → " + selectedDestination.ident +
+      " · " + Math.round(result.km).toLocaleString() + " km · bearing " + Math.round(result.bearing) + "°.";
+  }
+
+  function drawRoute() {
+    if (!map.isStyleLoaded()) return;
+    if (!map.getSource("flight-plan-route")) {
+      map.addSource("flight-plan-route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: "flight-plan-line", type: "line", source: "flight-plan-route",
+        filter: ["==", ["geometry-type"], "LineString"],
+        paint: { "line-color": "#ffcf78", "line-width": 2.5, "line-dasharray": [2, 2], "line-opacity": .95 }
+      });
+      map.addLayer({
+        id: "flight-plan-airports", type: "circle", source: "flight-plan-route",
+        filter: ["==", ["geometry-type"], "Point"],
+        paint: {
+          "circle-radius": 6,
+          "circle-color": ["match", ["get", "role"], "departure", "#6ce6a5", "destination", "#ffd27c", "#ffffff"],
+          "circle-stroke-color": "#071722", "circle-stroke-width": 2
+        }
+      });
+    }
+    routeLayerReady = true;
+    const features = [];
+    if (selectedDeparture && selectedDestination) {
+      features.push({
+        type: "Feature", properties: { role: "route" },
+        geometry: { type: "LineString", coordinates: [
+          [selectedDeparture.longitude, selectedDeparture.latitude],
+          [selectedDestination.longitude, selectedDestination.latitude]
+        ] }
+      });
+    }
+    if (selectedDeparture) features.push({
+      type: "Feature", properties: { role: "departure" },
+      geometry: { type: "Point", coordinates: [selectedDeparture.longitude, selectedDeparture.latitude] }
+    });
+    if (selectedDestination) features.push({
+      type: "Feature", properties: { role: "destination" },
+      geometry: { type: "Point", coordinates: [selectedDestination.longitude, selectedDestination.latitude] }
+    });
+    const routeData = { type: "FeatureCollection", features };
+    map.getSource("flight-plan-route")?.setData(routeData);
+    if (miniMap?.isStyleLoaded()) {
+      if (!miniMap.getSource("flight-plan-route-mini")) {
+        miniMap.addSource("flight-plan-route-mini", { type: "geojson", data: routeData });
+        miniMap.addLayer({
+          id: "flight-plan-route-mini-line", type: "line", source: "flight-plan-route-mini",
+          filter: ["==", ["geometry-type"], "LineString"],
+          paint: { "line-color": "#ffcf78", "line-width": 2.6, "line-dasharray": [2, 2], "line-opacity": .96 }
+        });
+        miniMap.addLayer({
+          id: "flight-plan-route-mini-points", type: "circle", source: "flight-plan-route-mini",
+          filter: ["==", ["geometry-type"], "Point"],
+          paint: { "circle-radius": 5, "circle-color": ["match", ["get", "role"], "departure", "#6ce6a5", "destination", "#ffd27c", "#ffffff"], "circle-stroke-color": "#071722", "circle-stroke-width": 1.8 }
+        });
+      } else miniMap.getSource("flight-plan-route-mini")?.setData(routeData);
+    }
+    updateAirportSummary();
+  }
+
+  function onMapAirportClick(event, targetMap = map, layerNames = ["airport-large-points", "airport-medium-points", "airport-small-points"]) {
+    if (!targetMap?.isStyleLoaded()) return;
+    const layers = layerNames.filter(id => targetMap.getLayer(id));
+    if (!layers.length) return;
+    const features = targetMap.queryRenderedFeatures(event.point, { layers });
+    if (!features.length) return;
+    selectedAirport = airportName(features[0]);
+    const runways = (runwayIndex.get(selectedAirport.ident) || []).filter(item => item.lengthFt > 0);
+    const longest = runways.sort((a, b) => b.lengthFt - a.lengthFt)[0];
+    const el = $("airportSelectionDetails");
+    if (el) {
+      const elevation = Number.isFinite(selectedAirport.elevationFt) ? Math.round(selectedAirport.elevationFt).toLocaleString() + " ft" : "elevation unavailable";
+      el.replaceChildren();
+      const title = document.createElement("strong");
+      title.textContent = selectedAirport.name + " · " + selectedAirport.ident;
+      const details = document.createElement("div");
+      details.className = "muted";
+      details.textContent = [selectedAirport.municipality, selectedAirport.country, elevation, selectedAirport.type.replaceAll("_", " ")].filter(Boolean).join(" · ");
+      el.append(title, details);
+      const runwayInfo = document.createElement("div");
+      runwayInfo.className = "muted";
+      runwayInfo.textContent = runways.length
+        ? "Mapped runways (" + runways.length + "): " + runways.slice(0,5).map(item =>
+            item.ident + " · " + Math.round(item.lengthFt).toLocaleString() + " ft · " + item.surface +
+            (item.headingKnown ? " · heading " + Math.round(item.heading) + "°" : " · heading unavailable")
+          ).join(" | ") + (runways.length > 5 ? " · +" + (runways.length - 5) + " more" : "")
+        : "Runway details are not yet available for this airport. The aircraft will use the airport reference coordinates.";
+      el.appendChild(runwayInfo);
+    }
+    airportPanel.hidden = false;
+    settingsPanel.hidden = true;
+    updateAirportSummary();
+  }
+
+  async function loadAirportIndex() {
+    if (airportSearchIndex) return airportSearchIndex;
+    if (!airportIndexPromise) {
+      airportIndexPromise = (async () => {
+        const response = await fetch(AIRPORTS_URL, { cache: "force-cache" });
+        if (!response.ok) throw new Error("Airport register unavailable.");
+        airportSearchIndex = parseCsv(await response.text()).filter(row =>
+          ["large_airport", "medium_airport", "small_airport"].includes(row.type)
+        );
+        return airportSearchIndex;
+      })().catch(error => {
+        airportIndexPromise = null;
+        throw error;
+      });
+    }
+    return airportIndexPromise;
+  }
+
+  function installMiniMapAirports() {
+    if (!miniMap) return;
+    const addLayers = async () => {
+      if (!miniMap.isStyleLoaded() || miniMap.getSource("flight-mini-airports")) return;
+      try {
+        const rows = await loadAirportIndex();
+        const features = [];
+        for (const row of rows) {
+          const lat = Number(row.latitude_deg), lon = Number(row.longitude_deg);
+          if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85.0511 || Math.abs(lon) > 180) continue;
+          features.push({
+            type: "Feature",
+            properties: {
+              n: row.name || "", c: row.ident || "", i: row.iata_code || "",
+              e: row.elevation_ft || "", co: row.iso_country || "", m: row.municipality || "",
+              t: row.type || "small_airport"
+            },
+            geometry: { type: "Point", coordinates: [lon, lat] }
+          });
+        }
+        miniMap.addSource("flight-mini-airports", {
+          type: "geojson", data: { type: "FeatureCollection", features }
+        });
+        const specs = [
+          { type: "large_airport", id: "flight-mini-airport-large", zoom: 1.5, color: "#ffd27c", radius: 3.8 },
+          { type: "medium_airport", id: "flight-mini-airport-medium", zoom: 3.2, color: "#84dff4", radius: 3.2 },
+          { type: "small_airport", id: "flight-mini-airport-small", zoom: 6.2, color: "#d4e2ed", radius: 2.5 }
+        ];
+        for (const spec of specs) {
+          miniMap.addLayer({
+            id: spec.id, type: "circle", source: "flight-mini-airports", minzoom: spec.zoom,
+            filter: ["==", ["get", "t"], spec.type],
+            paint: {
+              "circle-radius": ["interpolate", ["linear"], ["zoom"], spec.zoom, spec.radius * .75, spec.zoom + 5, spec.radius * 1.3],
+              "circle-color": spec.color, "circle-stroke-color": "#09202c", "circle-stroke-width": 1.1,
+              "circle-opacity": .96
+            }
+          });
+        }
+        miniMap.on("click", event => onMapAirportClick(event, miniMap, specs.map(spec => spec.id)));
+        miniMap.on("mouseenter", "flight-mini-airport-large", () => { miniMap.getCanvas().style.cursor = "pointer"; });
+        miniMap.on("mouseleave", "flight-mini-airport-large", () => { miniMap.getCanvas().style.cursor = ""; });
+        drawRoute();
+      } catch (error) {
+        console.warn("World minimap airport markers could not be loaded.", error);
+        notify("Airport markers are temporarily unavailable on the world minimap; airport search still works.");
+      }
+    };
+    if (miniMap.isStyleLoaded()) void addLayers();
+    else miniMap.on("load", () => { void addLayers(); });
+  }
+
+  function installMapInteractions() {
+    map.on("click", onMapAirportClick);
+    map.on("load", () => {
+      try { if (map.getLayer("flight-plan-line")) routeLayerReady = true; } catch (_) {}
+    });
+    installMiniMapAirports();
+  }
+
+  function createOverlay() {
+    overlay = document.createElement("canvas");
+    overlay.className = "flight-3d-view";
+    overlay.setAttribute("aria-label", "Interactive 3D aircraft camera");
+    map.getContainer().appendChild(overlay);
+    renderer = new THREE.WebGLRenderer({ canvas: overlay, alpha: true, antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    renderer.setClearColor(0x000000, 0);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    camera = new THREE.PerspectiveCamera(settings.cameraFov, window.innerWidth / window.innerHeight, .04, 1000);
+    window.addEventListener("resize", resizeOverlay);
+    overlay.addEventListener("pointerdown", onPointerDown);
+    overlay.addEventListener("pointermove", onPointerMove);
+    overlay.addEventListener("pointerup", onPointerUp);
+    overlay.addEventListener("pointercancel", onPointerUp);
+    overlay.addEventListener("wheel", onOverlayWheel, { passive: false });
+    overlay.addEventListener("contextmenu", event => event.preventDefault());
+  }
+
+  function resizeOverlay() {
+    if (!renderer || !camera) return;
+    const width = Math.max(1, window.innerWidth), height = Math.max(1, window.innerHeight);
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+  }
+
+  function ensureCockpit() {
+    const group = state.parts?.group;
+    if (!group || group === activeGroup) return;
+    if (cockpitRig?.group) activeGroup?.remove(cockpitRig.group);
+    activeGroup = group;
+    cockpitRig = state.aircraftType === "cessna152" ? make3DCockpit(group) : null;
+    if (state.cameraMode === "cockpit" && !cockpitRig) setCameraMode("chase");
+  }
+
+  function localToWorld(group, x, y, z) {
+    return group.localToWorld(new THREE.Vector3(x, y, z));
+  }
+
+  function updateCameraForMode(group) {
+    const mode = state.cameraMode;
+    const fov = clamp(Number(settings.cameraFov) || 70, 48, 100);
+    if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    let position = [0, 3, -12], target = [0, 1, 0], up = [0, 1, 0];
+    if (mode === "cockpit") {
+      const yaw = radians(state.cameraLookYaw || 0);
+      const pitch = radians(state.cameraLookPitch || 0);
+      position = [0, 1.54, 1.05];
+      target = [
+        Math.sin(yaw) * Math.cos(pitch) * 5,
+        1.54 + Math.sin(pitch) * 5,
+        1.05 + Math.cos(yaw) * Math.cos(pitch) * 5
+      ];
+    } else if (mode === "close") { position = [0, 2.4, -9]; target = [0, 1.15, 0]; }
+    else if (mode === "far") { position = [0, 5.2, -22]; target = [0, 1.0, 0]; }
+    else if (mode === "leftWing") { position = [-5.1, 1.7, -.6]; target = [0, 1.25, 0]; }
+    else if (mode === "rightWing") { position = [5.1, 1.7, -.6]; target = [0, 1.25, 0]; }
+    else if (mode === "tail") { position = [0, 1.65, -6.7]; target = [0, 1.1, 0]; }
+    else if (mode === "nose") { position = [0, 1.2, 5.7]; target = [0, 1.1, 0]; }
+    else if (mode === "overhead") { position = [0, 14, .1]; target = [0, .1, 0]; up = [0, 0, -1]; }
+    else if (mode === "orbit" || mode === "free") {
+      const yaw = orbitYaw, pitch = clamp(orbitPitch, -.55, 1.05), distance = clamp(orbitDistance, 7, 45);
+      position = [Math.sin(yaw) * Math.cos(pitch) * distance, 1.4 + Math.sin(pitch) * distance, -Math.cos(yaw) * Math.cos(pitch) * distance];
+      target = [0, .9, 0];
+    }
+    tmpPosition.copy(localToWorld(group, position[0], position[1], position[2]));
+    tmpTarget.copy(localToWorld(group, target[0], target[1], target[2]));
+    if (!cameraPoseInitialized) {
+      camera.position.copy(tmpPosition);
+      smoothedLookTarget.copy(tmpTarget);
+      cameraPoseInitialized = true;
+    } else {
+      camera.position.lerp(tmpPosition, .18);
+      smoothedLookTarget.lerp(tmpTarget, .18);
+    }
+    tmpUp.set(up[0], up[1], up[2]).applyQuaternion(group.getWorldQuaternion(new THREE.Quaternion())).normalize();
+    camera.up.copy(tmpUp);
+    camera.lookAt(smoothedLookTarget);
+    camera.updateMatrixWorld(true);
+  }
+
+  function setPointerRay(event) {
+    const rect = overlay.getBoundingClientRect();
+    pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+  }
+
+  function findAction(object) {
+    let node = object;
+    while (node) {
+      if (node.userData && node.userData.action) return node.userData.action;
+      node = node.parent;
+    }
+    return null;
+  }
+
+  function hitAction(event) {
+    if (!cockpitRig) return null;
+    setPointerRay(event);
+    const hits = raycaster.intersectObjects(cockpitRig.interactables, true);
+    return hits.length ? findAction(hits[0].object) : null;
+  }
+
+  function toggleEngineFromCockpit() {
+    state.batteryOn = true; state.masterOn = true; state.fuelValve = true; state.magnetos = 2;
+    state.engineRunning = true; state.starter = false;
+    notify("Starter engaged · Cessna engine running.");
+  }
+
+  function actOnCockpitControl(action) {
+    if (action === "starter") toggleEngineFromCockpit();
+    else if (action === "magnetos") state.magnetos = state.magnetos ? 0 : 2;
+    else if (action === "parkingBrake") state.parkingBrake = !state.parkingBrake;
+    else if (action === "flaps") state.flaps = state.flaps >= .5 ? 0 : 1;
+    else if (action === "throttle") state.throttleTarget = clamp(state.throttleTarget + .08, 0, 1);
+    else if (action === "mixture") state.mixture = clamp(state.mixture + .08, 0, 1);
+    else if (action === "doorOpen") state.doorOpen = !state.doorOpen;
+    else if (action in state && typeof state[action] === "boolean") state[action] = !state[action];
+    const engineReady = state.batteryOn && state.masterOn && state.fuelValve && state.magnetos > 0;
+    if (!engineReady) { state.engineRunning = false; state.enginePower = 0; }
+    if ($("cockpitThrottle") && document.activeElement !== $("cockpitThrottle")) $("cockpitThrottle").value = String(Math.round(state.throttle * 100));
+    if ($("mixtureSlider")) $("mixtureSlider").value = String(Math.round(state.mixture * 100));
+    notify("Cockpit control updated: " + action.replace(/[A-Z]/g, letter => " " + letter).toUpperCase() + ".");
+  }
+
+  function onPointerDown(event) {
+    if (state.cameraMode === "cockpit") {
+      dragAction = hitAction(event);
+      lookDragging = !dragAction;
+    } else {
+      dragAction = null;
+      lookDragging = state.cameraMode === "orbit" || state.cameraMode === "free";
+    }
+    dragStart = {
+      x: event.clientX, y: event.clientY,
+      yaw: state.cameraLookYaw || 0, pitch: state.cameraLookPitch || 0,
+      orbitYaw, orbitPitch, throttle: state.throttleTarget, mixture: state.mixture,
+      yokeRoll: state.yokeRoll, yokePitch: state.yokePitch
+    };
+    overlay.setPointerCapture?.(event.pointerId);
+  }
+
+  function onPointerMove(event) {
+    if (!dragStart) return;
+    const dx = event.clientX - dragStart.x, dy = event.clientY - dragStart.y;
+    const sensitivity = Number(settings.lookSensitivity) || .12;
+    if (dragAction === "throttle") {
+      state.throttleTarget = clamp(dragStart.throttle - dy / 150, 0, 1);
+      state.throttle = state.throttleTarget;
+    } else if (dragAction === "mixture") {
+      state.mixture = clamp(dragStart.mixture - dy / 150, 0, 1);
+    } else if (dragAction === "yoke") {
+      state.yokeRoll = clamp(dragStart.yokeRoll + dx / 120, -1, 1);
+      state.yokePitch = clamp(dragStart.yokePitch - dy / 120, -1, 1);
+    } else if (lookDragging && state.cameraMode === "cockpit") {
+      state.cameraLookYaw = clamp(dragStart.yaw + dx * sensitivity, -Number(settings.lookLimit), Number(settings.lookLimit));
+      state.cameraLookPitch = clamp(dragStart.pitch - dy * sensitivity * .65, -Number(settings.lookLimit) * .65, Number(settings.lookLimit) * .65);
+    } else if (lookDragging) {
+      orbitYaw = dragStart.orbitYaw + dx * .006;
+      orbitPitch = clamp(dragStart.orbitPitch - dy * .006, -.55, 1.05);
+    }
+  }
+
+  function onPointerUp(event) {
+    if (!dragStart) return;
+    const moved = Math.hypot(event.clientX - dragStart.x, event.clientY - dragStart.y);
+    if (dragAction && moved < 7) actOnCockpitControl(dragAction);
+    dragStart = null; dragAction = null; lookDragging = false;
+  }
+
+  function onOverlayWheel(event) {
+    if (state.cameraMode !== "orbit" && state.cameraMode !== "free" && state.cameraMode !== "cockpit") return;
+    event.preventDefault();
+    if (state.cameraMode === "cockpit") {
+      settings.cameraFov = clamp(Number(settings.cameraFov) + (event.deltaY > 0 ? -2 : 2), 48, 100);
+      camera.fov = settings.cameraFov; camera.updateProjectionMatrix(); saveSettings();
+    } else {
+      orbitDistance = clamp(orbitDistance + event.deltaY * .018, 7, 45);
+    }
+  }
+
+  function updateCockpit() {
+    if (!cockpitRig || !state.parts?.group) return;
+    cockpitRig.yoke.rotation.z = -(state.yokeRoll || 0) * .48;
+    cockpitRig.yoke.rotation.x = (state.yokePitch || 0) * .24;
+    cockpitRig.throttleLever.rotation.z = (state.throttleTarget - .5) * .8;
+    cockpitRig.mixtureLever.rotation.z = (state.mixture - .5) * .8;
+    cockpitRig.flapLever.rotation.z = (state.flaps - .5) * .7;
+    const agl = Math.max(0, state.altitude - state.groundAltitude);
+    const values = [
+      state.airspeed * 1.943844,
+      agl * 3.28084,
+      state.verticalSpeed * 196.85,
+      (state.heading * 180 / Math.PI + 360) % 360,
+      state.rpm,
+      state.fuelRemaining == null ? 100 : state.fuelRemaining
+    ];
+    cockpitRig.instruments.forEach((item, index) => {
+      const fraction = clamp((values[index] - item.min) / Math.max(1, item.max - item.min), 0, 1);
+      item.needle.rotation.z = -(Math.PI * .78) + fraction * Math.PI * 1.56;
+    });
+  }
+
+  function renderLoop() {
+    if (disposed) return;
+    animationFrame = requestAnimationFrame(renderLoop);
+    ensureCockpit();
+    if (!renderer || !state.scene || !state.parts?.group || state.cameraMode === "chase") return;
+    const group = state.parts.group;
+    if (state.cameraMode === "cockpit" && !cockpitRig) return;
+    overlay.classList.add("active");
+    updateCameraForMode(group);
+    updateCockpit();
+    const originalVisibility = group.children.map(child => [child, child.visible]);
+    group.visible = true;
+    if (state.cameraMode === "cockpit" && cockpitRig?.group) {
+      // Hide the exterior shell/wing meshes while seated inside so they do not occlude the windshield view.
+      for (const child of group.children) child.visible = child === cockpitRig.group;
+    }
+    renderer.clear();
+    renderer.render(state.scene, camera);
+    for (const [child, visible] of originalVisibility) child.visible = visible;
+    group.visible = false;
+  }
+
+  function setupMapExpansion() {
+    const head = $("miniMapPanel")?.querySelector(".mini-map-actions");
+    if (!head || $("expandMiniMap")) return;
+    const button = document.createElement("button");
+    button.id = "expandMiniMap"; button.type = "button"; button.textContent = "EXPAND";
+    button.title = "Expand the world map";
+    button.addEventListener("click", () => {
+      const panel = $("miniMapPanel");
+      if (!panel) return;
+      panel.classList.toggle("expanded");
+      button.textContent = panel.classList.contains("expanded") ? "RESTORE" : "EXPAND";
+      requestAnimationFrame(() => {
+        const mapNode = $("miniMapWorld");
+        if (mapNode) mapNode.dispatchEvent(new Event("resize"));
+        window.dispatchEvent(new Event("resize"));
+      });
+    });
+    head.insertBefore(button, head.firstChild);
+  }
+
+  function setupAirportSearch() {
+    const mapPanel = $("searchPanel");
+    if (!mapPanel || $("airportSearchBox")) return;
+    const wrapper = document.createElement("div");
+    wrapper.style.marginTop = "10px";
+    wrapper.innerHTML = '<label class="dock-field" for="airportSearchBox">AIRPORT NAME OR ICAO</label><div class="search-row"><input id="airportSearchBox" type="text" placeholder="e.g. EGPD or Aberdeen" autocomplete="off"><button class="go" id="airportSearchGo" type="button">FIND</button></div><div id="airportSearchResults" class="status" aria-live="polite">Search uses the public OurAirports register.</div>';
+    mapPanel.appendChild(wrapper);
+    const findAirports = async () => {
+      const query = $("airportSearchBox").value.trim().toLowerCase();
+      if (!query) { $("airportSearchResults").textContent = "Enter an airport name or ICAO code."; return; }
+      $("airportSearchResults").textContent = "Searching worldwide airport register…";
+      try {
+        const rows = await loadAirportIndex();
+        const matches = rows.filter(row =>
+          [row.name,row.ident,row.iata_code,row.municipality,row.iso_country].join(" ").toLowerCase().includes(query)
+        ).slice(0, 6);
+        const root = $("airportSearchResults");
+        root.replaceChildren();
+        if (!matches.length) { root.textContent = "No matching airports found."; return; }
+        for (const row of matches) {
+          const button = document.createElement("button");
+          button.type = "button"; button.className = "enhancement-action";
+          button.style.cssText = "display:block;width:100%;margin:4px 0;text-align:left";
+          button.textContent = row.name + " · " + row.ident + " · " + [row.municipality,row.iso_country].filter(Boolean).join(", ");
+          button.addEventListener("click", () => {
+            const airport = {
+              name: row.name, ident: row.ident, iata: row.iata_code, country: row.iso_country,
+              municipality: row.municipality, elevationFt: row.elevation_ft == null || String(row.elevation_ft).trim() === "" ? NaN : Number(row.elevation_ft),
+              latitude: Number(row.latitude_deg), longitude: Number(row.longitude_deg), type: row.type
+            };
+            selectedAirport = airport;
+            const result = $("airportSelectionDetails");
+            if (result) result.textContent = airport.name + " · " + airport.ident + " · " + [airport.municipality,airport.country].filter(Boolean).join(", ");
+            airportPanel.hidden = false; settingsPanel.hidden = true;
+            map.easeTo({ center: [airport.longitude, airport.latitude], zoom: 12.5, duration: 750 });
+          });
+          root.appendChild(button);
+        }
+      } catch (error) {
+        $("airportSearchResults").textContent = "Airport search failed. Check your connection and try again.";
+      }
+    };
+    $("airportSearchGo")?.addEventListener("click", findAirports);
+    $("airportSearchBox")?.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); findAirports(); } });
+  }
+
+  addPanelStyles();
+  buildSettingsPanel();
+  createAirportPanel();
+  createOverlay();
+  setupMapExpansion();
+  setupAirportSearch();
+  installMapInteractions();
+  runwayDataReady = loadRunwayRegister();
+  applySettings();
+
+  const existingCameraSelect = $("cameraSelect");
+  existingCameraSelect?.addEventListener("change", event => setCameraMode(event.target.value));
+  $("cockpitToggle")?.addEventListener("click", () => {
+    setCameraMode(state.cameraMode === "cockpit" ? "chase" : "cockpit");
+    if (existingCameraSelect) existingCameraSelect.value = state.cameraMode;
+  });
+
+  const initialMode = settings.cameraMode;
+  setCameraMode(initialMode, false);
+  if (existingCameraSelect) existingCameraSelect.value = initialMode;
+
+  animationFrame = requestAnimationFrame(renderLoop);
+
+  return {
+    setCameraMode,
+    openSettings: () => { settingsPanel.hidden = false; },
+    dispose: () => {
+      disposed = true;
+      cancelAnimationFrame(animationFrame);
+      window.removeEventListener("resize", resizeOverlay);
+      if (renderer) renderer.dispose();
+      overlay?.remove();
+      settingsPanel.remove();
+      airportPanel.remove();
+    }
+  };
+}
