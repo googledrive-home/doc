@@ -404,10 +404,17 @@ try {
     s.lastTerrainSample=-Infinity;
   });
   const descentBefore=await readState();
-  await page.waitForFunction(startAltitude => {
-    const current=window.__FLIGHT_SIMULATOR__?.state?.altitude;
-    return Number.isFinite(current)&&current<startAltitude-1;
-  }, descentBefore.altitude, {timeout:30000});
+  try{
+    await page.waitForFunction(startAltitude => {
+      const current=window.__FLIGHT_SIMULATOR__?.state?.altitude;
+      return Number.isFinite(current)&&current<startAltitude-1;
+    }, descentBefore.altitude, {timeout:30000});
+  }catch(error){
+    const descentDebug=await readState();
+    throw new Error("Descent test timed out. before="+JSON.stringify(descentBefore)+
+      " after="+JSON.stringify(descentDebug)+" browserErrors="+JSON.stringify(pageErrors)+
+      " original="+error.message);
+  }
   const descentAfter=await readState();
   if (!(descentAfter.altitude < descentBefore.altitude-1)) {
     throw new Error("Negative pitch input failed to descend: before="+JSON.stringify(descentBefore)+" after="+JSON.stringify(descentAfter));
