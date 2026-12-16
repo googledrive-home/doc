@@ -67,6 +67,10 @@ const readState = () => page.evaluate(() => {
     rendererReady:Boolean(s.renderer),
     cameraMapPitch:s.cameraMapPitch,cameraMapMaxPitch:s.cameraMapMaxPitch,
     cameraMapZoom:s.cameraMapZoom,cameraAltitudeZoom:s.cameraAltitudeZoom||0,cameraTargetElevation:s.cameraTargetElevation,
+    cameraCenterElevation:window.__FLIGHT_SIM_MAP__?.getCenterElevation?.(),
+    cameraCenterClampedToGround:window.__FLIGHT_SIM_MAP__?.getCenterClampedToGround?.(),
+    mapCenter:(()=>{const c=window.__FLIGHT_SIM_MAP__?.getCenter?.();return c?{lat:c.lat,lng:c.lng}:null;})(),
+    renderedAircraftNdc:s.renderedAircraftNdc||null,
     mapGroundElevation:s.mapGroundElevation,
     renderedAircraftAGL:s.renderedAircraftAGL,
     renderedAircraftBaseElevation:s.renderedAircraftBaseElevation,
@@ -158,6 +162,8 @@ try {
     aircraftNdc:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftNdc||null,
     mapGroundElevation:window.__FLIGHT_SIMULATOR__?.state?.mapGroundElevation,
     mapProjection:window.__FLIGHT_SIM_MAP__?.getProjection?.()?.type||null,
+    cameraCenterClampedToGround:window.__FLIGHT_SIM_MAP__?.getCenterClampedToGround?.(),
+    cameraCenterElevation:window.__FLIGHT_SIM_MAP__?.getCenterElevation?.(),
     mapZoom:window.__FLIGHT_SIM_MAP__?.getZoom?.()||0,
     mapPitch:window.__FLIGHT_SIM_MAP__?.getPitch?.()||0,
     mapMaxPitch:window.__FLIGHT_SIM_MAP__?.getMaxPitch?.()||0,
@@ -176,6 +182,7 @@ try {
   if (!mapReady.mapCanvas || !mapReady.aircraftCanvas ||
       mapReady.initialCamera!=="chase" || mapReady.overlayActive || mapReady.startPinVisible ||
       mapReady.externalCameraRenderer || mapReady.mapProjection!=="mercator" ||
+      mapReady.cameraCenterClampedToGround!==false ||
       mapReady.mapZoom<20.4 || mapReady.mapPitch<68 || mapReady.mapPitch>82 ||
       mapReady.mapMaxPitch<72 || mapReady.mapLayerRenderCount<1 ||
       !(mapReady.worldScale>0&&mapReady.worldSpan>0) ||
@@ -412,10 +419,21 @@ try {
   if (!(climbAfter.altitude > climbBefore.altitude+1)) {
     throw new Error("Positive pitch input failed to climb: before="+JSON.stringify(climbBefore)+" after="+JSON.stringify(climbAfter));
   }
+  const cameraPositionError=climbAfter.mapCenter
+    ?Math.hypot((climbAfter.mapCenter.lng-climbAfter.longitude)*111320*Math.cos(climbAfter.latitude*Math.PI/180),
+                (climbAfter.mapCenter.lat-climbAfter.latitude)*111320)
+    :Infinity;
   if(!(Math.abs(climbAfter.cameraMapZoom-climbBefore.cameraMapZoom)<.05&&
        climbAfter.cameraTargetElevation>climbBefore.cameraTargetElevation+1&&
-       climbAfter.cameraAltitudeZoom===0)){
-    throw new Error("The chase camera changed zoom or failed to follow aircraft elevation: before="+JSON.stringify(climbBefore)+" after="+JSON.stringify(climbAfter));
+       Math.abs(climbAfter.cameraCenterElevation-climbAfter.cameraTargetElevation)<.5&&
+       climbAfter.cameraAltitudeZoom===0&&cameraPositionError<4&&
+       climbAfter.cameraCenterClampedToGround===false)){
+    throw new Error("The chase camera did not stay locked to aircraft position/elevation at fixed zoom: before="+JSON.stringify(climbBefore)+" after="+JSON.stringify(climbAfter));
+  }
+  if(!climbAfter.renderedAircraftNdc||
+     Math.abs(climbAfter.renderedAircraftNdc.x)>.55||
+     Math.abs(climbAfter.renderedAircraftNdc.y)>.55){
+    throw new Error("The aircraft did not stay near the chase-camera aim point: "+JSON.stringify(climbAfter));
   }
   try {
     await page.waitForFunction(() => {
