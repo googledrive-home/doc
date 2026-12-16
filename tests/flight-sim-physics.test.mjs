@@ -47,6 +47,30 @@ function input(overrides={}) {
  };
 }
 
+test("Cessna 152 tuning adds thrust and a more forgiving stall margin",async()=>{
+ const source=await readFile(new URL("../flight-aircraft.mjs",import.meta.url),"utf8");
+ const block=source.match(/cessna152:\s*\{([\s\S]*?)\n  \},/);
+ assert.ok(block,"Cessna 152 configuration must exist");
+ assert.match(block[1],/stallSpeed:\s*20/);
+ assert.match(block[1],/maxThrust:\s*2900/);
+ assert.match(block[1],/criticalAoA:\s*0\.31/);
+ const original=computeAircraftForces(input({velocity:{x:0,y:0,z:23.5},throttle:1}));
+ const tuned=computeAircraftForces(input({
+  velocity:{x:0,y:0,z:23.5},throttle:1,
+  config:{...config,stallSpeed:20,cl0:.36,clMax:2.0,criticalAoA:.31,stallDropRate:2.35,maxThrust:2900}
+ }));
+ assert.ok(tuned.thrust>original.thrust*1.2);
+ assert.equal(original.stallWarning,true);
+ assert.equal(tuned.stallWarning,false);
+ const abrupt=computeAircraftForces(input({
+  velocity:{x:0,y:-12.7,z:30},config:{...config,criticalAoA:.31,stallDropRate:3.25}
+ }));
+ const forgiving=computeAircraftForces(input({
+  velocity:{x:0,y:-12.7,z:30},config:{...config,criticalAoA:.31,stallDropRate:2.35}
+ }));
+ assert.ok(forgiving.lift>abrupt.lift,"post-stall lift should fade less abruptly");
+});
+
 test("throttle produces finite forward thrust",()=>{
  const result=computeAircraftForces(input({throttle:1}));
  assert.ok(Number.isFinite(result.force.z));
@@ -317,6 +341,45 @@ test("landing gear spring preload balances weight without altitude snapping",()=
  assert.ok(Math.abs(altitude-500)<1e-6,"static wheel springs should counter gravity at the actual contact datum");
  assert.ok(Math.abs(velocity.y)<1e-9,"parked aircraft should not acquire vertical drift");
 });
+test("nose-wheel steering adds stronger yaw and lateral tyre grip on the ground",()=>{
+ const points=[{x:-.82,y:.28,z:-.65,radius:.28},{x:.82,y:.28,z:-.65,radius:.28},{x:0,y:.23,z:3.55,radius:.23}];
+ const straight=solveLandingGearContact({
+  contactPoints:points,mass:757,altitude:500,groundAltitude:500,
+  velocity:{x:0,y:0,z:6},steering:0,wheelbase:3.15,dt:1/60
+ });
+ const turning=solveLandingGearContact({
+  contactPoints:points,mass:757,altitude:500,groundAltitude:500,
+  velocity:{x:0,y:0,z:6},steering:.6,wheelbase:3.15,
+  maxSteeringAngle:.58,steeringAuthority:.22,dt:1/60
+ });
+ assert.ok(turning.moments.yaw>straight.moments.yaw*4);
+ assert.ok(turning.lateralGripForce>0);
+ assert.ok(turning.groundForce.x>0,"front tyre grip should pull the ground track toward the steered nose");
+});
+
+test("nose-wheel steering produces a ground turn through the integrated flight state",()=>{
+ const points=[{x:-.82,y:.28,z:-.65,radius:.28},{x:.82,y:.28,z:-.65,radius:.28},{x:0,y:.23,z:3.55,radius:.23}];
+ const mass=757;
+ let altitude=500;
+ let state={velocity:{x:0,y:0,z:6},pitch:0,bank:0,heading:0,pitchRate:0,bankRate:0,yawRate:0};
+ for(let step=0;step<120;step++){
+  const gear=solveLandingGearContact({
+   contactPoints:points,mass,altitude,groundAltitude:500,
+   velocity:state.velocity,steering:.6,wheelbase:3.15,
+   maxSteeringAngle:.58,steeringAuthority:.22,
+   supportLoad:mass*9.80665,dt:1/120
+  });
+  const result=integrateAircraftState(state,input({
+   velocity:state.velocity,position:{x:0,y:altitude+1.08,z:0},
+   mass,onGround:gear.onGround,groundForce:gear.groundForce,groundMoments:gear.moments
+  }),1/120);
+  state=result.state;
+  altitude+=state.velocity.y/120;
+ }
+ assert.ok(state.heading>.04,"wheel steering should rotate the aircraft on the runway");
+ assert.ok(state.velocity.x>.25,"tyre grip should curve the actual ground track");
+});
+
 test("nose-wheel steering only produces yaw when the gear is loaded",()=>{
  const points=[{x:-.82,y:.28,z:-.65,radius:.28},{x:.82,y:.28,z:-.65,radius:.28},{x:0,y:.23,z:3.55,radius:.23}];
  const grounded=solveLandingGearContact({contactPoints:points,mass:757,altitude:500,groundAltitude:500,velocity:{x:0,y:0,z:6},steering:.6,wheelbase:3.15,dt:1/60});
