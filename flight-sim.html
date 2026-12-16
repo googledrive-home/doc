@@ -1201,6 +1201,14 @@
         maybeLoadAirports();
         updateReadouts();
       });
+      // The flight loop continuously calls triggerRepaint(), so MapLibre's
+      // "idle" event may never fire. Use its render event to guarantee that
+      // the high-zoom airport scene leaves Globe projection for Mercator.
+      map.on("render", () => {
+        if(!localMode&&map.getZoom()>=LOCAL_ZOOM_ON&&map.isStyleLoaded()){
+          setProjectionAndTerrain();
+        }
+      });
       map.on("idle", () => {
         // The first load callback can run before the style reports fully
         // loaded. Retry the airport-area Mercator switch on idle; otherwise
