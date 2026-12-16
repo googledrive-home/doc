@@ -571,14 +571,23 @@ export function installFlightSimulator(map,maplibregl){
           const eastX=(eastPoint.x-reference.x)/sampleMetres;
           const eastY=(eastPoint.y-reference.y)/sampleMetres;
           const determinant=northX*eastY-eastX*northY;
+          const errorX=screenX-desiredX,errorY=screenY-desiredY;
           if(Number.isFinite(determinant)&&Math.abs(determinant)>1e-8){
-            const errorX=screenX-desiredX,errorY=screenY-desiredY;
             const northOffset=clamp((errorX*eastY-eastX*errorY)/determinant,-6000,6000);
             const eastOffset=clamp((northX*errorY-errorX*northY)/determinant,-6000,6000);
             targetLat=current.lat+northOffset/111320;
             targetLon=current.lng+eastOffset/(111320*Math.max(.12,Math.cos(radians(current.lat))));
             state.cameraFollowOffset={north:northOffset,east:eastOffset};
           }
+          state.cameraFollowDiagnostics={
+            screenX,screenY,desiredX,desiredY,
+            northX,northY,eastX,eastY,determinant,
+            errorX,errorY,
+            mapCenter:{lat:current.lat,lng:current.lng},
+            target:{lat:targetLat,lng:targetLon},
+            projection:map.getProjection?.()?.type||"unknown",
+            bearing,pitch
+          };
         }
         state.cameraTargetLatitude=targetLat;
         state.cameraTargetLongitude=targetLon;

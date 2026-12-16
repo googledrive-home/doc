@@ -43,6 +43,8 @@ const readState = () => page.evaluate(() => {
     noseWheel:Boolean(s.parts?.noseWheel),
     cameraOrbitBearing:s.cameraOrbitBearing,cameraOrbitPitch:s.cameraOrbitPitch,
     cameraMapBearing:s.cameraMapBearing,cameraMapPitch:s.cameraMapPitch,
+    cameraFollowOffset:s.cameraFollowOffset||null,
+    cameraFollowDiagnostics:s.cameraFollowDiagnostics||null,
     mapMaxPitch:window.__FLIGHT_SIM_MAP__?.getMaxPitch?.()||62,
     overlayActive:document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false,
     externalCameraRenderer:s.externalCameraRenderer,
@@ -162,7 +164,10 @@ try {
     aircraftScreenBounds:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftScreenBounds||null,
     renderProbePixel:window.__FLIGHT_SIMULATOR__?.state?.renderProbePixel||null,
     aircraftAGL:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftAGL,
-    renderedBaseElevation:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftBaseElevation
+    renderedBaseElevation:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftBaseElevation,
+    cameraFollowOffset:window.__FLIGHT_SIMULATOR__?.state?.cameraFollowOffset||null,
+    cameraFollowDiagnostics:window.__FLIGHT_SIMULATOR__?.state?.cameraFollowDiagnostics||null,
+    mapCenter:(()=>{const c=window.__FLIGHT_SIM_MAP__?.getCenter?.();return c?{lat:c.lat,lng:c.lng}:null;})()
   }));
   if (!mapReady.mapCanvas || !mapReady.aircraftCanvas ||
       mapReady.initialCamera!=="orbit" || mapReady.overlayActive ||
