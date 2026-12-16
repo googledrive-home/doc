@@ -784,7 +784,7 @@ export function installFlightSimulator(map,maplibregl){
         state.scene.updateMatrixWorld(true);
         state.renderer.resetState();
         state.renderer.render(state.scene,state.camera);
-        if(new URLSearchParams(window.location.search).get("test")==="1"&&state.renderProbe){
+        if(new URLSearchParams(window.location.search).get("test")==="1"&&state.renderProbe&&!state.renderProbePixel){
           // Read one pixel from the test-only magenta marker. This proves that
           // the shared map canvas actually displayed our world-space aircraft
           // layer, not merely that Three.js submitted draw calls.
