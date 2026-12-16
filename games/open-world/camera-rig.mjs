@@ -5,6 +5,32 @@ const DEFAULT_POSITION_TIME = 0.16;
 const DEFAULT_TARGET_TIME = 0.11;
 const MAX_FRAME_DELTA = 0.1;
 
+/**
+ * Build MapLibre camera options that keep a fixed zoom while the focus point
+ * follows the aircraft's actual elevation above the rendered ground.
+ */
+export function createWorldFollowCameraOptions({
+  longitude,
+  latitude,
+  groundElevation = 0,
+  aircraftAGL = 0,
+  zoom,
+  bearing,
+  pitch
+} = {}) {
+  const values = [longitude, latitude, groundElevation, aircraftAGL, zoom, bearing, pitch];
+  if (!values.every(Number.isFinite)) {
+    throw new TypeError('World-follow camera options must contain finite numeric values.');
+  }
+  return {
+    center: [longitude, latitude],
+    elevation: groundElevation + Math.max(0, aircraftAGL),
+    zoom,
+    bearing,
+    pitch
+  };
+}
+
 function isVector3(value) {
   return value !== null && typeof value === 'object' &&
     Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.z);

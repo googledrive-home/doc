@@ -279,7 +279,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const state = simulator.state;
   const diagnosticsEnabled = new URLSearchParams(window.location.search).get("test") === "1";
   const defaults = {
-    cameraMode: "orbit", chaseZoom: 20.5, cameraFov: 70, lookSensitivity: .12,
+    cameraMode: "chase", chaseZoom: 20.5, cameraFov: 70, lookSensitivity: .12,
     lookLimit: 68, flightAssist: true, stallAssist: true,
     windSpeed: 0, windDirection: 270, turbulence: 0, cloudCover: 35,
     visibility: 70, uiScale: 100
@@ -289,19 +289,17 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     const stored = JSON.parse(localStorage.getItem("flightSimAdvancedSettings") || "null");
     if (stored && typeof stored === "object") settings = { ...defaults, ...stored };
   } catch (_) {}
-  settings.cameraMode = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"].includes(settings.cameraMode) ? settings.cameraMode : "orbit";
-  // One-time migration from legacy close/overhead presets that used a
-  // separate full-screen camera and the old low map-zoom cap.
+  settings.cameraMode = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"].includes(settings.cameraMode) ? settings.cameraMode : "chase";
+  // Move users from the old orbit-by-default view to a true chase camera.
+  // Preserve an explicitly selected cockpit; orbit remains available manually.
   try {
-    const migrationKey="flightSimWorldScaleCameraV1";
+    const migrationKey="flightSimFixedDistanceChaseV2";
     if(localStorage.getItem(migrationKey)!=="1"){
-      if(settings.cameraMode!=="cockpit")settings.cameraMode="orbit";
-      settings.chaseZoom=Math.max(20.5,Number(settings.chaseZoom)||0);
+      if(settings.cameraMode==="orbit"||settings.cameraMode==="overhead")settings.cameraMode="chase";
       localStorage.setItem(migrationKey,"1");
     }
   } catch (_) {
-    if(settings.cameraMode==="overhead")settings.cameraMode="orbit";
-    settings.chaseZoom=Math.max(20.5,Number(settings.chaseZoom)||0);
+    if(settings.cameraMode==="orbit"||settings.cameraMode==="overhead")settings.cameraMode="chase";
   }
 
   let overlay, renderer, camera, activeGroup = null, cockpitRig = null, animationFrame = 0;
