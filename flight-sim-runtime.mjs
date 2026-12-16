@@ -3,6 +3,7 @@ import { createAircraft, createBackupCessna152, aircraftCatalog } from "./flight
 import { loadCessna152 } from "./flight-cessna152.mjs";
 import { computeAircraftForces, integrateAircraftState } from "./games/open-world/flight-physics.mjs";
 import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, rotateLandingPoint, reconcileGroundDatum } from "./games/open-world/flight-ground.mjs";
+import { createWorldFollowCameraOptions } from "./games/open-world/camera-rig.mjs";
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const radians=degrees=>degrees*Math.PI/180;
@@ -33,7 +34,7 @@ export function installFlightSimulator(map,maplibregl){
     mousePitch:0,mouseRoll:0,mouseActive:false,
     time:0,lastTerrainSample:0,lastCameraUpdate:0,
     aircraftType:"cessna152",parts:null,layer:null,renderer:null,scene:null,camera:null,
-    cameraMode:"chase",cameraZoom:20.5,cameraLookYaw:0,cameraLookPitch:0,externalCameraRenderer:false,shadowMesh:null,
+    cameraMode:"chase",cameraZoom:20.5,cameraLookYaw:0,cameraLookPitch:0,cameraAltitudeZoom:0,cameraTargetElevation:0,externalCameraRenderer:false,shadowMesh:null,
     customLayerRegistered:false,customLayerOnAdd:false,customLayerRenderInvocations:0,
     customLayerRendererReady:false,customLayerLastExitReason:"not-rendered",
     cameraOrbitBearing:0,cameraOrbitPitch:60,cameraMapBearing:0,cameraMapPitch:0,
@@ -548,14 +549,12 @@ export function installFlightSimulator(map,maplibregl){
         const pitch=Math.min(map.getMaxPitch(),profile.pitch);
         const current=map.getCenter();
         const targetLat=state.latitude,targetLon=state.longitude;
-        // The aircraft remains at true Mercator metre scale. As it climbs,
-        // pull the map camera back enough to keep both the aircraft and the
-        // ground beneath it in frame. The 2 m reference keeps the close-up
-        // runway view at startup while smoothly widening with altitude.
+        // Keep the chase camera at a fixed zoom and move its focus point
+        // vertically with the aircraft. The ground therefore falls away as
+        // the aircraft climbs, instead of the camera pulling farther back.
         const cameraAGL=Math.max(0,state.altitude-state.groundAltitude);
-        const altitudeZoom=Math.log2(1+cameraAGL/2);
-        state.cameraAltitudeZoom=altitudeZoom;
-        const zoom=clamp(state.cameraZoom+profile.zoom-altitudeZoom,8.5,map.getMaxZoom());
+        state.cameraAltitudeZoom=0;
+        const zoom=clamp(state.cameraZoom+profile.zoom,8.5,map.getMaxZoom());
         const blend=.5;
         const lon=current.lng+(targetLon-current.lng)*blend;
         const lat=current.lat+(targetLat-current.lat)*blend;
@@ -563,11 +562,20 @@ export function installFlightSimulator(map,maplibregl){
         const bearingDelta=((bearing-currentBearing+540)%360)-180;
         const smoothBearing=currentBearing+clamp(bearingDelta*.18,-3.2,3.2);
         state.cameraMapBearing=smoothBearing;
+        const sampledGroundElevation=groundHeightAt(targetLon,targetLat);
+        const cameraGroundElevation=Number.isFinite(sampledGroundElevation)?sampledGroundElevation:0;
+        const cameraOptions=createWorldFollowCameraOptions({
+          longitude:lon,latitude:lat,groundElevation:cameraGroundElevation,
+          aircraftAGL:cameraAGL,zoom,bearing:smoothBearing,pitch
+        });
+        const elevationDelta=Number.isFinite(state.cameraTargetElevation)
+          ?Math.abs(state.cameraTargetElevation-cameraOptions.elevation):Infinity;
         if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||
            Math.abs(bearingDelta)>.12||Math.abs(map.getZoom()-zoom)>.01||
-           Math.abs(map.getPitch()-pitch)>.15){
-          map.jumpTo({center:[lon,lat],zoom,bearing:smoothBearing,pitch});
+           Math.abs(map.getPitch()-pitch)>.15||elevationDelta>.1){
+          map.jumpTo(cameraOptions);
         }
+        state.cameraTargetElevation=cameraOptions.elevation;
         state.cameraMapPitch=map.getPitch();
         state.cameraMapMaxPitch=map.getMaxPitch();
         state.cameraMapZoom=map.getZoom();
@@ -691,12 +699,12 @@ export function installFlightSimulator(map,maplibregl){
         state.renderedAircraftWorldSpan=(Number(state.parts.modelDimensionsMetres?.[0])||10.144836)*scale;
         state.mapLayerRenderCount=(state.mapLayerRenderCount||0)+1;
         modelTranslation.makeTranslation(mercator.x,mercator.y,mercator.z);
-        // Aircraft geometry is Y-up with its nose along +Z. MapLibre's
-        // Mercator world uses X=east, Y=south and Z=up. Rotate the aircraft
-        // frame into the map plane, then flip Mercator Y (not model Y) before
-        // applying the map view-projection matrix.
+        // Aircraft geometry is Y-up with its nose along +Z. Rotating by
+        // +90 degrees maps local up to Mercator +Z and the nose to Mercator
+        // -Y (north). Mercator Y already increases south, so do not flip it
+        // again: a positive uniform scale preserves the compass heading.
         modelRotation.makeRotationX(Math.PI/2);
-        modelScale.makeScale(scale,-scale,scale);
+        modelScale.makeScale(scale,scale,scale);
         modelOrigin.copy(modelTranslation).multiply(modelScale).multiply(modelRotation);
         state.camera.projectionMatrix.fromArray(matrix).multiply(modelOrigin);
         state.camera.projectionMatrixInverse.copy(state.camera.projectionMatrix).invert();
