@@ -48,6 +48,11 @@ const readState = () => page.evaluate(() => {
     renderedAircraftWorldScale:s.renderedAircraftWorldScale,
     renderedAircraftWorldSpan:s.renderedAircraftWorldSpan,
     renderedAircraftNdc:s.renderedAircraftNdc,
+    renderedAircraftScreenBounds:s.renderedAircraftScreenBounds||null,
+    renderProbePixel:s.renderProbePixel||null,
+    mapProjection:window.__FLIGHT_SIM_MAP__?.getProjection?.()?.type||null,
+    cameraMapPitch:s.cameraMapPitch,cameraMapMaxPitch:s.cameraMapMaxPitch,
+    cameraMapZoom:s.cameraMapZoom,
     mapGroundElevation:s.mapGroundElevation,
     renderedAircraftAGL:s.renderedAircraftAGL,
     renderedAircraftBaseElevation:s.renderedAircraftBaseElevation,
@@ -125,17 +130,29 @@ try {
     worldSpan:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftWorldSpan||0,
     aircraftNdc:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftNdc||null,
     mapGroundElevation:window.__FLIGHT_SIMULATOR__?.state?.mapGroundElevation,
+    mapProjection:window.__FLIGHT_SIM_MAP__?.getProjection?.()?.type||null,
+    mapZoom:window.__FLIGHT_SIM_MAP__?.getZoom?.()||0,
+    mapPitch:window.__FLIGHT_SIM_MAP__?.getPitch?.()||0,
+    mapMaxPitch:window.__FLIGHT_SIM_MAP__?.getMaxPitch?.()||0,
+    aircraftScreenBounds:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftScreenBounds||null,
+    renderProbePixel:window.__FLIGHT_SIMULATOR__?.state?.renderProbePixel||null,
     aircraftAGL:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftAGL,
     renderedBaseElevation:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftBaseElevation
   }));
   if (!mapReady.mapCanvas || !mapReady.aircraftCanvas ||
       mapReady.initialCamera!=="orbit" || mapReady.overlayActive ||
-      mapReady.externalCameraRenderer || mapReady.mapLayerRenderCount<1 ||
+      mapReady.externalCameraRenderer || mapReady.mapProjection!=="mercator" ||
+      mapReady.mapZoom<20.4 || mapReady.mapPitch<68 || mapReady.mapPitch>82 ||
+      mapReady.mapMaxPitch<72 || mapReady.mapLayerRenderCount<1 ||
       !(mapReady.worldScale>0&&mapReady.worldSpan>0) ||
-      mapReady.cameraMapPitch<40 || mapReady.cameraMapPitch>78 ||
+      mapReady.cameraMapPitch<68 || mapReady.cameraMapPitch>82 ||
       !mapReady.aircraftNdc ||
       ![mapReady.aircraftNdc.x,mapReady.aircraftNdc.y,mapReady.aircraftNdc.z].every(Number.isFinite) ||
       Math.abs(mapReady.aircraftNdc.x)>.9 || Math.abs(mapReady.aircraftNdc.y)>.9 ||
+      !mapReady.aircraftScreenBounds || mapReady.aircraftScreenBounds.width<90 ||
+      mapReady.aircraftScreenBounds.height<20 ||
+      !Array.isArray(mapReady.renderProbePixel) ||
+      !(mapReady.renderProbePixel[0]>160&&mapReady.renderProbePixel[1]<110&&mapReady.renderProbePixel[2]>140) ||
       !Number.isFinite(mapReady.mapGroundElevation) ||
       Math.abs(mapReady.renderedBaseElevation-mapReady.mapGroundElevation-mapReady.aircraftAGL)>.01) {
     throw new Error("The initial world-orbit camera did not initialise at an oblique map angle: " + JSON.stringify(mapReady));

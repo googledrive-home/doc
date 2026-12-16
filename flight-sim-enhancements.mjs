@@ -278,7 +278,7 @@ function make3DCockpit(group) {
 export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const state = simulator.state;
   const defaults = {
-    cameraMode: "orbit", chaseZoom: 18.1, cameraFov: 70, lookSensitivity: .12,
+    cameraMode: "orbit", chaseZoom: 20.5, cameraFov: 70, lookSensitivity: .12,
     lookLimit: 68, flightAssist: true, stallAssist: true,
     windSpeed: 0, windDirection: 270, turbulence: 0, cloudCover: 35,
     visibility: 70, uiScale: 100
@@ -289,9 +289,19 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (stored && typeof stored === "object") settings = { ...defaults, ...stored };
   } catch (_) {}
   settings.cameraMode = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"].includes(settings.cameraMode) ? settings.cameraMode : "orbit";
-  // The old saved overhead preset starts in a near-nadir view; migrate it to
-  // the oblique world-orbit camera while keeping the explicit preset available.
-  if(settings.cameraMode==="overhead")settings.cameraMode="orbit";
+  // One-time migration from legacy close/overhead presets that used a
+  // separate full-screen camera and the old low map-zoom cap.
+  try {
+    const migrationKey="flightSimWorldScaleCameraV1";
+    if(localStorage.getItem(migrationKey)!=="1"){
+      if(settings.cameraMode!=="cockpit")settings.cameraMode="orbit";
+      settings.chaseZoom=Math.max(20.5,Number(settings.chaseZoom)||0);
+      localStorage.setItem(migrationKey,"1");
+    }
+  } catch (_) {
+    if(settings.cameraMode==="overhead")settings.cameraMode="orbit";
+    settings.chaseZoom=Math.max(20.5,Number(settings.chaseZoom)||0);
+  }
 
   let overlay, renderer, camera, activeGroup = null, cockpitRig = null, animationFrame = 0;
   let disposed = false, lookDragging = false, dragAction = null, dragStart = null;
@@ -911,7 +921,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       mapOrbitDrag={
         pointerId:event.pointerId,x:event.clientX,y:event.clientY,
         bearing:Number(state.cameraOrbitBearing)||0,
-        pitch:clamp(Number(state.cameraOrbitPitch)||68,58,78)
+        pitch:clamp(Number(state.cameraOrbitPitch)||72,65,78)
       };
       canvas.setPointerCapture?.(event.pointerId);
       event.preventDefault();
@@ -921,7 +931,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       const dx=event.clientX-mapOrbitDrag.x;
       const dy=event.clientY-mapOrbitDrag.y;
       state.cameraOrbitBearing=((mapOrbitDrag.bearing+dx*.42)%360+360)%360;
-      state.cameraOrbitPitch=clamp(mapOrbitDrag.pitch-dy*.16,58,78);
+      state.cameraOrbitPitch=clamp(mapOrbitDrag.pitch-dy*.16,65,78);
     });
     const release=event=>{
       if(mapOrbitDrag&&(!event||event.pointerId===mapOrbitDrag.pointerId))mapOrbitDrag=null;
