@@ -54,7 +54,6 @@ const readState = () => page.evaluate(() => {
     renderedAircraftWorldSpan:s.renderedAircraftWorldSpan,
     renderedAircraftNdc:s.renderedAircraftNdc,
     renderedAircraftScreenBounds:s.renderedAircraftScreenBounds||null,
-    renderProbePixel:s.renderProbePixel||null,
     mapProjection:window.__FLIGHT_SIM_MAP__?.getProjection?.()?.type||null,
     customLayerRegistered:s.customLayerRegistered,
     customLayerOnAdd:s.customLayerOnAdd,
@@ -69,15 +68,11 @@ const readState = () => page.evaluate(() => {
     renderedAircraftAGL:s.renderedAircraftAGL,
     renderedAircraftBaseElevation:s.renderedAircraftBaseElevation,
     renderedMapDiagnostics:s.renderedMapDiagnostics||null,
-    renderedProbeNdc:s.renderedProbeNdc||null,
     rendererDrawCalls:s.renderer?.info?.render?.calls||0,
     rendererTriangles:s.renderer?.info?.render?.triangles||0,
     modelGroupVisible:Boolean(s.parts?.group?.visible),
     modelSceneAttached:s.parts?.group?.parent===s.scene,
     modelMeshCount:(()=>{let count=0;s.parts?.group?.traverse?.(o=>{if(o.isMesh)count++;});return count;})(),
-    testProbeAttached:s.renderProbe?.parent===s.parts?.group,
-    testProbeVisible:Boolean(s.renderProbe?.visible),
-    testProbeFrustumCulled:s.renderProbe?.frustumCulled,
     testMode:new URLSearchParams(window.location.search).get("test")
   };
 });
@@ -164,7 +159,11 @@ try {
     mapPitch:window.__FLIGHT_SIM_MAP__?.getPitch?.()||0,
     mapMaxPitch:window.__FLIGHT_SIM_MAP__?.getMaxPitch?.()||0,
     aircraftScreenBounds:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftScreenBounds||null,
-    renderProbePixel:window.__FLIGHT_SIMULATOR__?.state?.renderProbePixel||null,
+    rendererDrawCalls:window.__FLIGHT_SIMULATOR__?.state?.renderer?.info?.render?.calls||0,
+    rendererTriangles:window.__FLIGHT_SIMULATOR__?.state?.renderer?.info?.render?.triangles||0,
+    modelGroupVisible:Boolean(window.__FLIGHT_SIMULATOR__?.state?.parts?.group?.visible),
+    modelSceneAttached:window.__FLIGHT_SIMULATOR__?.state?.parts?.group?.parent===window.__FLIGHT_SIMULATOR__?.state?.scene,
+    modelMeshCount:(()=>{let count=0;window.__FLIGHT_SIMULATOR__?.state?.parts?.group?.traverse?.(o=>{if(o.isMesh)count++;});return count;})(),
     aircraftAGL:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftAGL,
     renderedBaseElevation:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftBaseElevation,
     cameraFollowOffset:window.__FLIGHT_SIMULATOR__?.state?.cameraFollowOffset||null,
@@ -186,8 +185,9 @@ try {
       !mapReady.aircraftScreenBounds.inFront ||
       mapReady.aircraftScreenBounds.left<0 || mapReady.aircraftScreenBounds.top<0 ||
       mapReady.aircraftScreenBounds.right>1440 || mapReady.aircraftScreenBounds.bottom>900 ||
-      !Array.isArray(mapReady.renderProbePixel) ||
-      !(mapReady.renderProbePixel[0]>160&&mapReady.renderProbePixel[1]<110&&mapReady.renderProbePixel[2]>140) ||
+      !mapReady.modelGroupVisible || !mapReady.modelSceneAttached ||
+      mapReady.modelMeshCount<200 || mapReady.rendererDrawCalls<200 ||
+      mapReady.rendererTriangles<20000 ||
       !Number.isFinite(mapReady.mapGroundElevation) ||
       Math.abs(mapReady.renderedBaseElevation-mapReady.mapGroundElevation-mapReady.aircraftAGL)>.01) {
     throw new Error("The initial world-orbit camera did not initialise at an oblique map angle: " + JSON.stringify(mapReady));

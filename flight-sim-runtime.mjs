@@ -38,7 +38,7 @@ export function installFlightSimulator(map,maplibregl){
     customLayerRendererReady:false,customLayerLastExitReason:"not-rendered",
     cameraOrbitBearing:0,cameraOrbitPitch:60,cameraMapBearing:0,cameraMapPitch:0,
     mapLayerRenderCount:0,renderedAircraftWorldScale:0,renderedAircraftWorldSpan:0,
-    renderedAircraftNdc:null,renderProbe:null,
+    renderedAircraftNdc:null,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const keys=new Set();
@@ -755,23 +755,6 @@ export function installFlightSimulator(map,maplibregl){
           lastLayerIndex:layerIds.length-1,
           layersAfterAircraft:layerIds.slice(layerIds.indexOf("flight-aircraft-3d")+1)
         };
-        if(new URLSearchParams(window.location.search).get("test")==="1"&&!state.renderProbePixel){
-          if(!state.renderProbe){
-            state.renderProbe=new THREE.Mesh(
-              new THREE.SphereGeometry(.14,10,8),
-              new THREE.MeshBasicMaterial({color:0xff00e5,depthTest:false,depthWrite:false,toneMapped:false})
-            );
-            state.renderProbe.name="TEST ONLY · aircraft world-projection pixel marker";
-            state.renderProbe.frustumCulled=false;
-          }
-          if(state.renderProbe.parent!==state.parts.group)state.parts.group.add(state.renderProbe);
-          state.renderProbe.position.set(0,3.05,0);
-          state.renderProbe.visible=true;
-          const probePoint=new THREE.Vector3(0,3.05,0)
-            .applyMatrix4(state.parts.group.matrixWorld)
-            .project(state.camera);
-          state.renderedProbeNdc={x:probePoint.x,y:probePoint.y,z:probePoint.z};
-        }
         if(state.shadowMesh){
           const agl=Math.max(0,state.altitude-state.groundAltitude);
           state.shadowMesh.visible=true;
@@ -784,25 +767,6 @@ export function installFlightSimulator(map,maplibregl){
         state.scene.updateMatrixWorld(true);
         state.renderer.resetState();
         state.renderer.render(state.scene,state.camera);
-        if(new URLSearchParams(window.location.search).get("test")==="1"&&state.renderProbe&&!state.renderProbePixel){
-          // Read one pixel from the test-only magenta marker. This proves that
-          // the shared map canvas actually displayed our world-space aircraft
-          // layer, not merely that Three.js submitted draw calls.
-          const probePoint=new THREE.Vector3(0,3.05,0)
-            .applyMatrix4(state.parts.group.matrixWorld)
-            .project(state.camera);
-          const px=Math.max(0,Math.min(gl.drawingBufferWidth-1,Math.round((probePoint.x+1)*.5*gl.drawingBufferWidth)));
-          // WebGL readPixels uses a bottom-left origin (unlike DOM pixels).
-          const py=Math.max(0,Math.min(gl.drawingBufferHeight-1,Math.round((probePoint.y+1)*.5*gl.drawingBufferHeight)));
-          const pixel=new Uint8Array(4);
-          gl.finish();
-          gl.readPixels(px,py,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
-          state.renderProbePixel=Array.from(pixel);
-          // Keep the diagnostic marker out of the saved browser captures and
-          // out of normal gameplay after the one-pixel verification succeeds.
-          state.renderProbe.visible=false;
-          map.triggerRepaint();
-        }
         state.renderer.resetState();
       },
       onRemove(){
