@@ -51,6 +51,13 @@ const readState = () => page.evaluate(() => {
     renderedAircraftScreenBounds:s.renderedAircraftScreenBounds||null,
     renderProbePixel:s.renderProbePixel||null,
     mapProjection:window.__FLIGHT_SIM_MAP__?.getProjection?.()?.type||null,
+    customLayerRegistered:s.customLayerRegistered,
+    customLayerOnAdd:s.customLayerOnAdd,
+    customLayerRenderInvocations:s.customLayerRenderInvocations||0,
+    customLayerRendererReady:s.customLayerRendererReady,
+    customLayerLastExitReason:s.customLayerLastExitReason,
+    mapHasAircraftLayer:Boolean(window.__FLIGHT_SIM_MAP__?.getLayer?.("flight-aircraft-3d")),
+    rendererReady:Boolean(s.renderer),
     cameraMapPitch:s.cameraMapPitch,cameraMapMaxPitch:s.cameraMapMaxPitch,
     cameraMapZoom:s.cameraMapZoom,
     mapGroundElevation:s.mapGroundElevation,
@@ -117,6 +124,15 @@ try {
     throw new Error("The Cessna GLB did not receive every UV texture/material-group binding: " + JSON.stringify(textureState));
   }
 
+  try {
+    await page.waitForFunction(() => {
+      const s=window.__FLIGHT_SIMULATOR__?.state;
+      return Boolean(s&&s.customLayerOnAdd&&s.customLayerRendererReady&&s.customLayerRenderInvocations>0);
+    },null,{timeout:15000,polling:100});
+  } catch(error) {
+    const lifecycle=await readState();
+    throw new Error("MapLibre did not initialise and invoke the aircraft custom layer: "+JSON.stringify(lifecycle)+". "+error.message);
+  }
   const mapReady = await page.evaluate(() => ({
     mapCanvas: Boolean(document.querySelector("#map canvas")),
     aircraftCanvas: Boolean(document.querySelector("canvas.flight-3d-view")),
@@ -124,6 +140,13 @@ try {
     overlayActive: document.querySelector("canvas.flight-3d-view")?.classList.contains("active") || false,
     phase: document.querySelector("#flightPhase")?.textContent || "",
     cameraMapPitch:window.__FLIGHT_SIMULATOR__?.state?.cameraMapPitch||0,
+    customLayerRegistered:window.__FLIGHT_SIMULATOR__?.state?.customLayerRegistered,
+    customLayerOnAdd:window.__FLIGHT_SIMULATOR__?.state?.customLayerOnAdd,
+    customLayerRenderInvocations:window.__FLIGHT_SIMULATOR__?.state?.customLayerRenderInvocations||0,
+    customLayerRendererReady:window.__FLIGHT_SIMULATOR__?.state?.customLayerRendererReady,
+    customLayerLastExitReason:window.__FLIGHT_SIMULATOR__?.state?.customLayerLastExitReason,
+    mapHasAircraftLayer:Boolean(window.__FLIGHT_SIM_MAP__?.getLayer?.("flight-aircraft-3d")),
+    rendererReady:Boolean(window.__FLIGHT_SIMULATOR__?.state?.renderer),
     externalCameraRenderer:window.__FLIGHT_SIMULATOR__?.state?.externalCameraRenderer,
     mapLayerRenderCount:window.__FLIGHT_SIMULATOR__?.state?.mapLayerRenderCount||0,
     worldScale:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftWorldScale||0,
