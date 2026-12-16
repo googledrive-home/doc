@@ -36,6 +36,9 @@ const readState = () => page.evaluate(() => {
     engineRunning:s.engineRunning,enginePower:s.enginePower,throttle:s.throttle,
     parkingBrake:s.parkingBrake,cameraMode:s.cameraMode,renderedCameraMode:s.renderedCameraMode,
     cameraWorldPosition:s.cameraWorldPosition,cameraWorldTarget:s.cameraWorldTarget,
+    cockpitRigReady:Boolean(s.cockpitRigReady),
+    cockpitRendererReady:Boolean(s.cockpitRendererReady),
+    cockpitRenderCount:s.cockpitRenderCount||0,
     textureAssets:s.parts?.textureAssets || [],textureStatus:s.parts?.textureStatus || "missing",
     textureMeshBindings:s.parts?.textureMeshBindings || [],
     flightAssist:s.flightAssist,stallAssist:s.stallAssist,
@@ -315,34 +318,21 @@ try {
 
   await page.locator("#cameraSelect").selectOption("cockpit");
   try {
-    await page.waitForFunction(
-      () => {
-        const s=window.__FLIGHT_SIMULATOR__?.state;
-        return s?.renderedCameraMode === "cockpit" &&
-          document.body.classList.contains("cockpit-active") &&
-          document.querySelector("canvas.flight-3d-view")?.classList.contains("active");
-      },
-      null,
-      { timeout: 10000 }
-    );
-  } catch(error) {
-    const diagnostic=await page.evaluate(()=>{
+    await page.waitForFunction(() => {
       const s=window.__FLIGHT_SIMULATOR__?.state;
-      return {
-        cameraSelect:document.querySelector("#cameraSelect")?.value||null,
-        cameraMode:s?.cameraMode||null,
-        renderedCameraMode:s?.renderedCameraMode||null,
-        externalCameraRenderer:s?.externalCameraRenderer??null,
-        cockpitActive:document.body.classList.contains("cockpit-active"),
-        overlayActive:document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false,
-        rendererReady:Boolean(s?.renderer),
-        cameraWorldPosition:s?.cameraWorldPosition||null,
-        cameraWorldTarget:s?.cameraWorldTarget||null,
-        aircraftType:s?.aircraftType||null
-      };
-    });
-    throw new Error("Cockpit camera did not complete its mode transition: "+
-      JSON.stringify(diagnostic)+" original="+error.message);
+      return s?.cameraMode === "cockpit" &&
+        s?.renderedCameraMode === "cockpit" &&
+        s?.externalCameraRenderer === true &&
+        s?.cockpitRendererReady === true &&
+        s?.cockpitRigReady === true &&
+        s?.cockpitRenderCount > 0 &&
+        Boolean(s?.cameraWorldPosition && s?.cameraWorldTarget) &&
+        document.body.classList.contains("cockpit-active") &&
+        document.querySelector("canvas.flight-3d-view")?.classList.contains("active");
+    },null,{timeout:15000,polling:100});
+  } catch(error) {
+    throw new Error("Cockpit renderer did not produce a frame: "+
+      JSON.stringify(await readState())+" original="+error.message);
   }
   await page.waitForTimeout(450);
   const cockpitState = await readState();

@@ -277,6 +277,7 @@ function make3DCockpit(group) {
 
 export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const state = simulator.state;
+  const diagnosticsEnabled = new URLSearchParams(window.location.search).get("test") === "1";
   const defaults = {
     cameraMode: "orbit", chaseZoom: 20.5, cameraFov: 70, lookSensitivity: .12,
     lookLimit: 68, flightAssist: true, stallAssist: true,
@@ -906,6 +907,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (cockpitRig?.group) activeGroup?.remove(cockpitRig.group);
     activeGroup = group;
     cockpitRig = state.aircraftType === "cessna152" ? make3DCockpit(group) : null;
+    if (diagnosticsEnabled) state.cockpitRigReady = Boolean(cockpitRig?.group);
     if (state.cameraMode === "cockpit" && !cockpitRig) setCameraMode("chase");
   }
 
@@ -1143,6 +1145,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     animationFrame = requestAnimationFrame(renderLoop);
     ensureCockpit();
     if (!renderer || !state.scene || !state.parts?.group) return;
+    if (diagnosticsEnabled) state.cockpitRendererReady = Boolean(renderer && camera);
     const group = state.parts.group;
     if (!state.externalCameraRenderer) {
       // The world custom layer owns visibility and rendering for all exterior
@@ -1161,6 +1164,10 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     }
     renderer.clear();
     renderer.render(state.scene, camera);
+    if (diagnosticsEnabled && state.cameraMode === "cockpit") {
+      state.cockpitRenderCount = (state.cockpitRenderCount || 0) + 1;
+      state.cockpitRigReady = Boolean(cockpitRig?.group);
+    }
     for (const [child, visible] of originalVisibility) child.visible = visible;
     group.visible = false;
   }
