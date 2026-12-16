@@ -594,7 +594,7 @@ export async function loadCessna152() {
       if(noseGear?.wheel){
         noseGear.wheel.rotation.set(
           Number(state.wheelsRotation)||0,
-          Math.max(-1,Math.min(1,Number(surfaces.steering)||0))*.30,
+          Math.max(-1,Math.min(1,Number(surfaces.steering)||0))*.58,
           0
         );
       }
