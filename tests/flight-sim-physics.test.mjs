@@ -371,7 +371,8 @@ test("nose-wheel steering produces a ground turn through the integrated flight s
   });
   const result=integrateAircraftState(state,input({
    velocity:state.velocity,position:{x:0,y:altitude+1.08,z:0},
-   mass,onGround:gear.onGround,groundForce:gear.groundForce,groundMoments:gear.moments
+   mass,onGround:gear.onGround,groundForce:gear.groundForce,groundMoments:gear.moments,
+   config:{...config,cl0:0,clSlope:0,clMax:0}
   }),1/120);
   state=result.state;
   altitude+=state.velocity.y/120;
