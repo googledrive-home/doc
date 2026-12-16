@@ -63,7 +63,7 @@ const readState = () => page.evaluate(() => {
     mapHasAircraftLayer:Boolean(window.__FLIGHT_SIM_MAP__?.getLayer?.("flight-aircraft-3d")),
     rendererReady:Boolean(s.renderer),
     cameraMapPitch:s.cameraMapPitch,cameraMapMaxPitch:s.cameraMapMaxPitch,
-    cameraMapZoom:s.cameraMapZoom,
+    cameraMapZoom:s.cameraMapZoom,cameraAltitudeZoom:s.cameraAltitudeZoom||0,
     mapGroundElevation:s.mapGroundElevation,
     renderedAircraftAGL:s.renderedAircraftAGL,
     renderedAircraftBaseElevation:s.renderedAircraftBaseElevation,
@@ -394,6 +394,9 @@ try {
   const climbAfter=await readState();
   if (!(climbAfter.altitude > climbBefore.altitude+1)) {
     throw new Error("Positive pitch input failed to climb: before="+JSON.stringify(climbBefore)+" after="+JSON.stringify(climbAfter));
+  }
+  if(!(climbAfter.cameraMapZoom<groundStart.cameraMapZoom-2&&climbAfter.cameraAltitudeZoom>2)){
+    throw new Error("The world camera did not pull back with altitude: ground="+JSON.stringify(groundStart)+" climb="+JSON.stringify(climbAfter));
   }
   try {
     await page.waitForFunction(() => {
