@@ -24,6 +24,7 @@ const readState = () => page.evaluate(() => {
   return {
     latitude:s.latitude,longitude:s.longitude,
     altitude:s.altitude,groundAltitude:s.groundAltitude,
+    simulationTime:s.time,up:s.up,enginePower:s.enginePower,throttle:s.throttle,
     cgAltitude:s.cgAltitude,agl:s.cgAltitude-s.groundAltitude,cgHeight:s.cgHeight,
     onGround:s.onGround,groundContact:s.groundContact,
     groundContactForce:s.groundContactForce,minGearGap:s.minGearGap,
@@ -371,10 +372,17 @@ try {
     s.lastTerrainSample=-Infinity;
   });
   const climbBefore=await readState();
-  await page.waitForFunction(startAltitude => {
-    const current=window.__FLIGHT_SIMULATOR__?.state?.altitude;
-    return Number.isFinite(current)&&current>startAltitude+1;
-  }, climbBefore.altitude, {timeout:30000});
+  try {
+    await page.waitForFunction(startAltitude => {
+      const current=window.__FLIGHT_SIMULATOR__?.state?.altitude;
+      return Number.isFinite(current)&&current>startAltitude+1;
+    }, climbBefore.altitude, {timeout:30000});
+  } catch(error) {
+    const climbDebug=await readState();
+    throw new Error("Climb test timed out. before="+JSON.stringify(climbBefore)+
+      " after="+JSON.stringify(climbDebug)+" browserErrors="+JSON.stringify(pageErrors)+
+      " original="+error.message);
+  }
   const climbAfter=await readState();
   if (!(climbAfter.altitude > climbBefore.altitude+1)) {
     throw new Error("Positive pitch input failed to climb: before="+JSON.stringify(climbBefore)+" after="+JSON.stringify(climbAfter));
