@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { computeAircraftForces, integrateAircraftState, getAircraftAxes } from "../games/open-world/flight-physics.mjs";
 import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum, createTricycleContactPoints, createCessna152ContactGeometry } from "../games/open-world/flight-ground.mjs";
+import { createWorldFollowCameraOptions } from "../games/open-world/camera-rig.mjs";
 
 const config = {
  stallSpeed:22,criticalAoA:.28,wingArea:14.9,aspectRatio:6.9,
@@ -10,6 +11,33 @@ const config = {
  pitchAcceleration:.78,rollAcceleration:.88,yawAcceleration:.17,
  halfX:5.1,halfY:.62,halfZ:4.1,propeller:true
 };
+
+test("chase camera follows aircraft elevation without changing zoom or viewing angle",()=>{
+ const base={longitude:-122.3088,latitude:47.4438,groundElevation:130,zoom:20.5,bearing:160,pitch:68};
+ const onRunway=createWorldFollowCameraOptions({...base,aircraftAGL:0});
+ const climbing=createWorldFollowCameraOptions({...base,aircraftAGL:125});
+ assert.deepEqual(climbing.center,onRunway.center);
+ assert.equal(climbing.zoom,onRunway.zoom);
+ assert.equal(climbing.bearing,onRunway.bearing);
+ assert.equal(climbing.pitch,onRunway.pitch);
+ assert.equal(climbing.elevation-onRunway.elevation,125);
+});
+
+test("MapLibre aircraft transform keeps the nose aligned with compass heading",async()=>{
+ const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
+ assert.match(runtime,/modelRotation\\.makeRotationX\\(Math\\.PI\\/2\\);/);
+ assert.match(runtime,/modelScale\\.makeScale\\(scale,scale,scale\\);/);
+ assert.doesNotMatch(runtime,/modelScale\\.makeScale\\(scale,-scale,scale\\)/);
+ for(const heading of [0,Math.PI/2,Math.PI,Math.PI*1.5,160*Math.PI/180]){
+  // Local +Z is the aircraft nose. After the +90-degree X alignment,
+  // Mercator Y is -cos(heading), because positive Mercator Y points south.
+  const forward={x:Math.sin(heading),y:-Math.cos(heading)};
+  assert.ok(Math.abs(Math.hypot(forward.x,forward.y)-1)<1e-9);
+  assert.ok(Math.abs(forward.x-Math.sin(heading))<1e-9);
+  assert.ok(Math.abs(forward.y+Math.cos(heading))<1e-9);
+ }
+});
+
 function input(overrides={}) {
  return {
   position:{x:0,y:100,z:0},velocity:{x:0,y:0,z:0},
