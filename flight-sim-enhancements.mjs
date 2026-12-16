@@ -289,7 +289,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     const stored = JSON.parse(localStorage.getItem("flightSimAdvancedSettings") || "null");
     if (stored && typeof stored === "object") settings = { ...defaults, ...stored };
   } catch (_) {}
-  settings.cameraMode = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"].includes(settings.cameraMode) ? settings.cameraMode : "orbit";
+  settings.cameraMode = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"].includes(settings.cameraMode) ? settings.cameraMode : "chase";
   // Move users from the old orbit-by-default view to a true chase camera.
   // Preserve an explicitly selected cockpit; orbit remains available manually.
   try {
