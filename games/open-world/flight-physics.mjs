@@ -60,7 +60,7 @@ export function computeAircraftForces(input){
  const stalled=Boolean(!input.onGround&&airspeed>4&&angleOfAttack>criticalAoA);
  if(angleOfAttack>criticalAoA){
   const peak=cl0+criticalAoA*clSlope;
-  liftCoefficient=peak*Math.exp(-3.25*(angleOfAttack-criticalAoA));
+  liftCoefficient=peak*Math.exp(-Math.max(.5,Number(cfg.stallDropRate)||3.25)*(angleOfAttack-criticalAoA));
  }else if(angleOfAttack< -criticalAoA*.72){
   const peak=cl0-criticalAoA*.72*clSlope;
   liftCoefficient=peak*Math.exp(-3.0*(Math.abs(angleOfAttack)-criticalAoA*.72));

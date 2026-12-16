@@ -7,10 +7,11 @@ export const aircraftCatalog = {
     name: "Cessna 152",
     role: "Two-seat trainer",
     length: 7.34, wingspan: 10.16, height: 2.59, groundClearance: 0, cgHeight: 1.08,
-    mass: 757, stallSpeed: 22, cruiseSpeed: 55, maxSpeed: 65,
-    maxThrust: 2300, wingArea: 14.9, aspectRatio: 6.9, retractableGear: false,
-    cl0: 0.32, clSlope: 4.65, clMax: 1.82, criticalAoA: 0.28,
+    mass: 757, stallSpeed: 20, cruiseSpeed: 55, maxSpeed: 70,
+    maxThrust: 2900, wingArea: 14.9, aspectRatio: 6.9, retractableGear: false,
+    cl0: 0.36, clSlope: 4.65, clMax: 2.0, criticalAoA: 0.31, stallDropRate: 2.35,
     cd0: 0.034, pitchAcceleration: 0.78, rollAcceleration: 0.88, yawAcceleration: 0.17,
+    maxSteeringAngle: 0.58, steeringAuthority: 0.22, noseWheelMaxAngle: 0.58,
     inertia: [5.1, 0.62, 4.1], propeller: true
   },
   cessna172: {
@@ -458,8 +459,11 @@ function makeAirliner(type = "boeing737") {
   }
   const noseStrut = addCylinder(plane, .1, .12, 2.1, 10, metal, 0, .2, halfLength - 2.6, "y");
   gearParts.push(noseStrut);
-  wheels.push(addWheel(plane, -.34, -1.0, halfLength - 2.5, .43, rubber, metal, gearParts));
-  wheels.push(addWheel(plane, .34, -1.0, halfLength - 2.5, .43, rubber, metal, gearParts));
+  const noseWheels = [
+    addWheel(plane, -.34, -1.0, halfLength - 2.5, .43, rubber, metal, gearParts),
+    addWheel(plane, .34, -1.0, halfLength - 2.5, .43, rubber, metal, gearParts)
+  ];
+  wheels.push(...noseWheels);
 
   // Flaps and outboard ailerons as independent animated surfaces.
   const flaps = [];
@@ -489,7 +493,7 @@ function makeAirliner(type = "boeing737") {
   }
   addRivets(plane, 35.8, 1.55, -4.8, 28);
 
-  return { group: plane, propeller: null, engineFans, wheels, flaps, ailerons, elevator, rudder, gearParts };
+  return { group: plane, propeller: null, engineFans, wheels, noseWheels, flaps, ailerons, elevator, rudder, gearParts };
 }
 
 export function createAircraft(type = "cessna172") {
@@ -536,7 +540,9 @@ export function createAircraft(type = "cessna172") {
     if (parts.elevator) parts.elevator.rotation.x = -(surfaces.pitch || 0) * .28;
     if (parts.rudder) parts.rudder.rotation.y = (surfaces.yaw || 0) * .22;
     if (state.wheelsRotation) for (const wheel of parts.wheels || []) wheel.rotation.x = state.wheelsRotation;
-    if (parts.noseWheel) parts.noseWheel.rotation.y = clamp(surfaces.steering || 0, -1, 1) * 0.42;
+    const noseWheels = parts.noseWheels || (parts.noseWheel ? [parts.noseWheel] : []);
+    const steeringAngle = clamp(surfaces.steering || 0, -1, 1) * (parts.spec.noseWheelMaxAngle || 0.5);
+    for (const wheel of noseWheels) wheel.rotation.y = steeringAngle;
     if (Array.isArray(state.gearCompression) && !parts.spec.retractableGear) {
       (parts.wheels || []).forEach((wheel,index) => {
         const baseline = Array.isArray(state.gearStaticCompression)

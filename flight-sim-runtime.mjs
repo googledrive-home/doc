@@ -18,6 +18,8 @@ const AIRCRAFT=[
 ];
 
 export function installFlightSimulator(map,maplibregl){
+  // Preserve the elevated centre supplied by the aircraft-follow loop.
+  map.setCenterClampedToGround?.(false);
   const state={
     latitude:47.4438,longitude:-122.3088,altitude:130.6,groundAltitude:130,
     contactDatumOffset:0,cgHeight:1.08,cgAltitude:131.68,agl:1.08,contactPoints:[],wheelGroundAltitudes:[],gearCompression:[],gearStaticCompression:0,
@@ -438,7 +440,7 @@ export function installFlightSimulator(map,maplibregl){
     const base=state.wind||{x:0,y:0,z:0},turbulence=clamp(Number(state.turbulence)||0,0,1);
     const wind={x:base.x+Math.sin(state.time*7.3)*turbulence*2.4,y:base.y+Math.cos(state.time*9.1)*turbulence*1.1,z:base.z+Math.cos(state.time*5.7)*turbulence*2};
     const velocity={x:state.east,y:state.up,z:state.north};
-    const config={stallSpeed:spec.stallSpeed,criticalAoA:spec.criticalAoA,wingArea:spec.wingArea,aspectRatio:spec.aspectRatio,cl0:spec.cl0,clSlope:spec.clSlope,clMax:spec.clMax,maxThrust:spec.maxThrust,cd0:spec.cd0,propeller:spec.propeller,pitchAcceleration:spec.pitchAcceleration,rollAcceleration:spec.rollAcceleration,yawAcceleration:spec.yawAcceleration,halfX:spec.inertia[0],halfY:spec.inertia[1],halfZ:spec.inertia[2]};
+    const config={stallSpeed:spec.stallSpeed,criticalAoA:spec.criticalAoA,stallDropRate:spec.stallDropRate,wingArea:spec.wingArea,aspectRatio:spec.aspectRatio,cl0:spec.cl0,clSlope:spec.clSlope,clMax:spec.clMax,maxThrust:spec.maxThrust,cd0:spec.cd0,propeller:spec.propeller,pitchAcceleration:spec.pitchAcceleration,rollAcceleration:spec.rollAcceleration,yawAcceleration:spec.yawAcceleration,halfX:spec.inertia[0],halfY:spec.inertia[1],halfZ:spec.inertia[2]};
     const aeroEstimate=computeAircraftForces({
       position:{x:0,y:Math.max(0,state.altitude+state.cgHeight),z:0},
       velocity,forward:{x:forward.x,y:forward.y,z:forward.z},
@@ -449,7 +451,7 @@ export function installFlightSimulator(map,maplibregl){
       heightAGL:Math.max(0,state.altitude+state.cgHeight-state.groundAltitude),config
     });
     const supportLoad=Math.max(0,mass*9.80665-aeroEstimate.force.y);
-    const ground=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad});
+    const ground=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad});
     const previousGround=state.onGround;
     const integrated=integrateAircraftState({velocity,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,yawRate:state.yawRate},{
       position:{x:0,y:Math.max(0,state.altitude+state.cgHeight),z:0},mass,throttle:state.engineRunning?state.enginePower:0,
@@ -464,7 +466,7 @@ export function installFlightSimulator(map,maplibregl){
     const cosine=Math.max(.12,Math.cos(radians(state.latitude)));
     state.longitude+=state.east*dt/(111320*cosine);state.longitude=((state.longitude+180)%360+360)%360-180;
     const afterSupport=Math.max(0,mass*9.80665-(result?.force.y||0));
-    const afterGround=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad:afterSupport});
+    const afterGround=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad:afterSupport});
     state.cgAltitude=state.altitude+state.cgHeight;
     state.agl=Math.max(0,state.cgAltitude-state.groundAltitude);
     state.onGround=afterGround.onGround;state.groundContact=afterGround.onGround;state.groundContactForce=afterGround.normalForce;
@@ -555,15 +557,19 @@ export function installFlightSimulator(map,maplibregl){
         const cameraAGL=Math.max(0,state.altitude-state.groundAltitude);
         state.cameraAltitudeZoom=0;
         const zoom=clamp(state.cameraZoom+profile.zoom,8.5,map.getMaxZoom());
-        const blend=.5;
-        const lon=current.lng+(targetLon-current.lng)*blend;
-        const lat=current.lat+(targetLat-current.lat)*blend;
+        // Keep the camera centre on the aircraft rather than trailing it.
+        const lon=targetLon;
+        const lat=targetLat;
         const currentBearing=map.getBearing();
         const bearingDelta=((bearing-currentBearing+540)%360)-180;
-        const smoothBearing=currentBearing+clamp(bearingDelta*.18,-3.2,3.2);
+        const smoothBearing=bearing;
         state.cameraMapBearing=smoothBearing;
         const sampledGroundElevation=groundHeightAt(targetLon,targetLat);
-        const cameraGroundElevation=Number.isFinite(sampledGroundElevation)?sampledGroundElevation:0;
+        // Match the custom aircraft layer's elevation datum exactly: when
+        // MapLibre has no DEM sample, that layer renders the ground at 0 m,
+        // even if the runway's fallback MSL elevation is known to physics.
+        const cameraGroundElevation=Number.isFinite(sampledGroundElevation)
+          ?sampledGroundElevation:0;
         const cameraOptions=createWorldFollowCameraOptions({
           longitude:lon,latitude:lat,groundElevation:cameraGroundElevation,
           aircraftAGL:cameraAGL,zoom,bearing:smoothBearing,pitch
