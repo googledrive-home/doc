@@ -66,7 +66,7 @@ const readState = () => page.evaluate(() => {
     mapHasAircraftLayer:Boolean(window.__FLIGHT_SIM_MAP__?.getLayer?.("flight-aircraft-3d")),
     rendererReady:Boolean(s.renderer),
     cameraMapPitch:s.cameraMapPitch,cameraMapMaxPitch:s.cameraMapMaxPitch,
-    cameraMapZoom:s.cameraMapZoom,cameraAltitudeZoom:s.cameraAltitudeZoom||0,
+    cameraMapZoom:s.cameraMapZoom,cameraAltitudeZoom:s.cameraAltitudeZoom||0,cameraTargetElevation:s.cameraTargetElevation,
     mapGroundElevation:s.mapGroundElevation,
     renderedAircraftAGL:s.renderedAircraftAGL,
     renderedAircraftBaseElevation:s.renderedAircraftBaseElevation,
@@ -174,7 +174,7 @@ try {
     mapCenter:(()=>{const c=window.__FLIGHT_SIM_MAP__?.getCenter?.();return c?{lat:c.lat,lng:c.lng}:null;})()
   }));
   if (!mapReady.mapCanvas || !mapReady.aircraftCanvas ||
-      mapReady.initialCamera!=="orbit" || mapReady.overlayActive || mapReady.startPinVisible ||
+      mapReady.initialCamera!=="chase" || mapReady.overlayActive || mapReady.startPinVisible ||
       mapReady.externalCameraRenderer || mapReady.mapProjection!=="mercator" ||
       mapReady.mapZoom<20.4 || mapReady.mapPitch<68 || mapReady.mapPitch>82 ||
       mapReady.mapMaxPitch<72 || mapReady.mapLayerRenderCount<1 ||
@@ -412,8 +412,10 @@ try {
   if (!(climbAfter.altitude > climbBefore.altitude+1)) {
     throw new Error("Positive pitch input failed to climb: before="+JSON.stringify(climbBefore)+" after="+JSON.stringify(climbAfter));
   }
-  if(!(climbAfter.cameraMapZoom<groundStart.cameraMapZoom-2&&climbAfter.cameraAltitudeZoom>2)){
-    throw new Error("The world camera did not pull back with altitude: ground="+JSON.stringify(groundStart)+" climb="+JSON.stringify(climbAfter));
+  if(!(Math.abs(climbAfter.cameraMapZoom-climbBefore.cameraMapZoom)<.05&&
+       climbAfter.cameraTargetElevation>climbBefore.cameraTargetElevation+1&&
+       climbAfter.cameraAltitudeZoom===0)){
+    throw new Error("The chase camera changed zoom or failed to follow aircraft elevation: before="+JSON.stringify(climbBefore)+" after="+JSON.stringify(climbAfter));
   }
   try {
     await page.waitForFunction(() => {
