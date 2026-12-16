@@ -25,9 +25,9 @@ test("chase camera follows aircraft elevation without changing zoom or viewing a
 
 test("MapLibre aircraft transform keeps the nose aligned with compass heading",async()=>{
  const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
- assert.match(runtime,/modelRotation\\.makeRotationX\\(Math\\.PI\\/2\\);/);
- assert.match(runtime,/modelScale\\.makeScale\\(scale,scale,scale\\);/);
- assert.doesNotMatch(runtime,/modelScale\\.makeScale\\(scale,-scale,scale\\)/);
+ assert.ok(runtime.includes("modelRotation.makeRotationX(Math.PI/2);"));
+ assert.ok(runtime.includes("modelScale.makeScale(scale,scale,scale);"));
+ assert.ok(!runtime.includes("modelScale.makeScale(scale,-scale,scale);"));
  for(const heading of [0,Math.PI/2,Math.PI,Math.PI*1.5,160*Math.PI/180]){
   // Local +Z is the aircraft nose. After the +90-degree X alignment,
   // Mercator Y is -cos(heading), because positive Mercator Y points south.
