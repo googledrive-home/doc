@@ -755,7 +755,7 @@ export function installFlightSimulator(map,maplibregl){
           lastLayerIndex:layerIds.length-1,
           layersAfterAircraft:layerIds.slice(layerIds.indexOf("flight-aircraft-3d")+1)
         };
-        if(new URLSearchParams(window.location.search).get("test")==="1"){
+        if(new URLSearchParams(window.location.search).get("test")==="1"&&!state.renderProbePixel){
           if(!state.renderProbe){
             state.renderProbe=new THREE.Mesh(
               new THREE.SphereGeometry(.14,10,8),
@@ -798,6 +798,10 @@ export function installFlightSimulator(map,maplibregl){
           gl.finish();
           gl.readPixels(px,py,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
           state.renderProbePixel=Array.from(pixel);
+          // Keep the diagnostic marker out of the saved browser captures and
+          // out of normal gameplay after the one-pixel verification succeeds.
+          state.renderProbe.visible=false;
+          map.triggerRepaint();
         }
         state.renderer.resetState();
       },

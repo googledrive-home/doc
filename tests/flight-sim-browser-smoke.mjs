@@ -47,6 +47,7 @@ const readState = () => page.evaluate(() => {
     cameraFollowDiagnostics:s.cameraFollowDiagnostics||null,
     mapMaxPitch:window.__FLIGHT_SIM_MAP__?.getMaxPitch?.()||62,
     overlayActive:document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false,
+    startPinVisible:Boolean(document.querySelector("#map .maplibregl-marker")),
     externalCameraRenderer:s.externalCameraRenderer,
     mapLayerRenderCount:s.mapLayerRenderCount,
     renderedAircraftWorldScale:s.renderedAircraftWorldScale,
@@ -142,6 +143,7 @@ try {
     aircraftCanvas: Boolean(document.querySelector("canvas.flight-3d-view")),
     initialCamera: document.querySelector("#cameraSelect")?.value || null,
     overlayActive: document.querySelector("canvas.flight-3d-view")?.classList.contains("active") || false,
+    startPinVisible:Boolean(document.querySelector("#map .maplibregl-marker")),
     phase: document.querySelector("#flightPhase")?.textContent || "",
     cameraMapPitch:window.__FLIGHT_SIMULATOR__?.state?.cameraMapPitch||0,
     customLayerRegistered:window.__FLIGHT_SIMULATOR__?.state?.customLayerRegistered,
@@ -170,7 +172,7 @@ try {
     mapCenter:(()=>{const c=window.__FLIGHT_SIM_MAP__?.getCenter?.();return c?{lat:c.lat,lng:c.lng}:null;})()
   }));
   if (!mapReady.mapCanvas || !mapReady.aircraftCanvas ||
-      mapReady.initialCamera!=="orbit" || mapReady.overlayActive ||
+      mapReady.initialCamera!=="orbit" || mapReady.overlayActive || mapReady.startPinVisible ||
       mapReady.externalCameraRenderer || mapReady.mapProjection!=="mercator" ||
       mapReady.mapZoom<20.4 || mapReady.mapPitch<68 || mapReady.mapPitch>82 ||
       mapReady.mapMaxPitch<72 || mapReady.mapLayerRenderCount<1 ||
@@ -408,6 +410,7 @@ try {
     throw new Error("The world camera did not keep the climbing Cessna in frame: "+
       JSON.stringify(await readState())+" original="+error.message);
   }
+  await page.screenshot({path:"test-results/climb-camera.png"});
   await page.evaluate(() => {
     const s=window.__FLIGHT_SIMULATOR__.state;
     s.altitude=s.groundAltitude+120;
@@ -431,6 +434,7 @@ try {
     throw new Error("The world camera did not keep the descending Cessna in frame: "+
       JSON.stringify(await readState())+" original="+error.message);
   }
+  await page.screenshot({path:"test-results/descent-camera.png"});
   const descentBefore=await readState();
   try{
     await page.waitForFunction(startAltitude => {
