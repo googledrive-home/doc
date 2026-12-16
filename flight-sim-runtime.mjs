@@ -33,7 +33,9 @@ export function installFlightSimulator(map,maplibregl){
     mousePitch:0,mouseRoll:0,mouseActive:false,
     time:0,lastTerrainSample:0,lastCameraUpdate:0,
     aircraftType:"cessna152",parts:null,layer:null,renderer:null,scene:null,camera:null,
-    cameraMode:"chase",cameraZoom:18.1,cameraLookYaw:0,cameraLookPitch:0,externalCameraRenderer:false,shadowMesh:null,
+    cameraMode:"chase",cameraZoom:20.5,cameraLookYaw:0,cameraLookPitch:0,externalCameraRenderer:false,shadowMesh:null,
+    customLayerRegistered:false,customLayerOnAdd:false,customLayerRenderInvocations:0,
+    customLayerRendererReady:false,customLayerLastExitReason:"not-rendered",
     cameraOrbitBearing:0,cameraOrbitPitch:60,cameraMapBearing:0,cameraMapPitch:0,
     mapLayerRenderCount:0,renderedAircraftWorldScale:0,renderedAircraftWorldSpan:0,
     renderedAircraftNdc:null,renderProbe:null,
@@ -529,16 +531,16 @@ export function installFlightSimulator(map,maplibregl){
         // aircraft on a separate full-screen canvas, so its metre scale and
         // perspective did not match the runway beneath it.
         const profiles={
-          chase:{bearing:0,pitch:58,zoom:0},
-          close:{bearing:0,pitch:60,zoom:.35},
-          far:{bearing:0,pitch:50,zoom:-1.4},
-          leftWing:{bearing:-70,pitch:59,zoom:.25},
-          rightWing:{bearing:70,pitch:59,zoom:.25},
-          tail:{bearing:180,pitch:58,zoom:.25},
-          nose:{bearing:0,pitch:58,zoom:.25},
-          overhead:{bearing:0,pitch:0,zoom:.45},
-          orbit:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||60,0,78),zoom:0},
-          free:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||60,0,78),zoom:0},
+          chase:{bearing:0,pitch:68,zoom:0},
+          close:{bearing:0,pitch:70,zoom:.1},
+          far:{bearing:0,pitch:62,zoom:-1.1},
+          leftWing:{bearing:-70,pitch:68,zoom:0},
+          rightWing:{bearing:70,pitch:68,zoom:0},
+          tail:{bearing:180,pitch:66,zoom:0},
+          nose:{bearing:0,pitch:66,zoom:0},
+          overhead:{bearing:0,pitch:0,zoom:.1},
+          orbit:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||72,68,78),zoom:0},
+          free:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||72,68,78),zoom:0},
           cockpit:{bearing:0,pitch:22,zoom:0}
         };
         const profile=profiles[state.cameraMode]||profiles.chase;
@@ -553,13 +555,15 @@ export function installFlightSimulator(map,maplibregl){
         const bearingDelta=((bearing-currentBearing+540)%360)-180;
         const smoothBearing=currentBearing+clamp(bearingDelta*.18,-3.2,3.2);
         state.cameraMapBearing=smoothBearing;
-        state.cameraMapPitch=pitch;
         const zoom=clamp(state.cameraZoom+profile.zoom,15.5,map.getMaxZoom());
         if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||
            Math.abs(bearingDelta)>.12||Math.abs(map.getZoom()-zoom)>.01||
            Math.abs(map.getPitch()-pitch)>.15){
           map.jumpTo({center:[lon,lat],zoom,bearing:smoothBearing,pitch});
         }
+        state.cameraMapPitch=map.getPitch();
+        state.cameraMapMaxPitch=map.getMaxPitch();
+        state.cameraMapZoom=map.getZoom();
         state.renderedCameraMode=state.cameraMode;
       }
     }
@@ -573,9 +577,11 @@ export function installFlightSimulator(map,maplibregl){
       type:"custom",
       renderingMode:"3d",
       onAdd(_map,gl){
+        state.customLayerOnAdd=true;
         state.scene=new THREE.Scene();
         state.camera=new THREE.Camera();
         state.renderer=new THREE.WebGLRenderer({canvas:map.getCanvas(),context:gl,antialias:false});
+        state.customLayerRendererReady=Boolean(state.renderer);
         state.renderer.autoClear=false;
         state.renderer.setClearColor(0x000000,0);
         state.renderer.outputColorSpace=THREE.SRGBColorSpace;
@@ -614,13 +620,18 @@ export function installFlightSimulator(map,maplibregl){
         if(state.aircraftType==="cessna152")void buildAircraft("cessna152");
       },
       render(gl,matrixOrArgs){
-        if(!state.renderer||!state.parts||map.getZoom()<4.6)return;
+        state.customLayerRenderInvocations++;
+        if(!state.renderer||!state.parts||map.getZoom()<4.6){
+          state.customLayerLastExitReason="missing-renderer-parts-or-zoom";
+          return;
+        }
         // The model matrix below is specifically Mercator-world based. Never
         // draw it while MapLibre is still in Globe projection: that mismatch
         // was the reason the model vanished while the location marker remained.
         const activeProjection=map.getProjection?.()?.type||"mercator";
         state.renderProjection=activeProjection;
         if(activeProjection!=="mercator"){
+          state.customLayerLastExitReason="non-mercator-projection";
           state.parts.group.visible=false;
           if(state.shadowMesh)state.shadowMesh.visible=false;
           map.triggerRepaint();
@@ -630,6 +641,7 @@ export function installFlightSimulator(map,maplibregl){
         // same Mercator projection/depth buffer as the runway and terrain.
         // Only the interior cockpit uses the separate overlay renderer.
         if(state.externalCameraRenderer){
+          state.customLayerLastExitReason="external-camera-renderer-active";
           state.parts.group.visible=false;
           if(state.shadowMesh)state.shadowMesh.visible=false;
           return;
@@ -641,7 +653,11 @@ export function installFlightSimulator(map,maplibregl){
         // outside the viewport in this renderer.
         const matrix=matrixOrArgs?.defaultProjectionData?.mainMatrix ||
           matrixOrArgs?.modelViewProjectionMatrix || matrixOrArgs;
-        if(!matrix||matrix.length!==16)return;
+        if(!matrix||matrix.length!==16){
+          state.customLayerLastExitReason="missing-maplibre-matrix";
+          return;
+        }
+        state.customLayerLastExitReason="rendering";
         // Physics altitude is stored against the simulator's runway/MSL
         // datum. The map may still be drawing flat imagery at zero elevation
         // while its DEM tile is unavailable. Anchor the model to the height
@@ -1072,7 +1088,7 @@ export function installFlightSimulator(map,maplibregl){
     map.dragRotate.disable();
     map.scrollZoom.disable();map.dragPan.disable();map.doubleClickZoom.disable();
     map.keyboard.disable();map.touchZoomRotate.disable();map.boxZoom.disable();
-    state.cameraZoom=Math.min(18.1,map.getMaxZoom());
+    state.cameraZoom=clamp(Math.max(20.5,Number(state.cameraZoom)||0),15.5,map.getMaxZoom());
     const mapCanvas=map.getCanvas();
     mapCanvas.addEventListener("contextmenu",event=>event.preventDefault());
     mapCanvas.addEventListener("pointerdown",event=>{
@@ -1133,6 +1149,7 @@ export function installFlightSimulator(map,maplibregl){
   const layer=createLayer();
   if(!map.getLayer(layer.id))map.addLayer(layer);
   state.layer=layer;
+  state.customLayerRegistered=Boolean(map.getLayer(layer.id));
   state.groundAltitude=groundHeight();
   void loadNearbyAirportSurfaces(true);
   state.altitude=state.groundAltitude;
