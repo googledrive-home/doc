@@ -565,9 +565,11 @@ export function installFlightSimulator(map,maplibregl){
         const smoothBearing=bearing;
         state.cameraMapBearing=smoothBearing;
         const sampledGroundElevation=groundHeightAt(targetLon,targetLat);
+        // Match the custom aircraft layer's elevation datum exactly: when
+        // MapLibre has no DEM sample, that layer renders the ground at 0 m,
+        // even if the runway's fallback MSL elevation is known to physics.
         const cameraGroundElevation=Number.isFinite(sampledGroundElevation)
-          ?sampledGroundElevation
-          :(Number.isFinite(state.groundAltitude)?state.groundAltitude:0);
+          ?sampledGroundElevation:0;
         const cameraOptions=createWorldFollowCameraOptions({
           longitude:lon,latitude:lat,groundElevation:cameraGroundElevation,
           aircraftAGL:cameraAGL,zoom,bearing:smoothBearing,pitch
