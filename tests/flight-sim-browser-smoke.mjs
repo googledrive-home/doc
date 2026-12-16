@@ -311,14 +311,22 @@ try {
   await page.screenshot({ path: "test-results/cockpit.png" });
   await page.locator("#cockpitToggle").click();
   await page.waitForFunction(
-    () => !document.querySelector("canvas.flight-3d-view")?.classList.contains("active"),
+    () => !document.querySelector("canvas.flight-3d-view")?.classList.contains("active") &&
+      !document.body.classList.contains("cockpit-active") &&
+      !document.querySelector("#gameDock")?.hidden,
     null,
     { timeout: 10000 }
   );
 
+  // FLIGHT was opened before the camera sequence and remains the selected
+  // dock tab. Verify that cockpit exit restores the panel instead of clicking
+  // the topbar a second time while the WebGL/map scene is repainting.
+  if(!await page.locator("#dock-flight").evaluate(el=>el.classList.contains("active"))){
+    throw new Error("Leaving cockpit mode did not restore the Flight controls panel.");
+  }
+
   // Engine and throttle controls must produce runway acceleration with the
   // parking brake released, while the wheels continue to support the aircraft.
-  await page.locator("#flightTab").click();
   await page.locator("#engineToggle").click();
   await page.locator("#throttleSlider").evaluate(el => {
     el.value = "55";
