@@ -277,8 +277,9 @@ function make3DCockpit(group) {
 
 export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const state = simulator.state;
+  const diagnosticsEnabled = new URLSearchParams(window.location.search).get("test") === "1";
   const defaults = {
-    cameraMode: "orbit", chaseZoom: 18.1, cameraFov: 70, lookSensitivity: .12,
+    cameraMode: "orbit", chaseZoom: 20.5, cameraFov: 70, lookSensitivity: .12,
     lookLimit: 68, flightAssist: true, stallAssist: true,
     windSpeed: 0, windDirection: 270, turbulence: 0, cloudCover: 35,
     visibility: 70, uiScale: 100
@@ -289,9 +290,19 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (stored && typeof stored === "object") settings = { ...defaults, ...stored };
   } catch (_) {}
   settings.cameraMode = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"].includes(settings.cameraMode) ? settings.cameraMode : "orbit";
-  // The old saved overhead preset starts in a near-nadir view; migrate it to
-  // the oblique world-orbit camera while keeping the explicit preset available.
-  if(settings.cameraMode==="overhead")settings.cameraMode="orbit";
+  // One-time migration from legacy close/overhead presets that used a
+  // separate full-screen camera and the old low map-zoom cap.
+  try {
+    const migrationKey="flightSimWorldScaleCameraV1";
+    if(localStorage.getItem(migrationKey)!=="1"){
+      if(settings.cameraMode!=="cockpit")settings.cameraMode="orbit";
+      settings.chaseZoom=Math.max(20.5,Number(settings.chaseZoom)||0);
+      localStorage.setItem(migrationKey,"1");
+    }
+  } catch (_) {
+    if(settings.cameraMode==="overhead")settings.cameraMode="orbit";
+    settings.chaseZoom=Math.max(20.5,Number(settings.chaseZoom)||0);
+  }
 
   let overlay, renderer, camera, activeGroup = null, cockpitRig = null, animationFrame = 0;
   let disposed = false, lookDragging = false, dragAction = null, dragStart = null;
@@ -374,9 +385,9 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   function setCameraMode(mode, persist = true) {
     const valid = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"];
     state.cameraMode = valid.includes(mode) ? mode : "chase";
-    if (!renderer && state.cameraMode !== "chase" && state.cameraMode !== "orbit") {
+    if (!renderer && state.cameraMode === "cockpit") {
       state.cameraMode = "chase";
-      notify("The extra 3D camera is unavailable on this device; using the original map-integrated aircraft camera.");
+      notify("The 3D cockpit renderer is unavailable on this device; using the world-integrated chase camera.");
     }
     settings.cameraMode = state.cameraMode;
     if (persist) saveSettings();
@@ -386,12 +397,12 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     document.body.classList.toggle("cockpit-active", cockpitActive);
     if ($("cockpitToggle")) $("cockpitToggle").classList.toggle("active", cockpitActive);
     if ($("cockpitView")) $("cockpitView").hidden = true;
-    const usesMapProjection = state.cameraMode === "chase" || state.cameraMode === "orbit";
+    // Every exterior view uses MapLibre's world projection, so the airplane
+    // remains at its real metre scale and shares the runway's depth buffer.
+    // The separate renderer is reserved solely for the seated cockpit view.
+    const usesMapProjection = state.cameraMode !== "cockpit";
     state.externalCameraRenderer = !usesMapProjection;
     if (overlay) {
-      // The default chase view is rendered by MapLibre's perspective/depth
-      // transform, so aircraft altitude and terrain share the same camera.
-      // Dedicated Three.js views are reserved for cockpit and inspection modes.
       overlay.classList.toggle("active", !usesMapProjection);
       overlay.style.pointerEvents = usesMapProjection ? "none" : "auto";
     }
@@ -896,6 +907,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (cockpitRig?.group) activeGroup?.remove(cockpitRig.group);
     activeGroup = group;
     cockpitRig = state.aircraftType === "cessna152" ? make3DCockpit(group) : null;
+    if (diagnosticsEnabled) state.cockpitRigReady = Boolean(cockpitRig?.group);
     if (state.cameraMode === "cockpit" && !cockpitRig) setCameraMode("chase");
   }
 
@@ -911,7 +923,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       mapOrbitDrag={
         pointerId:event.pointerId,x:event.clientX,y:event.clientY,
         bearing:Number(state.cameraOrbitBearing)||0,
-        pitch:clamp(Number(state.cameraOrbitPitch)||68,58,78)
+        pitch:clamp(Number(state.cameraOrbitPitch)||72,65,78)
       };
       canvas.setPointerCapture?.(event.pointerId);
       event.preventDefault();
@@ -921,7 +933,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       const dx=event.clientX-mapOrbitDrag.x;
       const dy=event.clientY-mapOrbitDrag.y;
       state.cameraOrbitBearing=((mapOrbitDrag.bearing+dx*.42)%360+360)%360;
-      state.cameraOrbitPitch=clamp(mapOrbitDrag.pitch-dy*.16,58,78);
+      state.cameraOrbitPitch=clamp(mapOrbitDrag.pitch-dy*.16,65,78);
     });
     const release=event=>{
       if(mapOrbitDrag&&(!event||event.pointerId===mapOrbitDrag.pointerId))mapOrbitDrag=null;
@@ -1133,15 +1145,14 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     animationFrame = requestAnimationFrame(renderLoop);
     ensureCockpit();
     if (!renderer || !state.scene || !state.parts?.group) return;
+    if (diagnosticsEnabled) state.cockpitRendererReady = Boolean(renderer && camera);
     const group = state.parts.group;
-    if (state.cameraMode === "chase") {
-      // MapLibre owns visibility and drawing in this mode. Do not race its
-      // custom-layer render by mutating the shared aircraft group's visibility
-      // from this independent requestAnimationFrame loop.
+    if (!state.externalCameraRenderer) {
+      // The world custom layer owns visibility and rendering for all exterior
+      // cameras; this independent loop must not hide or rescale that model.
       return;
     }
     if (state.cameraMode === "cockpit" && !cockpitRig) return;
-    if (state.cameraMode === "orbit") return;
     overlay.classList.add("active");
     updateCameraForMode(group);
     updateCockpit();
@@ -1153,6 +1164,10 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     }
     renderer.clear();
     renderer.render(state.scene, camera);
+    if (diagnosticsEnabled && state.cameraMode === "cockpit") {
+      state.cockpitRenderCount = (state.cockpitRenderCount || 0) + 1;
+      state.cockpitRigReady = Boolean(cockpitRig?.group);
+    }
     for (const [child, visible] of originalVisibility) child.visible = visible;
     group.visible = false;
   }

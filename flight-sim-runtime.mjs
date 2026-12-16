@@ -33,8 +33,12 @@ export function installFlightSimulator(map,maplibregl){
     mousePitch:0,mouseRoll:0,mouseActive:false,
     time:0,lastTerrainSample:0,lastCameraUpdate:0,
     aircraftType:"cessna152",parts:null,layer:null,renderer:null,scene:null,camera:null,
-    cameraMode:"chase",cameraZoom:18.1,cameraLookYaw:0,cameraLookPitch:0,externalCameraRenderer:false,shadowMesh:null,
-    cameraOrbitBearing:0,cameraOrbitPitch:68,cameraMapBearing:0,cameraMapPitch:0,
+    cameraMode:"chase",cameraZoom:20.5,cameraLookYaw:0,cameraLookPitch:0,externalCameraRenderer:false,shadowMesh:null,
+    customLayerRegistered:false,customLayerOnAdd:false,customLayerRenderInvocations:0,
+    customLayerRendererReady:false,customLayerLastExitReason:"not-rendered",
+    cameraOrbitBearing:0,cameraOrbitPitch:60,cameraMapBearing:0,cameraMapPitch:0,
+    mapLayerRenderCount:0,renderedAircraftWorldScale:0,renderedAircraftWorldSpan:0,
+    renderedAircraftNdc:null,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const keys=new Set();
@@ -522,35 +526,52 @@ export function installFlightSimulator(map,maplibregl){
       mapFollowAt+=dt;
       if(mapFollowAt>.033){
         mapFollowAt=0;
-        const usesWorldChase=state.cameraMode==="chase";
-        const usesWorldOrbit=state.cameraMode==="orbit";
-        const ahead=usesWorldChase?.00012:(usesWorldOrbit?0:.00005);
-        const targetLat=state.latitude+(usesWorldOrbit?0:Math.cos(state.heading)*ahead);
-        const targetLon=state.longitude+(usesWorldOrbit?0:Math.sin(state.heading)*ahead/Math.max(.2,Math.cos(radians(state.latitude))));
-        // Chase and orbit share MapLibre's world projection, so the aircraft
-        // and the satellite/terrain ground use one camera. Orbit changes only
-        // camera bearing and pitch; it does not rotate or translate the plane.
-        const bearing=usesWorldChase?degrees(state.heading):
-          (usesWorldOrbit?degrees(state.heading)+(Number(state.cameraOrbitBearing)||0):0);
-        const pitch=usesWorldChase?70:
-          (usesWorldOrbit?clamp(Number(state.cameraOrbitPitch)||68,58,78):
-          (state.cameraMode==="cockpit"?22:48));
-        const current=map.getCenter(),blend=.16;
+        // All exterior cameras use the exact same MapLibre world camera as
+        // the terrain. The old close/far/wing/tail/nose cameras rendered the
+        // aircraft on a separate full-screen canvas, so its metre scale and
+        // perspective did not match the runway beneath it.
+        const profiles={
+          chase:{bearing:0,pitch:68,zoom:0},
+          close:{bearing:0,pitch:70,zoom:.1},
+          far:{bearing:0,pitch:62,zoom:-1.1},
+          leftWing:{bearing:-70,pitch:68,zoom:0},
+          rightWing:{bearing:70,pitch:68,zoom:0},
+          tail:{bearing:180,pitch:66,zoom:0},
+          nose:{bearing:0,pitch:66,zoom:0},
+          overhead:{bearing:0,pitch:0,zoom:.1},
+          orbit:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||72,68,78),zoom:0},
+          free:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||72,68,78),zoom:0},
+          cockpit:{bearing:0,pitch:22,zoom:0}
+        };
+        const profile=profiles[state.cameraMode]||profiles.chase;
+        const bearing=degrees(state.heading)+profile.bearing;
+        const pitch=Math.min(map.getMaxPitch(),profile.pitch);
+        const current=map.getCenter();
+        const targetLat=state.latitude,targetLon=state.longitude;
+        // The aircraft remains at true Mercator metre scale. As it climbs,
+        // pull the map camera back enough to keep both the aircraft and the
+        // ground beneath it in frame. The 2 m reference keeps the close-up
+        // runway view at startup while smoothly widening with altitude.
+        const cameraAGL=Math.max(0,state.altitude-state.groundAltitude);
+        const altitudeZoom=Math.log2(1+cameraAGL/2);
+        state.cameraAltitudeZoom=altitudeZoom;
+        const zoom=clamp(state.cameraZoom+profile.zoom-altitudeZoom,8.5,map.getMaxZoom());
+        const blend=.5;
         const lon=current.lng+(targetLon-current.lng)*blend;
         const lat=current.lat+(targetLat-current.lat)*blend;
         const currentBearing=map.getBearing();
         const bearingDelta=((bearing-currentBearing+540)%360)-180;
-        const smoothBearing=(usesWorldChase||usesWorldOrbit)
-          ?currentBearing+clamp(bearingDelta*.18,-3.2,3.2)
-          :bearing;
+        const smoothBearing=currentBearing+clamp(bearingDelta*.18,-3.2,3.2);
         state.cameraMapBearing=smoothBearing;
-        state.cameraMapPitch=pitch;
-        const zoom=Math.min(state.cameraZoom,map.getMaxZoom());
         if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||
            Math.abs(bearingDelta)>.12||Math.abs(map.getZoom()-zoom)>.01||
            Math.abs(map.getPitch()-pitch)>.15){
           map.jumpTo({center:[lon,lat],zoom,bearing:smoothBearing,pitch});
         }
+        state.cameraMapPitch=map.getPitch();
+        state.cameraMapMaxPitch=map.getMaxPitch();
+        state.cameraMapZoom=map.getZoom();
+        state.renderedCameraMode=state.cameraMode;
       }
     }
     if(state.time-lastUIUpdate>.08){lastUIUpdate=state.time;updateHUD();}
@@ -563,9 +584,11 @@ export function installFlightSimulator(map,maplibregl){
       type:"custom",
       renderingMode:"3d",
       onAdd(_map,gl){
+        state.customLayerOnAdd=true;
         state.scene=new THREE.Scene();
         state.camera=new THREE.Camera();
         state.renderer=new THREE.WebGLRenderer({canvas:map.getCanvas(),context:gl,antialias:false});
+        state.customLayerRendererReady=Boolean(state.renderer);
         state.renderer.autoClear=false;
         state.renderer.setClearColor(0x000000,0);
         state.renderer.outputColorSpace=THREE.SRGBColorSpace;
@@ -604,29 +627,134 @@ export function installFlightSimulator(map,maplibregl){
         if(state.aircraftType==="cessna152")void buildAircraft("cessna152");
       },
       render(gl,matrixOrArgs){
-        if(!state.renderer||!state.parts||map.getZoom()<4.6)return;
-        if(state.externalCameraRenderer || state.cameraMode!=="chase"){
+        state.customLayerRenderInvocations++;
+        if(!state.renderer||!state.parts||map.getZoom()<4.6){
+          state.customLayerLastExitReason="missing-renderer-parts-or-zoom";
+          return;
+        }
+        // The model matrix below is specifically Mercator-world based. Never
+        // draw it while MapLibre is still in Globe projection: that mismatch
+        // was the reason the model vanished while the location marker remained.
+        const activeProjection=map.getProjection?.()?.type||"mercator";
+        state.renderProjection=activeProjection;
+        if(activeProjection!=="mercator"){
+          state.customLayerLastExitReason="non-mercator-projection";
+          state.parts.group.visible=false;
+          if(state.shadowMesh)state.shadowMesh.visible=false;
+          map.triggerRepaint();
+          return;
+        }
+        // Exterior aircraft and its contact shadow must be rendered in the
+        // same Mercator projection/depth buffer as the runway and terrain.
+        // Only the interior cockpit uses the separate overlay renderer.
+        if(state.externalCameraRenderer){
+          state.customLayerLastExitReason="external-camera-renderer-active";
           state.parts.group.visible=false;
           if(state.shadowMesh)state.shadowMesh.visible=false;
           return;
         }
-        let matrix=matrixOrArgs;
-        if(matrixOrArgs?.defaultProjectionData?.mainMatrix)matrix=matrixOrArgs.defaultProjectionData.mainMatrix;
-        if(matrixOrArgs?.modelViewProjectionMatrix)matrix=matrixOrArgs.modelViewProjectionMatrix;
-        if(!matrix||matrix.length!==16)return;
+        // The airport view is explicitly Mercator. For this simple custom
+        // layer MapLibre documents defaultProjectionData.mainMatrix as the
+        // correct world-to-clip matrix. modelViewProjectionMatrix is intended
+        // for the more general 3D feature pipeline and was pushing the model
+        // outside the viewport in this renderer.
+        const matrix=matrixOrArgs?.defaultProjectionData?.mainMatrix ||
+          matrixOrArgs?.modelViewProjectionMatrix || matrixOrArgs;
+        if(!matrix||matrix.length!==16){
+          state.customLayerLastExitReason="missing-maplibre-matrix";
+          return;
+        }
+        state.customLayerLastExitReason="rendering";
+        // Physics altitude is stored against the simulator's runway/MSL
+        // datum. The map may still be drawing flat imagery at zero elevation
+        // while its DEM tile is unavailable. Anchor the model to the height
+        // MapLibre actually renders, then add only the aircraft's AGL offset.
+        // Once a terrain sample arrives, this follows the same exaggerated
+        // elevation used by the visible map terrain.
+        let mapGroundElevation=0;
+        try{
+          const sampled=map.queryTerrainElevation(
+            [state.longitude,state.latitude],{exaggerated:true}
+          );
+          if(Number.isFinite(sampled))mapGroundElevation=sampled;
+        }catch(_){}
+        const aircraftAGL=state.altitude-state.groundAltitude;
+        const renderedBaseElevation=mapGroundElevation+aircraftAGL;
+        state.mapGroundElevation=mapGroundElevation;
+        state.renderedAircraftAGL=aircraftAGL;
+        state.renderedAircraftBaseElevation=renderedBaseElevation;
         const mercator=maplibregl.MercatorCoordinate.fromLngLat(
-          [state.longitude,state.latitude],state.altitude
+          [state.longitude,state.latitude],renderedBaseElevation
         );
         const scale=mercator.meterInMercatorCoordinateUnits();
+        state.renderedAircraftWorldScale=scale;
+        state.renderedAircraftWorldSpan=(Number(state.parts.modelDimensionsMetres?.[0])||10.144836)*scale;
+        state.mapLayerRenderCount=(state.mapLayerRenderCount||0)+1;
         modelTranslation.makeTranslation(mercator.x,mercator.y,mercator.z);
+        // Aircraft geometry is Y-up with its nose along +Z. MapLibre's
+        // Mercator world uses X=east, Y=south and Z=up. Rotate the aircraft
+        // frame into the map plane, then flip Mercator Y (not model Y) before
+        // applying the map view-projection matrix.
         modelRotation.makeRotationX(Math.PI/2);
-        modelScale.makeScale(scale,scale,scale);
-        modelOrigin.copy(modelTranslation).multiply(modelRotation).multiply(modelScale);
+        modelScale.makeScale(scale,-scale,scale);
+        modelOrigin.copy(modelTranslation).multiply(modelScale).multiply(modelRotation);
         state.camera.projectionMatrix.fromArray(matrix).multiply(modelOrigin);
         state.camera.projectionMatrixInverse.copy(state.camera.projectionMatrix).invert();
         state.camera.matrixWorld.identity();
         state.camera.matrixWorldInverse.identity();
         state.parts.group.visible=true;
+        state.parts.group.updateMatrixWorld(true);
+        state.scene.updateMatrixWorld(true);
+        // Calculate the actual projected model bounds, rather than treating
+        // "renderer drew triangles" as proof that the airplane is on screen.
+        const aircraftBounds=new THREE.Box3().setFromObject(state.parts.group);
+        const projectedCorners=[];
+        for(let mask=0;mask<8;mask++){
+          const corner=new THREE.Vector3(
+            mask&1?aircraftBounds.max.x:aircraftBounds.min.x,
+            mask&2?aircraftBounds.max.y:aircraftBounds.min.y,
+            mask&4?aircraftBounds.max.z:aircraftBounds.min.z
+          ).project(state.camera);
+          if(Number.isFinite(corner.x+corner.y+corner.z))projectedCorners.push(corner);
+        }
+        if(projectedCorners.length){
+          const minX=Math.min(...projectedCorners.map(point=>point.x));
+          const maxX=Math.max(...projectedCorners.map(point=>point.x));
+          const minY=Math.min(...projectedCorners.map(point=>point.y));
+          const maxY=Math.max(...projectedCorners.map(point=>point.y));
+          const width=map.getCanvas().clientWidth,height=map.getCanvas().clientHeight;
+          state.renderedAircraftScreenBounds={
+            left:(minX+1)*.5*width,
+            right:(maxX+1)*.5*width,
+            top:(1-maxY)*.5*height,
+            bottom:(1-minY)*.5*height,
+            width:(maxX-minX)*.5*width,
+            height:(maxY-minY)*.5*height,
+            inFront:projectedCorners.some(point=>point.z>=-1&&point.z<=1)
+          };
+        }else state.renderedAircraftScreenBounds=null;
+        // Project the aircraft CG for diagnostics. This is supplementary to
+        // the projected full model bounds used by the browser test.
+        const projectedCentre=new THREE.Vector3(0,1.08,0)
+          .applyMatrix4(state.parts.group.matrixWorld)
+          .project(state.camera);
+        state.renderedAircraftNdc={x:projectedCentre.x,y:projectedCentre.y,z:projectedCentre.z};
+        const mapPoint=map.project([state.longitude,state.latitude]);
+        const canvas=map.getCanvas();
+        const layerIds=(map.getStyle()?.layers||[]).map(layer=>layer.id);
+        state.renderedMapDiagnostics={
+          projection:map.getProjection?.()?.type||"unknown",
+          zoom:map.getZoom(),pitch:map.getPitch(),
+          mapPoint:{x:mapPoint.x,y:mapPoint.y},
+          expectedNdc:{
+            x:mapPoint.x/Math.max(1,canvas.clientWidth)*2-1,
+            y:1-mapPoint.y/Math.max(1,canvas.clientHeight)*2
+          },
+          aircraftNdc:state.renderedAircraftNdc,
+          customLayerIndex:layerIds.indexOf("flight-aircraft-3d"),
+          lastLayerIndex:layerIds.length-1,
+          layersAfterAircraft:layerIds.slice(layerIds.indexOf("flight-aircraft-3d")+1)
+        };
         if(state.shadowMesh){
           const agl=Math.max(0,state.altitude-state.groundAltitude);
           state.shadowMesh.visible=true;
@@ -656,8 +784,14 @@ export function installFlightSimulator(map,maplibregl){
     };
   }
 
+  function isWorldAircraftVisible(){
+    return Boolean(state.customLayerRenderInvocations>0&&state.parts?.group?.visible&&
+      map.getZoom()>=4.6&&map.getProjection?.()?.type==="mercator"&&
+      !state.externalCameraRenderer);
+  }
+
   function initAircraftPositionMarker(){
-    if(aircraftPositionMarker)return;
+    if(aircraftPositionMarker||isWorldAircraftVisible())return;
     const element=document.createElement("div");
     element.className="aircraft-position-marker";
     element.setAttribute("aria-label","Aircraft position");
@@ -729,6 +863,11 @@ export function installFlightSimulator(map,maplibregl){
   function updateMapMarkers(){
     const point=[state.longitude,state.latitude];
     const rotation=degrees(state.heading);
+    if(isWorldAircraftVisible()){
+      if(aircraftPositionMarker){aircraftPositionMarker.remove();aircraftPositionMarker=null;}
+    }else if(!aircraftPositionMarker){
+      initAircraftPositionMarker();
+    }
     if(aircraftPositionMarker){
       aircraftPositionMarker.setLngLat(point);
       aircraftPositionMarker.setRotation(rotation);
@@ -906,7 +1045,7 @@ export function installFlightSimulator(map,maplibregl){
       const release=()=>{pointer=null;state.yokeRoll=0;state.yokePitch=0;yoke.style.setProperty("--yoke-turn","0deg");yoke.style.setProperty("--yoke-pitch","0px");};
       yoke.addEventListener("pointerup",release);yoke.addEventListener("pointercancel",release);
     });
-    document.addEventListener("keydown",event=>{
+    window.addEventListener("keydown",event=>{
       const target=event.target;
       // Keep text/range/select controls usable, but do not let a recently
       // clicked button (ENGINE, BRAKE, etc.) swallow the flight keys.
@@ -924,11 +1063,13 @@ export function installFlightSimulator(map,maplibregl){
       if(code==="KeyI"&&!event.repeat)toggleEngine();
       updateHUD();
       if(code==="KeyF"||code==="KeyG")updateHUD();
-    });
-    document.addEventListener("keyup",event=>{
+    },true);
+    // Capture flight keys before MapLibre or other canvas handlers can
+    // consume arrow keys for map navigation. The simulator owns these axes.
+    window.addEventListener("keyup",event=>{
       keys.delete(event.code);
       if(event.code==="Space"){state.parkingBrake=false;updateHUD();}
-    });
+    },true);
     window.addEventListener("blur",()=>{
       keys.clear();state.mouseActive=false;state.mousePitch=0;state.mouseRoll=0;
       state.targetPitch=0;state.targetRoll=0;state.targetYaw=0;state.yokePitch=0;state.yokeRoll=0;
@@ -936,7 +1077,7 @@ export function installFlightSimulator(map,maplibregl){
     map.dragRotate.disable();
     map.scrollZoom.disable();map.dragPan.disable();map.doubleClickZoom.disable();
     map.keyboard.disable();map.touchZoomRotate.disable();map.boxZoom.disable();
-    state.cameraZoom=Math.min(18.1,map.getMaxZoom());
+    state.cameraZoom=clamp(Math.max(20.5,Number(state.cameraZoom)||0),15.5,map.getMaxZoom());
     const mapCanvas=map.getCanvas();
     mapCanvas.addEventListener("contextmenu",event=>event.preventDefault());
     mapCanvas.addEventListener("pointerdown",event=>{
@@ -997,6 +1138,7 @@ export function installFlightSimulator(map,maplibregl){
   const layer=createLayer();
   if(!map.getLayer(layer.id))map.addLayer(layer);
   state.layer=layer;
+  state.customLayerRegistered=Boolean(map.getLayer(layer.id));
   state.groundAltitude=groundHeight();
   void loadNearbyAirportSurfaces(true);
   state.altitude=state.groundAltitude;

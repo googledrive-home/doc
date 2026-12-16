@@ -471,9 +471,11 @@
     const WORLD_METRES = 2 * Math.PI * EARTH_RADIUS;
     const AIRPORTS_CSV = "https://davidmegginson.github.io/ourairports-data/airports.csv";
     const PRESETS = {
-      saver:    { label: "SAVER",    maxZoom: 10, imageryMaxZoom: 13, demMaxZoom: 13, mapMaxZoom: 16, lodLevels: 1.8, tileRatio: 1.45, maxPitch: 48, exaggeration: 1.15, fade: 0 },
-      balanced: { label: "BALANCED", maxZoom: 12, imageryMaxZoom: 16, demMaxZoom: 14, mapMaxZoom: 18, lodLevels: 2.5, tileRatio: 1.8, maxPitch: 62, exaggeration: 1.3, fade: 100 },
-      high:     { label: "HIGH",     maxZoom: 13, imageryMaxZoom: 18, demMaxZoom: 15, mapMaxZoom: 19, lodLevels: 3.5, tileRatio: 2.5, maxPitch: 75, exaggeration: 1.3, fade: 150 }
+      // The aircraft is a real ~10 m model. At the old SAVER zoom cap (16)
+      // it occupies only a few pixels over the airport imagery.
+      saver:    { label: "SAVER",    maxZoom: 10, imageryMaxZoom: 19, demMaxZoom: 15, mapMaxZoom: 21, lodLevels: 1.8, tileRatio: 1.45, maxPitch: 82, exaggeration: 1.15, fade: 0 },
+      balanced: { label: "BALANCED", maxZoom: 12, imageryMaxZoom: 19, demMaxZoom: 16, mapMaxZoom: 21, lodLevels: 2.5, tileRatio: 1.8, maxPitch: 82, exaggeration: 1.3, fade: 100 },
+      high:     { label: "HIGH",     maxZoom: 13, imageryMaxZoom: 20, demMaxZoom: 17, mapMaxZoom: 22, lodLevels: 3.5, tileRatio: 2.5, maxPitch: 82, exaggeration: 1.3, fade: 150 }
     };
 
     const $ = (id) => document.getElementById(id);
@@ -563,7 +565,9 @@
     }
 
     function setProjectionAndTerrain() {
-      if (!map || !map.isStyleLoaded()) return;
+      // The style object exists after map load, even while isStyleLoaded()
+      // remains false during the simulator's continuous repaint loop.
+      if (!map || !map.getStyle?.()) return;
       const zoom = map.getZoom();
       if (!localMode && zoom >= LOCAL_ZOOM_ON) {
         localMode = true;
@@ -1199,7 +1203,25 @@
         maybeLoadAirports();
         updateReadouts();
       });
-      map.on("idle", () => mapLoading.classList.add("done"));
+      // The flight loop continuously calls triggerRepaint(), so MapLibre's
+      // "idle" event may never fire. Use its render event to guarantee that
+      // the high-zoom airport scene leaves Globe projection for Mercator.
+      map.on("render", () => {
+        if(!localMode&&map.getZoom()>=LOCAL_ZOOM_ON&&map.getStyle?.()){
+          setProjectionAndTerrain();
+        } else if(localMode&&settings.terrain&&map.isStyleLoaded()&&!map.getSource("elevation")){
+          // Defer DEM source mutation until the style is fully ready; the
+          // projection change above does not need the DEM source to render.
+          applyTerrain();
+        }
+      });
+      map.on("idle", () => {
+        // The first load callback can run before the style reports fully
+        // loaded. Retry the airport-area Mercator switch on idle; otherwise
+        // the aircraft's Mercator matrix is drawn against a Globe camera.
+        if (map.getZoom() >= LOCAL_ZOOM_ON && !localMode) setProjectionAndTerrain();
+        mapLoading.classList.add("done");
+      });
       map.on("error", (event) => {
         const now = Date.now();
         if (now - lastErrorAt < 4500) return;
@@ -1268,6 +1290,9 @@
           attachMapEvents();
           if (map.getZoom() >= LOCAL_ZOOM_ON) setProjectionAndTerrain();
           flightSimulator = installFlightSimulator(map, maplibregl);
+          // The aircraft is now rendered directly in the world scene. Remove
+          // the old start-location pin so it does not sit on top of the plane.
+          if(marker){marker.remove();marker=null;}
           // A read-only test hook is enabled only for the browser regression
           // harness (?test=1); the normal public page exposes no debug globals.
           if (new URLSearchParams(location.search).get("test") === "1") {

@@ -183,7 +183,10 @@ export function solveLandingGearContact(input){
   const deflection=clamp(preload-gap,0,maxCompression);
   const spring=springRate*deflection;
   const damper=-damperRate*yRate;
-  const normal=Math.max(0,spring+damper);
+  // The damper can resist motion only while the tyre is compressed.
+  // Applying it across a positive air gap created a large upward force on
+  // descending aircraft, effectively making the landing gear an air brake.
+  const normal=deflection>0?Math.max(0,spring+damper):0;
   compression.push(deflection);
   gaps.push(gap);
   loads.push(normal);

@@ -309,6 +309,35 @@ test("released ground contact does not continue to apply runway support",()=>{
  assert.equal(airborne.onGround,false);
  assert.equal(airborne.normalForce,0);
 });
+test("airborne landing gear cannot create upward damping force during descent",()=>{
+ const points=[
+  {x:-1.096,y:.289,z:1.31,radius:.187},
+  {x:1.096,y:.289,z:1.31,radius:.187},
+  {x:0,y:.263,z:2.85,radius:.161}
+ ];
+ const airborne=solveLandingGearContact({
+  contactPoints:points,mass:757,altitude:620,groundAltitude:500,
+  verticalSpeed:-2,velocity:{x:0,y:-2,z:30},cgZ:1.556,
+  supportLoad:757*9.80665,dt:1/60
+ });
+ assert.equal(airborne.onGround,false);
+ assert.equal(airborne.contactCount,0);
+ assert.equal(airborne.normalForce,0);
+ assert.ok(airborne.gaps.every(gap=>gap>100));
+});
+test("negative pitch input produces sustained downward acceleration in flight",()=>{
+ const axes=getAircraftAxes(-.12,0,0);
+ const integrated=integrateAircraftState({
+  velocity:{x:0,y:-2,z:30},pitch:-.12,bank:0,heading:0,
+  pitchRate:0,bankRate:0,yawRate:0
+ },input({
+  ...axes,velocity:{x:0,y:-2,z:30},position:{x:0,y:220,z:0},
+  throttle:.28,pitchInput:-.28,onGround:false,heightAGL:120
+ }),1);
+ assert.ok(integrated.state.velocity.y < -2.5,
+  "nose-down flight with power must continue descending; final vertical speed="+integrated.state.velocity.y.toFixed(3)+
+  " m/s, final pitch="+integrated.state.pitch.toFixed(3));
+});
 test("wing lift unloads landing gear before the aircraft leaves the runway",()=>{
  const points=[{x:-.8,y:.28,z:-.65,radius:.28},{x:.8,y:.28,z:-.65,radius:.28},{x:0,y:.23,z:3.55,radius:.23}];
  const fullSupport=solveLandingGearContact({contactPoints:points,mass:757,altitude:500,groundAltitude:500,supportLoad:757*9.80665*.5,dt:1/60});

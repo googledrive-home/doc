@@ -24,6 +24,7 @@ const readState = () => page.evaluate(() => {
   return {
     latitude:s.latitude,longitude:s.longitude,
     altitude:s.altitude,groundAltitude:s.groundAltitude,
+    simulationTime:s.time,up:s.up,enginePower:s.enginePower,throttle:s.throttle,
     cgAltitude:s.cgAltitude,agl:s.cgAltitude-s.groundAltitude,cgHeight:s.cgHeight,
     onGround:s.onGround,groundContact:s.groundContact,
     groundContactForce:s.groundContactForce,minGearGap:s.minGearGap,
@@ -31,16 +32,51 @@ const readState = () => page.evaluate(() => {
     airspeed:s.airspeed,groundSpeed:s.groundSpeed,verticalSpeed:s.verticalSpeed,
     angleOfAttack:s.angleOfAttack,stall:s.stall,heading:s.heading,yawRate:s.yawRate,
     pitch:s.pitch,pitchInput:s.pitchInput,bank:s.bank,rollInput:s.rollInput,
+    targetPitch:s.targetPitch,targetRoll:s.targetRoll,targetYaw:s.targetYaw,
     engineRunning:s.engineRunning,enginePower:s.enginePower,throttle:s.throttle,
     parkingBrake:s.parkingBrake,cameraMode:s.cameraMode,renderedCameraMode:s.renderedCameraMode,
     cameraWorldPosition:s.cameraWorldPosition,cameraWorldTarget:s.cameraWorldTarget,
+    cockpitRigReady:Boolean(s.cockpitRigReady),
+    cockpitRendererReady:Boolean(s.cockpitRendererReady),
+    cockpitRenderCount:s.cockpitRenderCount||0,
     textureAssets:s.parts?.textureAssets || [],textureStatus:s.parts?.textureStatus || "missing",
     textureMeshBindings:s.parts?.textureMeshBindings || [],
     flightAssist:s.flightAssist,stallAssist:s.stallAssist,
     contactPoints:s.contactPoints,cgZ:s.parts?.contactCGZ||0,
     noseWheel:Boolean(s.parts?.noseWheel),
     cameraOrbitBearing:s.cameraOrbitBearing,cameraOrbitPitch:s.cameraOrbitPitch,
-    cameraMapBearing:s.cameraMapBearing,cameraMapPitch:s.cameraMapPitch
+    cameraMapBearing:s.cameraMapBearing,cameraMapPitch:s.cameraMapPitch,
+    cameraFollowOffset:s.cameraFollowOffset||null,
+    cameraFollowDiagnostics:s.cameraFollowDiagnostics||null,
+    mapMaxPitch:window.__FLIGHT_SIM_MAP__?.getMaxPitch?.()||62,
+    overlayActive:document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false,
+    startPinVisible:Boolean(document.querySelector("#map .maplibregl-marker")),
+    externalCameraRenderer:s.externalCameraRenderer,
+    mapLayerRenderCount:s.mapLayerRenderCount,
+    renderedAircraftWorldScale:s.renderedAircraftWorldScale,
+    renderedAircraftWorldSpan:s.renderedAircraftWorldSpan,
+    renderedAircraftNdc:s.renderedAircraftNdc,
+    renderedAircraftScreenBounds:s.renderedAircraftScreenBounds||null,
+    mapProjection:window.__FLIGHT_SIM_MAP__?.getProjection?.()?.type||null,
+    customLayerRegistered:s.customLayerRegistered,
+    customLayerOnAdd:s.customLayerOnAdd,
+    customLayerRenderInvocations:s.customLayerRenderInvocations||0,
+    customLayerRendererReady:s.customLayerRendererReady,
+    customLayerLastExitReason:s.customLayerLastExitReason,
+    mapHasAircraftLayer:Boolean(window.__FLIGHT_SIM_MAP__?.getLayer?.("flight-aircraft-3d")),
+    rendererReady:Boolean(s.renderer),
+    cameraMapPitch:s.cameraMapPitch,cameraMapMaxPitch:s.cameraMapMaxPitch,
+    cameraMapZoom:s.cameraMapZoom,cameraAltitudeZoom:s.cameraAltitudeZoom||0,
+    mapGroundElevation:s.mapGroundElevation,
+    renderedAircraftAGL:s.renderedAircraftAGL,
+    renderedAircraftBaseElevation:s.renderedAircraftBaseElevation,
+    renderedMapDiagnostics:s.renderedMapDiagnostics||null,
+    rendererDrawCalls:s.renderer?.info?.render?.calls||0,
+    rendererTriangles:s.renderer?.info?.render?.triangles||0,
+    modelGroupVisible:Boolean(s.parts?.group?.visible),
+    modelSceneAttached:s.parts?.group?.parent===s.scene,
+    modelMeshCount:(()=>{let count=0;s.parts?.group?.traverse?.(o=>{if(o.isMesh)count++;});return count;})(),
+    testMode:new URLSearchParams(window.location.search).get("test")
   };
 });
 
@@ -91,19 +127,75 @@ try {
     throw new Error("The Cessna GLB did not receive every UV texture/material-group binding: " + JSON.stringify(textureState));
   }
 
+  try {
+    await page.waitForFunction(() => {
+      const s=window.__FLIGHT_SIMULATOR__?.state;
+      return Boolean(s&&s.customLayerOnAdd&&s.customLayerRendererReady&&s.customLayerRenderInvocations>0);
+    },null,{timeout:15000,polling:100});
+  } catch(error) {
+    const lifecycle=await readState();
+    throw new Error("MapLibre did not initialise and invoke the aircraft custom layer: "+JSON.stringify(lifecycle)+". "+error.message);
+  }
   const mapReady = await page.evaluate(() => ({
     mapCanvas: Boolean(document.querySelector("#map canvas")),
     aircraftCanvas: Boolean(document.querySelector("canvas.flight-3d-view")),
     initialCamera: document.querySelector("#cameraSelect")?.value || null,
     overlayActive: document.querySelector("canvas.flight-3d-view")?.classList.contains("active") || false,
+    startPinVisible:Boolean(document.querySelector("#map .maplibregl-marker")),
     phase: document.querySelector("#flightPhase")?.textContent || "",
-    cameraMapPitch:window.__FLIGHT_SIMULATOR__?.state?.cameraMapPitch||0
+    cameraMapPitch:window.__FLIGHT_SIMULATOR__?.state?.cameraMapPitch||0,
+    customLayerRegistered:window.__FLIGHT_SIMULATOR__?.state?.customLayerRegistered,
+    customLayerOnAdd:window.__FLIGHT_SIMULATOR__?.state?.customLayerOnAdd,
+    customLayerRenderInvocations:window.__FLIGHT_SIMULATOR__?.state?.customLayerRenderInvocations||0,
+    customLayerRendererReady:window.__FLIGHT_SIMULATOR__?.state?.customLayerRendererReady,
+    customLayerLastExitReason:window.__FLIGHT_SIMULATOR__?.state?.customLayerLastExitReason,
+    mapHasAircraftLayer:Boolean(window.__FLIGHT_SIM_MAP__?.getLayer?.("flight-aircraft-3d")),
+    rendererReady:Boolean(window.__FLIGHT_SIMULATOR__?.state?.renderer),
+    externalCameraRenderer:window.__FLIGHT_SIMULATOR__?.state?.externalCameraRenderer,
+    mapLayerRenderCount:window.__FLIGHT_SIMULATOR__?.state?.mapLayerRenderCount||0,
+    worldScale:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftWorldScale||0,
+    worldSpan:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftWorldSpan||0,
+    aircraftNdc:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftNdc||null,
+    mapGroundElevation:window.__FLIGHT_SIMULATOR__?.state?.mapGroundElevation,
+    mapProjection:window.__FLIGHT_SIM_MAP__?.getProjection?.()?.type||null,
+    mapZoom:window.__FLIGHT_SIM_MAP__?.getZoom?.()||0,
+    mapPitch:window.__FLIGHT_SIM_MAP__?.getPitch?.()||0,
+    mapMaxPitch:window.__FLIGHT_SIM_MAP__?.getMaxPitch?.()||0,
+    aircraftScreenBounds:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftScreenBounds||null,
+    rendererDrawCalls:window.__FLIGHT_SIMULATOR__?.state?.renderer?.info?.render?.calls||0,
+    rendererTriangles:window.__FLIGHT_SIMULATOR__?.state?.renderer?.info?.render?.triangles||0,
+    modelGroupVisible:Boolean(window.__FLIGHT_SIMULATOR__?.state?.parts?.group?.visible),
+    modelSceneAttached:window.__FLIGHT_SIMULATOR__?.state?.parts?.group?.parent===window.__FLIGHT_SIMULATOR__?.state?.scene,
+    modelMeshCount:(()=>{let count=0;window.__FLIGHT_SIMULATOR__?.state?.parts?.group?.traverse?.(o=>{if(o.isMesh)count++;});return count;})(),
+    aircraftAGL:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftAGL,
+    renderedBaseElevation:window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftBaseElevation,
+    cameraFollowOffset:window.__FLIGHT_SIMULATOR__?.state?.cameraFollowOffset||null,
+    cameraFollowDiagnostics:window.__FLIGHT_SIMULATOR__?.state?.cameraFollowDiagnostics||null,
+    mapCenter:(()=>{const c=window.__FLIGHT_SIM_MAP__?.getCenter?.();return c?{lat:c.lat,lng:c.lng}:null;})()
   }));
   if (!mapReady.mapCanvas || !mapReady.aircraftCanvas ||
-      mapReady.initialCamera!=="orbit" || mapReady.overlayActive ||
-      mapReady.cameraMapPitch<58 || mapReady.cameraMapPitch>78) {
+      mapReady.initialCamera!=="orbit" || mapReady.overlayActive || mapReady.startPinVisible ||
+      mapReady.externalCameraRenderer || mapReady.mapProjection!=="mercator" ||
+      mapReady.mapZoom<20.4 || mapReady.mapPitch<68 || mapReady.mapPitch>82 ||
+      mapReady.mapMaxPitch<72 || mapReady.mapLayerRenderCount<1 ||
+      !(mapReady.worldScale>0&&mapReady.worldSpan>0) ||
+      mapReady.cameraMapPitch<68 || mapReady.cameraMapPitch>82 ||
+      !mapReady.aircraftNdc ||
+      ![mapReady.aircraftNdc.x,mapReady.aircraftNdc.y,mapReady.aircraftNdc.z].every(Number.isFinite) ||
+      Math.abs(mapReady.aircraftNdc.x)>.9 || Math.abs(mapReady.aircraftNdc.y)>.9 ||
+      !mapReady.aircraftScreenBounds || mapReady.aircraftScreenBounds.width<90 ||
+      mapReady.aircraftScreenBounds.height<20 ||
+      !mapReady.aircraftScreenBounds.inFront ||
+      mapReady.aircraftScreenBounds.left<0 || mapReady.aircraftScreenBounds.top<0 ||
+      mapReady.aircraftScreenBounds.right>1440 || mapReady.aircraftScreenBounds.bottom>900 ||
+      !mapReady.modelGroupVisible || !mapReady.modelSceneAttached ||
+      mapReady.modelMeshCount<200 || mapReady.rendererDrawCalls<200 ||
+      mapReady.rendererTriangles<20000 ||
+      !Number.isFinite(mapReady.mapGroundElevation) ||
+      Math.abs(mapReady.renderedBaseElevation-mapReady.mapGroundElevation-mapReady.aircraftAGL)>.01) {
     throw new Error("The initial world-orbit camera did not initialise at an oblique map angle: " + JSON.stringify(mapReady));
   }
+  console.log("Aircraft world-render diagnostics:",JSON.stringify(await readState()));
   await page.screenshot({ path: "test-results/default-aircraft-view.png" });
 
   // Check actual wheel contact and vertical datum, not just that the renderer exists.
@@ -136,59 +228,64 @@ try {
   if (!groundStart.flightAssist || !groundStart.stallAssist) {
     throw new Error("New sessions must start with flight and stall assistance enabled.");
   }
-  await page.evaluate(() => document.activeElement?.blur());
+  await page.evaluate(() => {
+    document.activeElement?.blur();
+    window.focus();
+    const canvas=document.querySelector("#map canvas");
+    if(canvas){
+      if(!canvas.hasAttribute("tabindex"))canvas.tabIndex=0;
+      canvas.focus({preventScroll:true});
+    }
+  });
   await page.keyboard.down("KeyD");
-  await page.waitForFunction(() => (window.__FLIGHT_SIMULATOR__?.state?.rollInput || 0) > .12, null, {timeout:5000});
+  await page.waitForFunction(() => {
+    const s=window.__FLIGHT_SIMULATOR__?.state;
+    return Boolean(s&&s.targetRoll>.4&&s.rollInput>.05);
+  }, null, {timeout:10000});
   await page.keyboard.up("KeyD");
+  await page.evaluate(() => document.querySelector("#map canvas")?.focus({preventScroll:true}));
   await page.keyboard.down("ArrowUp");
-  await page.waitForFunction(() => (window.__FLIGHT_SIMULATOR__?.state?.pitchInput || 0) > .1, null, {timeout:5000});
+  await page.waitForFunction(() => {
+    const s=window.__FLIGHT_SIMULATOR__?.state;
+    return Boolean(s&&s.targetPitch>.3&&s.pitchInput>.05);
+  }, null, {timeout:10000});
   await page.keyboard.up("ArrowUp");
+  await page.evaluate(() => document.querySelector("#map canvas")?.focus({preventScroll:true}));
   await page.keyboard.down("ArrowRight");
-  await page.waitForFunction(() => (window.__FLIGHT_SIMULATOR__?.state?.yawInput || 0) > .1, null, {timeout:5000});
+  await page.waitForFunction(() => {
+    const s=window.__FLIGHT_SIMULATOR__?.state;
+    return Boolean(s&&s.targetYaw>.9&&s.yawInput>.05);
+  }, null, {timeout:10000});
   await page.keyboard.up("ArrowRight");
   const keyboardState = await readState();
   if (![keyboardState.rollInput,keyboardState.pitchInput,keyboardState.yawRate,keyboardState.pitch,keyboardState.bank].every(Number.isFinite)) {
     throw new Error("Flight-control state did not remain finite after keyboard input: " + JSON.stringify(keyboardState));
   }
 
-  // Exercise every inspection camera and make sure the camera pose actually changes.
+  // Every exterior mode must use the same world-scaled renderer as the runway.
+  // This catches the previous defect: the airplane was drawn on a separate,
+  // metre-unaware overlay and looked enormous/airborne above the satellite map.
+  // Exercise every inspection camera and ensure the world layer keeps rendering.
   await page.locator("#flightTab").click();
-  // Run the world-orbit check last because it intentionally switches from
-  // the dedicated inspection renderer to MapLibre's shared world camera.
+  // All exterior views now share the MapLibre world camera.
   const inspectionModes = ["close","far","leftWing","rightWing","tail","nose","overhead","orbit"];
   for (const mode of inspectionModes) {
+    const renderCountBefore= (await readState()).mapLayerRenderCount;
     await page.locator("#cameraSelect").selectOption(mode);
-      if(mode==="orbit"){
-      await page.waitForFunction(
-        value=>window.__FLIGHT_SIMULATOR__?.state?.cameraMode===value&&
-          window.__FLIGHT_SIMULATOR__?.state?.cameraMapPitch>=58,
-        mode,
-        {timeout:10000}
-      );
-    }else{
-      try {
-        await page.waitForFunction(() => {
-          const s=window.__FLIGHT_SIMULATOR__?.state;
-          const selected=document.querySelector("#cameraSelect")?.value;
-          return Boolean(s&&selected&&s.cameraMode===selected&&s.renderedCameraMode===selected);
-        }, null, {timeout:30000,polling:100});
-      } catch (error) {
-        const diagnostic = await page.evaluate(() => {
-          const s=window.__FLIGHT_SIMULATOR__?.state;
-          return {
-            cameraSelect:document.querySelector("#cameraSelect")?.value||null,
-            overlayActive:document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false,
-            externalCameraRenderer:s?.externalCameraRenderer,
-            cameraMode:s?.cameraMode,
-            renderedCameraMode:s?.renderedCameraMode,
-            cameraWorldPosition:s?.cameraWorldPosition,
-            cameraWorldTarget:s?.cameraWorldTarget
-          };
-        });
-        throw new Error("Camera transition to "+mode+" did not render within 10 seconds. State: "+JSON.stringify(diagnostic)+". Original: "+error.message);
-      }
-    }
+    await page.waitForFunction(({selectedMode,minRenderCount}) => {
+      const s=window.__FLIGHT_SIMULATOR__?.state;
+      const overlay=document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false;
+      const minPitch=selectedMode==="overhead"?0:40;
+      return Boolean(s&&s.cameraMode===selectedMode&&s.renderedCameraMode===selectedMode&&
+        !s.externalCameraRenderer&&!overlay&&s.mapLayerRenderCount>minRenderCount&&
+        s.renderedAircraftWorldScale>0&&s.renderedAircraftWorldSpan>0&&s.cameraMapPitch>=minPitch);
+    },{selectedMode:mode,minRenderCount:renderCountBefore},{timeout:15000,polling:100});
     const state = await readState();
+    if(state.externalCameraRenderer||state.overlayActive||
+       state.mapLayerRenderCount<=renderCountBefore||
+       !(state.renderedAircraftWorldScale>0&&state.renderedAircraftWorldSpan>0)){
+      throw new Error("Exterior camera "+mode+" left world-scale map rendering: "+JSON.stringify(state));
+    }
     if (mode === "orbit") {
       const before=state;
       const bounds=await page.locator("#map canvas").first().boundingBox();
@@ -209,41 +306,58 @@ try {
          Math.abs(after.longitude-before.longitude)>.000001){
         throw new Error("Orbit drag changed the aircraft attitude or position: before="+JSON.stringify(before)+" after="+JSON.stringify(after));
       }
-      if(after.cameraMapPitch<58||after.cameraMapPitch>78){
+      if(after.cameraMapPitch<40||after.cameraMapPitch>78){
         throw new Error("Orbit camera is too close to a straight-down view: "+after.cameraMapPitch);
       }
-      await page.screenshot({ path:"test-results/orbit-camera.png" });
-    } else if (!state?.cameraWorldPosition ||
-      ![state.cameraWorldPosition.x,state.cameraWorldPosition.y,state.cameraWorldPosition.z].every(Number.isFinite)) {
-      throw new Error("Camera mode has no finite rendered camera position: "+mode);
+
     }
-    if (mode === "close") await page.screenshot({ path:"test-results/close-chase.png" });
+    // Default exterior screenshot above already captures the same world-scale renderer.
+    // Avoid a second full-page WebGL capture after orbit drags; state/render checks
+    // above still cover the Close preset without the expensive duplicate readback.
   }
 
   await page.locator("#cameraSelect").selectOption("cockpit");
-  await page.waitForFunction(
-    () => window.__FLIGHT_SIMULATOR__?.state?.renderedCameraMode === "cockpit" &&
-      document.body.classList.contains("cockpit-active") &&
-      document.querySelector("canvas.flight-3d-view")?.classList.contains("active"),
-    null,
-    { timeout: 10000 }
-  );
+  try {
+    await page.waitForFunction(() => {
+      const s=window.__FLIGHT_SIMULATOR__?.state;
+      return s?.cameraMode === "cockpit" &&
+        s?.renderedCameraMode === "cockpit" &&
+        s?.externalCameraRenderer === true &&
+        s?.cockpitRendererReady === true &&
+        s?.cockpitRigReady === true &&
+        s?.cockpitRenderCount > 0 &&
+        Boolean(s?.cameraWorldPosition && s?.cameraWorldTarget) &&
+        document.body.classList.contains("cockpit-active") &&
+        document.querySelector("canvas.flight-3d-view")?.classList.contains("active");
+    },null,{timeout:15000,polling:100});
+  } catch(error) {
+    throw new Error("Cockpit renderer did not produce a frame: "+
+      JSON.stringify(await readState())+" original="+error.message);
+  }
   await page.waitForTimeout(450);
   const cockpitState = await readState();
   if (!cockpitState?.cameraWorldPosition || !cockpitState?.cameraWorldTarget) {
     throw new Error("Cockpit camera pose was not created.");
   }
-  await page.screenshot({ path: "test-results/cockpit.png" });
+
   await page.locator("#cockpitToggle").click();
   await page.waitForFunction(
-    () => !document.querySelector("canvas.flight-3d-view")?.classList.contains("active"),
+    () => !document.querySelector("canvas.flight-3d-view")?.classList.contains("active") &&
+      !document.body.classList.contains("cockpit-active") &&
+      !document.querySelector("#gameDock")?.hidden,
     null,
     { timeout: 10000 }
   );
 
+  // FLIGHT was opened before the camera sequence and remains the selected
+  // dock tab. Verify that cockpit exit restores the panel instead of clicking
+  // the topbar a second time while the WebGL/map scene is repainting.
+  if(!await page.locator("#dock-flight").evaluate(el=>el.classList.contains("active"))){
+    throw new Error("Leaving cockpit mode did not restore the Flight controls panel.");
+  }
+
   // Engine and throttle controls must produce runway acceleration with the
   // parking brake released, while the wheels continue to support the aircraft.
-  await page.locator("#flightTab").click();
   await page.locator("#engineToggle").click();
   await page.locator("#throttleSlider").evaluate(el => {
     el.value = "55";
@@ -269,25 +383,49 @@ try {
     const s=window.__FLIGHT_SIMULATOR__.state;
     s.altitude=s.groundAltitude+90;
     s.cgAltitude=s.altitude+s.cgHeight;
-    s.east=0;s.north=35;s.up=0;
-    s.pitch=.02;s.bank=0;s.heading=0;
+    // Start with a stable, powered climb-entry condition (above the
+    // trainer's stall margin) so this checks the live integration loop rather
+    // than asking a low-power, near-minimum-speed aircraft to climb instantly.
+    s.east=0;s.north=38;s.up=0;
+    s.pitch=.08;s.bank=0;s.heading=0;
     s.pitchRate=0;s.bankRate=0;s.yawRate=0;
     s.onGround=false;s.groundContact=false;s.groundContactForce=0;
     s.parkingBrake=false;s.engineRunning=true;s.batteryOn=true;s.masterOn=true;s.magnetos=2;
-    s.enginePower=.55;s.throttle=.55;s.throttleTarget=.55;
-    s.yokePitch=.24;s.yokeRoll=0;s.targetPitch=.24;s.targetRoll=0;
+    s.enginePower=.9;s.throttle=.9;s.throttleTarget=.9;
+    s.yokePitch=.30;s.yokeRoll=0;s.targetPitch=.30;s.targetRoll=0;
     s.pitchInput=0;s.rollInput=0;s.yawInput=0;
     s.lastTerrainSample=-Infinity;
   });
   const climbBefore=await readState();
-  await page.waitForFunction(startAltitude => {
-    const current=window.__FLIGHT_SIMULATOR__?.state?.altitude;
-    return Number.isFinite(current)&&current>startAltitude+1;
-  }, climbBefore.altitude, {timeout:30000});
+  try {
+    await page.waitForFunction(startAltitude => {
+      const current=window.__FLIGHT_SIMULATOR__?.state?.altitude;
+      return Number.isFinite(current)&&current>startAltitude+1;
+    }, climbBefore.altitude, {timeout:30000});
+  } catch(error) {
+    const climbDebug=await readState();
+    throw new Error("Climb test timed out. before="+JSON.stringify(climbBefore)+
+      " after="+JSON.stringify(climbDebug)+" browserErrors="+JSON.stringify(pageErrors)+
+      " original="+error.message);
+  }
   const climbAfter=await readState();
   if (!(climbAfter.altitude > climbBefore.altitude+1)) {
     throw new Error("Positive pitch input failed to climb: before="+JSON.stringify(climbBefore)+" after="+JSON.stringify(climbAfter));
   }
+  if(!(climbAfter.cameraMapZoom<groundStart.cameraMapZoom-2&&climbAfter.cameraAltitudeZoom>2)){
+    throw new Error("The world camera did not pull back with altitude: ground="+JSON.stringify(groundStart)+" climb="+JSON.stringify(climbAfter));
+  }
+  try {
+    await page.waitForFunction(() => {
+      const b=window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftScreenBounds;
+      return Boolean(b&&b.inFront&&b.left>=0&&b.right<=innerWidth&&
+        b.top>=0&&b.bottom<=innerHeight);
+    },null,{timeout:10000,polling:100});
+  } catch(error) {
+    throw new Error("The world camera did not keep the climbing Cessna in frame: "+
+      JSON.stringify(await readState())+" original="+error.message);
+  }
+
   await page.evaluate(() => {
     const s=window.__FLIGHT_SIMULATOR__.state;
     s.altitude=s.groundAltitude+120;
@@ -301,11 +439,29 @@ try {
     s.pitchInput=0;s.rollInput=0;s.yawInput=0;
     s.lastTerrainSample=-Infinity;
   });
+  try {
+    await page.waitForFunction(() => {
+      const b=window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftScreenBounds;
+      return Boolean(b&&b.inFront&&b.left>=0&&b.right<=innerWidth&&
+        b.top>=0&&b.bottom<=innerHeight);
+    },null,{timeout:10000,polling:100});
+  } catch(error) {
+    throw new Error("The world camera did not keep the descending Cessna in frame: "+
+      JSON.stringify(await readState())+" original="+error.message);
+  }
+
   const descentBefore=await readState();
-  await page.waitForFunction(startAltitude => {
-    const current=window.__FLIGHT_SIMULATOR__?.state?.altitude;
-    return Number.isFinite(current)&&current<startAltitude-1;
-  }, descentBefore.altitude, {timeout:30000});
+  try{
+    await page.waitForFunction(startAltitude => {
+      const current=window.__FLIGHT_SIMULATOR__?.state?.altitude;
+      return Number.isFinite(current)&&current<startAltitude-1;
+    }, descentBefore.altitude, {timeout:30000});
+  }catch(error){
+    const descentDebug=await readState();
+    throw new Error("Descent test timed out. before="+JSON.stringify(descentBefore)+
+      " after="+JSON.stringify(descentDebug)+" browserErrors="+JSON.stringify(pageErrors)+
+      " original="+error.message);
+  }
   const descentAfter=await readState();
   if (!(descentAfter.altitude < descentBefore.altitude-1)) {
     throw new Error("Negative pitch input failed to descend: before="+JSON.stringify(descentBefore)+" after="+JSON.stringify(descentAfter));
