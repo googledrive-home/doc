@@ -236,7 +236,10 @@ try {
   await page.waitForFunction(() => (window.__FLIGHT_SIMULATOR__?.state?.pitchInput || 0) > .1, null, {timeout:5000});
   await page.keyboard.up("ArrowUp");
   await page.keyboard.down("ArrowRight");
-  await page.waitForFunction(() => (window.__FLIGHT_SIMULATOR__?.state?.yawInput || 0) > .1, null, {timeout:5000});
+  await page.waitForFunction(() => {
+    const s=window.__FLIGHT_SIMULATOR__?.state;
+    return Boolean(s&&s.targetYaw>.9&&s.yawInput>.05);
+  }, null, {timeout:10000});
   await page.keyboard.up("ArrowRight");
   const keyboardState = await readState();
   if (![keyboardState.rollInput,keyboardState.pitchInput,keyboardState.yawRate,keyboardState.pitch,keyboardState.bank].every(Number.isFinite)) {

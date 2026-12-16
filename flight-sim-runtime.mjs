@@ -1077,11 +1077,13 @@ export function installFlightSimulator(map,maplibregl){
       if(code==="KeyI"&&!event.repeat)toggleEngine();
       updateHUD();
       if(code==="KeyF"||code==="KeyG")updateHUD();
-    });
+    },true);
+    // Capture flight keys before MapLibre or other canvas handlers can
+    // consume arrow keys for map navigation. The simulator owns these axes.
     document.addEventListener("keyup",event=>{
       keys.delete(event.code);
       if(event.code==="Space"){state.parkingBrake=false;updateHUD();}
-    });
+    },true);
     window.addEventListener("blur",()=>{
       keys.clear();state.mouseActive=false;state.mousePitch=0;state.mouseRoll=0;
       state.targetPitch=0;state.targetRoll=0;state.targetYaw=0;state.yokePitch=0;state.yokeRoll=0;
