@@ -306,7 +306,7 @@ try {
       if(after.cameraMapPitch<40||after.cameraMapPitch>78){
         throw new Error("Orbit camera is too close to a straight-down view: "+after.cameraMapPitch);
       }
-      await page.screenshot({ path:"test-results/orbit-camera.png" });
+
     }
     // Default exterior screenshot above already captures the same world-scale renderer.
     // Avoid a second full-page WebGL capture after orbit drags; state/render checks
@@ -326,7 +326,7 @@ try {
   if (!cockpitState?.cameraWorldPosition || !cockpitState?.cameraWorldTarget) {
     throw new Error("Cockpit camera pose was not created.");
   }
-  await page.screenshot({ path: "test-results/cockpit.png" });
+
   await page.locator("#cockpitToggle").click();
   await page.waitForFunction(
     () => !document.querySelector("canvas.flight-3d-view")?.classList.contains("active") &&
@@ -412,7 +412,7 @@ try {
     throw new Error("The world camera did not keep the climbing Cessna in frame: "+
       JSON.stringify(await readState())+" original="+error.message);
   }
-  await page.screenshot({path:"test-results/climb-camera.png"});
+
   await page.evaluate(() => {
     const s=window.__FLIGHT_SIMULATOR__.state;
     s.altitude=s.groundAltitude+120;
@@ -436,7 +436,7 @@ try {
     throw new Error("The world camera did not keep the descending Cessna in frame: "+
       JSON.stringify(await readState())+" original="+error.message);
   }
-  await page.screenshot({path:"test-results/descent-camera.png"});
+
   const descentBefore=await readState();
   try{
     await page.waitForFunction(startAltitude => {
