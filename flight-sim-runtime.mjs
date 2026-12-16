@@ -1059,7 +1059,7 @@ export function installFlightSimulator(map,maplibregl){
       const release=()=>{pointer=null;state.yokeRoll=0;state.yokePitch=0;yoke.style.setProperty("--yoke-turn","0deg");yoke.style.setProperty("--yoke-pitch","0px");};
       yoke.addEventListener("pointerup",release);yoke.addEventListener("pointercancel",release);
     });
-    document.addEventListener("keydown",event=>{
+    window.addEventListener("keydown",event=>{
       const target=event.target;
       // Keep text/range/select controls usable, but do not let a recently
       // clicked button (ENGINE, BRAKE, etc.) swallow the flight keys.
@@ -1080,7 +1080,7 @@ export function installFlightSimulator(map,maplibregl){
     },true);
     // Capture flight keys before MapLibre or other canvas handlers can
     // consume arrow keys for map navigation. The simulator owns these axes.
-    document.addEventListener("keyup",event=>{
+    window.addEventListener("keyup",event=>{
       keys.delete(event.code);
       if(event.code==="Space"){state.parkingBrake=false;updateHUD();}
     },true);

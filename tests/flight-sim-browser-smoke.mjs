@@ -232,9 +232,14 @@ try {
     return Boolean(s&&s.targetRoll>.4&&s.rollInput>.05);
   }, null, {timeout:10000});
   await page.keyboard.up("KeyD");
+  await page.evaluate(() => document.querySelector("#map canvas")?.focus({preventScroll:true}));
   await page.keyboard.down("ArrowUp");
-  await page.waitForFunction(() => (window.__FLIGHT_SIMULATOR__?.state?.pitchInput || 0) > .1, null, {timeout:5000});
+  await page.waitForFunction(() => {
+    const s=window.__FLIGHT_SIMULATOR__?.state;
+    return Boolean(s&&s.targetPitch>.3&&s.pitchInput>.05);
+  }, null, {timeout:10000});
   await page.keyboard.up("ArrowUp");
+  await page.evaluate(() => document.querySelector("#map canvas")?.focus({preventScroll:true}));
   await page.keyboard.down("ArrowRight");
   await page.waitForFunction(() => {
     const s=window.__FLIGHT_SIMULATOR__?.state;
