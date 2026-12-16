@@ -206,10 +206,25 @@ export function solveLandingGearContact(input){
   const required=Math.min(maximum,mass*speed/dt);
   frictionForce={x:-(velocity.x||0)/speed*required,y:0,z:-(velocity.z||0)/speed*required};
  }
- const groundForce={x:frictionForce.x,y:normalTotal,z:frictionForce.z};
- const forwardSpeed=speed;
  const steering=clamp(Number(input.steering)||0,-1,1);
- const yawMoment=steering*normalTotal*(Number(input.wheelbase)||3.1)*.045*clamp(forwardSpeed/8,0,1);
+ const longitudinalSpeed=dot(velocity,forwardAxis);
+ const lateralSpeed=dot(velocity,rightAxis);
+ const maxSteeringAngle=clamp(Number(input.maxSteeringAngle)||.48,.12,.72);
+ const desiredLateralSpeed=longitudinalSpeed*Math.tan(steering*maxSteeringAngle);
+ const gripResponse=clamp(Number(input.lateralGripResponse)||2.0,.2,5);
+ const gripCoefficient=clamp(Number(input.lateralGrip)||.72,.1,1.2);
+ const lateralGripForce=normalTotal>0
+  ?clamp((desiredLateralSpeed-lateralSpeed)*mass*gripResponse,-normalTotal*gripCoefficient,normalTotal*gripCoefficient)
+  :0;
+ const groundForce={
+  x:frictionForce.x+rightAxis.x*lateralGripForce,
+  y:normalTotal,
+  z:frictionForce.z+rightAxis.z*lateralGripForce
+ };
+ const forwardSpeed=Math.abs(longitudinalSpeed);
+ const steeringAuthority=clamp(Number(input.steeringAuthority)||.20,.05,.45);
+ const yawMoment=steering*normalTotal*(Number(input.wheelbase)||3.1)*steeringAuthority*
+  clamp(forwardSpeed/5,0,1)*Math.sign(longitudinalSpeed);
  const onGround=normalTotal>mass*9.80665*.035&&minGap<.12;
  return {
   onGround,contactCount:loads.filter(load=>load>1).length,minGap,
@@ -221,6 +236,6 @@ export function solveLandingGearContact(input){
    roll:-(worldTorque.x*forwardAxis.x+worldTorque.y*forwardAxis.y+worldTorque.z*forwardAxis.z),
    yaw:yawMoment
   },
-  frictionForce,staticCompression,loadShares
+  frictionForce,lateralGripForce,desiredLateralSpeed,staticCompression,loadShares
  };
 }
