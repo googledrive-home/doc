@@ -820,8 +820,14 @@ export function installFlightSimulator(map,maplibregl){
     };
   }
 
+  function isWorldAircraftVisible(){
+    return Boolean(state.customLayerRenderInvocations>0&&state.parts?.group?.visible&&
+      map.getZoom()>=4.6&&map.getProjection?.()?.type==="mercator"&&
+      !state.externalCameraRenderer);
+  }
+
   function initAircraftPositionMarker(){
-    if(aircraftPositionMarker)return;
+    if(aircraftPositionMarker||isWorldAircraftVisible())return;
     const element=document.createElement("div");
     element.className="aircraft-position-marker";
     element.setAttribute("aria-label","Aircraft position");
@@ -893,6 +899,11 @@ export function installFlightSimulator(map,maplibregl){
   function updateMapMarkers(){
     const point=[state.longitude,state.latitude];
     const rotation=degrees(state.heading);
+    if(isWorldAircraftVisible()){
+      if(aircraftPositionMarker){aircraftPositionMarker.remove();aircraftPositionMarker=null;}
+    }else if(!aircraftPositionMarker){
+      initAircraftPositionMarker();
+    }
     if(aircraftPositionMarker){
       aircraftPositionMarker.setLngLat(point);
       aircraftPositionMarker.setRotation(rotation);
