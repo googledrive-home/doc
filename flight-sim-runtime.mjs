@@ -751,16 +751,16 @@ export function installFlightSimulator(map,maplibregl){
         if(new URLSearchParams(window.location.search).get("test")==="1"){
           if(!state.renderProbe){
             state.renderProbe=new THREE.Mesh(
-              new THREE.BoxGeometry(4.2,4.2,4.2),
+              new THREE.SphereGeometry(.14,10,8),
               new THREE.MeshBasicMaterial({color:0xff00e5,depthTest:false,depthWrite:false,toneMapped:false})
             );
-            state.renderProbe.name="TEST ONLY · aircraft world-projection marker";
+            state.renderProbe.name="TEST ONLY · aircraft world-projection pixel marker";
             state.renderProbe.frustumCulled=false;
           }
           if(state.renderProbe.parent!==state.parts.group)state.parts.group.add(state.renderProbe);
-          state.renderProbe.position.set(0,3.2,0);
+          state.renderProbe.position.set(0,3.05,0);
           state.renderProbe.visible=true;
-          const probePoint=new THREE.Vector3(0,3.2,0)
+          const probePoint=new THREE.Vector3(0,3.05,0)
             .applyMatrix4(state.parts.group.matrixWorld)
             .project(state.camera);
           state.renderedProbeNdc={x:probePoint.x,y:probePoint.y,z:probePoint.z};
@@ -781,7 +781,7 @@ export function installFlightSimulator(map,maplibregl){
           // Read one pixel from the test-only magenta marker. This proves that
           // the shared map canvas actually displayed our world-space aircraft
           // layer, not merely that Three.js submitted draw calls.
-          const probePoint=new THREE.Vector3(0,3.2,0)
+          const probePoint=new THREE.Vector3(0,3.05,0)
             .applyMatrix4(state.parts.group.matrixWorld)
             .project(state.camera);
           const px=Math.max(0,Math.min(gl.drawingBufferWidth-1,Math.round((probePoint.x+1)*.5*gl.drawingBufferWidth)));

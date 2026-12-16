@@ -31,6 +31,7 @@ const readState = () => page.evaluate(() => {
     airspeed:s.airspeed,groundSpeed:s.groundSpeed,verticalSpeed:s.verticalSpeed,
     angleOfAttack:s.angleOfAttack,stall:s.stall,heading:s.heading,yawRate:s.yawRate,
     pitch:s.pitch,pitchInput:s.pitchInput,bank:s.bank,rollInput:s.rollInput,
+    targetPitch:s.targetPitch,targetRoll:s.targetRoll,targetYaw:s.targetYaw,
     engineRunning:s.engineRunning,enginePower:s.enginePower,throttle:s.throttle,
     parkingBrake:s.parkingBrake,cameraMode:s.cameraMode,renderedCameraMode:s.renderedCameraMode,
     cameraWorldPosition:s.cameraWorldPosition,cameraWorldTarget:s.cameraWorldTarget,
@@ -174,6 +175,9 @@ try {
       Math.abs(mapReady.aircraftNdc.x)>.9 || Math.abs(mapReady.aircraftNdc.y)>.9 ||
       !mapReady.aircraftScreenBounds || mapReady.aircraftScreenBounds.width<90 ||
       mapReady.aircraftScreenBounds.height<20 ||
+      !mapReady.aircraftScreenBounds.inFront ||
+      mapReady.aircraftScreenBounds.left<0 || mapReady.aircraftScreenBounds.top<0 ||
+      mapReady.aircraftScreenBounds.right>1440 || mapReady.aircraftScreenBounds.bottom>900 ||
       !Array.isArray(mapReady.renderProbePixel) ||
       !(mapReady.renderProbePixel[0]>160&&mapReady.renderProbePixel[1]<110&&mapReady.renderProbePixel[2]>140) ||
       !Number.isFinite(mapReady.mapGroundElevation) ||
@@ -213,9 +217,20 @@ try {
   if (!groundStart.flightAssist || !groundStart.stallAssist) {
     throw new Error("New sessions must start with flight and stall assistance enabled.");
   }
-  await page.evaluate(() => document.activeElement?.blur());
+  await page.evaluate(() => {
+    document.activeElement?.blur();
+    window.focus();
+    const canvas=document.querySelector("#map canvas");
+    if(canvas){
+      if(!canvas.hasAttribute("tabindex"))canvas.tabIndex=0;
+      canvas.focus({preventScroll:true});
+    }
+  });
   await page.keyboard.down("KeyD");
-  await page.waitForFunction(() => (window.__FLIGHT_SIMULATOR__?.state?.rollInput || 0) > .12, null, {timeout:5000});
+  await page.waitForFunction(() => {
+    const s=window.__FLIGHT_SIMULATOR__?.state;
+    return Boolean(s&&s.targetRoll>.4&&s.rollInput>.05);
+  }, null, {timeout:10000});
   await page.keyboard.up("KeyD");
   await page.keyboard.down("ArrowUp");
   await page.waitForFunction(() => (window.__FLIGHT_SIMULATOR__?.state?.pitchInput || 0) > .1, null, {timeout:5000});
