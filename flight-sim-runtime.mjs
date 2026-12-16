@@ -547,58 +547,22 @@ export function installFlightSimulator(map,maplibregl){
         const bearing=degrees(state.heading)+profile.bearing;
         const pitch=Math.min(map.getMaxPitch(),profile.pitch);
         const current=map.getCenter();
-        let targetLat=state.latitude,targetLon=state.longitude;
-        // Track the aircraft's projected screen position, not just its
-        // ground coordinates. At high zoom, even a modest climb can move a
-        // real-height model thousands of pixels above the runway camera.
-        // Use the local map-projection Jacobian to shift the camera centre
-        // until the aircraft's actual rendered CG returns to the viewport.
-        const ndc=state.renderedAircraftNdc;
-        const canvas=map.getCanvas();
-        if(!state.externalCameraRenderer&&ndc&&
-           Number.isFinite(ndc.x)&&Number.isFinite(ndc.y)){
-          const width=Math.max(1,canvas.clientWidth),height=Math.max(1,canvas.clientHeight);
-          const screenX=(ndc.x+1)*.5*width;
-          const screenY=(1-ndc.y)*.5*height;
-          const desiredX=width*.5,desiredY=height*.46;
-          const sampleMetres=40;
-          const cosine=Math.max(.12,Math.cos(radians(state.latitude)));
-          const reference=map.project([state.longitude,state.latitude]);
-          const northPoint=map.project([state.longitude,state.latitude+sampleMetres/111320]);
-          const eastPoint=map.project([state.longitude+sampleMetres/(111320*cosine),state.latitude]);
-          const northX=(northPoint.x-reference.x)/sampleMetres;
-          const northY=(northPoint.y-reference.y)/sampleMetres;
-          const eastX=(eastPoint.x-reference.x)/sampleMetres;
-          const eastY=(eastPoint.y-reference.y)/sampleMetres;
-          const determinant=northX*eastY-eastX*northY;
-          const errorX=screenX-desiredX,errorY=screenY-desiredY;
-          if(Number.isFinite(determinant)&&Math.abs(determinant)>1e-8){
-            const northOffset=clamp((errorX*eastY-eastX*errorY)/determinant,-6000,6000);
-            const eastOffset=clamp((northX*errorY-errorX*northY)/determinant,-6000,6000);
-            targetLat=current.lat+northOffset/111320;
-            targetLon=current.lng+eastOffset/(111320*Math.max(.12,Math.cos(radians(current.lat))));
-            state.cameraFollowOffset={north:northOffset,east:eastOffset};
-          }
-          state.cameraFollowDiagnostics={
-            screenX,screenY,desiredX,desiredY,
-            northX,northY,eastX,eastY,determinant,
-            errorX,errorY,
-            mapCenter:{lat:current.lat,lng:current.lng},
-            target:{lat:targetLat,lng:targetLon},
-            projection:map.getProjection?.()?.type||"unknown",
-            bearing,pitch
-          };
-        }
-        state.cameraTargetLatitude=targetLat;
-        state.cameraTargetLongitude=targetLon;
-        const blend=.34;
+        const targetLat=state.latitude,targetLon=state.longitude;
+        // The aircraft remains at true Mercator metre scale. As it climbs,
+        // pull the map camera back enough to keep both the aircraft and the
+        // ground beneath it in frame. The 2 m reference keeps the close-up
+        // runway view at startup while smoothly widening with altitude.
+        const cameraAGL=Math.max(0,state.altitude-state.groundAltitude);
+        const altitudeZoom=Math.log2(1+cameraAGL/2);
+        state.cameraAltitudeZoom=altitudeZoom;
+        const zoom=clamp(state.cameraZoom+profile.zoom-altitudeZoom,8.5,map.getMaxZoom());
+        const blend=.5;
         const lon=current.lng+(targetLon-current.lng)*blend;
         const lat=current.lat+(targetLat-current.lat)*blend;
         const currentBearing=map.getBearing();
         const bearingDelta=((bearing-currentBearing+540)%360)-180;
         const smoothBearing=currentBearing+clamp(bearingDelta*.18,-3.2,3.2);
         state.cameraMapBearing=smoothBearing;
-        const zoom=clamp(state.cameraZoom+profile.zoom,15.5,map.getMaxZoom());
         if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||
            Math.abs(bearingDelta)>.12||Math.abs(map.getZoom()-zoom)>.01||
            Math.abs(map.getPitch()-pitch)>.15){
