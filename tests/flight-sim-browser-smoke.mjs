@@ -308,7 +308,9 @@ try {
       }
       await page.screenshot({ path:"test-results/orbit-camera.png" });
     }
-    if (mode === "close") await page.screenshot({ path:"test-results/close-chase.png" });
+    // Default exterior screenshot above already captures the same world-scale renderer.
+    // Avoid a second full-page WebGL capture after orbit drags; state/render checks
+    // above still cover the Close preset without the expensive duplicate readback.
   }
 
   await page.locator("#cameraSelect").selectOption("cockpit");
