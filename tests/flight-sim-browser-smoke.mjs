@@ -314,13 +314,36 @@ try {
   }
 
   await page.locator("#cameraSelect").selectOption("cockpit");
-  await page.waitForFunction(
-    () => window.__FLIGHT_SIMULATOR__?.state?.renderedCameraMode === "cockpit" &&
-      document.body.classList.contains("cockpit-active") &&
-      document.querySelector("canvas.flight-3d-view")?.classList.contains("active"),
-    null,
-    { timeout: 10000 }
-  );
+  try {
+    await page.waitForFunction(
+      () => {
+        const s=window.__FLIGHT_SIMULATOR__?.state;
+        return s?.renderedCameraMode === "cockpit" &&
+          document.body.classList.contains("cockpit-active") &&
+          document.querySelector("canvas.flight-3d-view")?.classList.contains("active");
+      },
+      null,
+      { timeout: 10000 }
+    );
+  } catch(error) {
+    const diagnostic=await page.evaluate(()=>{
+      const s=window.__FLIGHT_SIMULATOR__?.state;
+      return {
+        cameraSelect:document.querySelector("#cameraSelect")?.value||null,
+        cameraMode:s?.cameraMode||null,
+        renderedCameraMode:s?.renderedCameraMode||null,
+        externalCameraRenderer:s?.externalCameraRenderer??null,
+        cockpitActive:document.body.classList.contains("cockpit-active"),
+        overlayActive:document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false,
+        rendererReady:Boolean(s?.renderer),
+        cameraWorldPosition:s?.cameraWorldPosition||null,
+        cameraWorldTarget:s?.cameraWorldTarget||null,
+        aircraftType:s?.aircraftType||null
+      };
+    });
+    throw new Error("Cockpit camera did not complete its mode transition: "+
+      JSON.stringify(diagnostic)+" original="+error.message);
+  }
   await page.waitForTimeout(450);
   const cockpitState = await readState();
   if (!cockpitState?.cameraWorldPosition || !cockpitState?.cameraWorldTarget) {
