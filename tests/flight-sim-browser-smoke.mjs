@@ -361,13 +361,16 @@ try {
     const s=window.__FLIGHT_SIMULATOR__.state;
     s.altitude=s.groundAltitude+90;
     s.cgAltitude=s.altitude+s.cgHeight;
-    s.east=0;s.north=35;s.up=0;
-    s.pitch=.02;s.bank=0;s.heading=0;
+    // Start with a stable, powered climb-entry condition (above the
+    // trainer's stall margin) so this checks the live integration loop rather
+    // than asking a low-power, near-minimum-speed aircraft to climb instantly.
+    s.east=0;s.north=38;s.up=0;
+    s.pitch=.08;s.bank=0;s.heading=0;
     s.pitchRate=0;s.bankRate=0;s.yawRate=0;
     s.onGround=false;s.groundContact=false;s.groundContactForce=0;
     s.parkingBrake=false;s.engineRunning=true;s.batteryOn=true;s.masterOn=true;s.magnetos=2;
-    s.enginePower=.55;s.throttle=.55;s.throttleTarget=.55;
-    s.yokePitch=.24;s.yokeRoll=0;s.targetPitch=.24;s.targetRoll=0;
+    s.enginePower=.9;s.throttle=.9;s.throttleTarget=.9;
+    s.yokePitch=.30;s.yokeRoll=0;s.targetPitch=.30;s.targetRoll=0;
     s.pitchInput=0;s.rollInput=0;s.yawInput=0;
     s.lastTerrainSample=-Infinity;
   });
