@@ -615,6 +615,17 @@ export function installFlightSimulator(map,maplibregl){
       },
       render(gl,matrixOrArgs){
         if(!state.renderer||!state.parts||map.getZoom()<4.6)return;
+        // The model matrix below is specifically Mercator-world based. Never
+        // draw it while MapLibre is still in Globe projection: that mismatch
+        // was the reason the model vanished while the location marker remained.
+        const activeProjection=map.getProjection?.()?.type||"mercator";
+        state.renderProjection=activeProjection;
+        if(activeProjection!=="mercator"){
+          state.parts.group.visible=false;
+          if(state.shadowMesh)state.shadowMesh.visible=false;
+          map.triggerRepaint();
+          return;
+        }
         // Exterior aircraft and its contact shadow must be rendered in the
         // same Mercator projection/depth buffer as the runway and terrain.
         // Only the interior cockpit uses the separate overlay renderer.
@@ -670,9 +681,37 @@ export function installFlightSimulator(map,maplibregl){
         state.camera.matrixWorldInverse.identity();
         state.parts.group.visible=true;
         state.parts.group.updateMatrixWorld(true);
-        // Project a known local CG point. Box3.setFromObject returns a
-        // world-space box, so applying group.matrixWorld to its centre again
-        // would transform the point twice and report a false off-screen value.
+        state.scene.updateMatrixWorld(true);
+        // Calculate the actual projected model bounds, rather than treating
+        // "renderer drew triangles" as proof that the airplane is on screen.
+        const aircraftBounds=new THREE.Box3().setFromObject(state.parts.group);
+        const projectedCorners=[];
+        for(let mask=0;mask<8;mask++){
+          const corner=new THREE.Vector3(
+            mask&1?aircraftBounds.max.x:aircraftBounds.min.x,
+            mask&2?aircraftBounds.max.y:aircraftBounds.min.y,
+            mask&4?aircraftBounds.max.z:aircraftBounds.min.z
+          ).project(state.camera);
+          if(Number.isFinite(corner.x+corner.y+corner.z))projectedCorners.push(corner);
+        }
+        if(projectedCorners.length){
+          const minX=Math.min(...projectedCorners.map(point=>point.x));
+          const maxX=Math.max(...projectedCorners.map(point=>point.x));
+          const minY=Math.min(...projectedCorners.map(point=>point.y));
+          const maxY=Math.max(...projectedCorners.map(point=>point.y));
+          const width=map.getCanvas().clientWidth,height=map.getCanvas().clientHeight;
+          state.renderedAircraftScreenBounds={
+            left:(minX+1)*.5*width,
+            right:(maxX+1)*.5*width,
+            top:(1-maxY)*.5*height,
+            bottom:(1-minY)*.5*height,
+            width:(maxX-minX)*.5*width,
+            height:(maxY-minY)*.5*height,
+            inFront:projectedCorners.some(point=>point.z>=-1&&point.z<=1)
+          };
+        }else state.renderedAircraftScreenBounds=null;
+        // Project the aircraft CG for diagnostics. This is supplementary to
+        // the projected full model bounds used by the browser test.
         const projectedCentre=new THREE.Vector3(0,1.08,0)
           .applyMatrix4(state.parts.group.matrixWorld)
           .project(state.camera);
@@ -696,7 +735,7 @@ export function installFlightSimulator(map,maplibregl){
         if(new URLSearchParams(window.location.search).get("test")==="1"){
           if(!state.renderProbe){
             state.renderProbe=new THREE.Mesh(
-              new THREE.BoxGeometry(2.6,2.6,2.6),
+              new THREE.BoxGeometry(4.2,4.2,4.2),
               new THREE.MeshBasicMaterial({color:0xff00e5,depthTest:false,depthWrite:false,toneMapped:false})
             );
             state.renderProbe.name="TEST ONLY · aircraft world-projection marker";
@@ -722,6 +761,20 @@ export function installFlightSimulator(map,maplibregl){
         state.scene.updateMatrixWorld(true);
         state.renderer.resetState();
         state.renderer.render(state.scene,state.camera);
+        if(new URLSearchParams(window.location.search).get("test")==="1"&&state.renderProbe){
+          // Read one pixel from the test-only magenta marker. This proves that
+          // the shared map canvas actually displayed our world-space aircraft
+          // layer, not merely that Three.js submitted draw calls.
+          const probePoint=new THREE.Vector3(0,3.2,0)
+            .applyMatrix4(state.parts.group.matrixWorld)
+            .project(state.camera);
+          const px=Math.max(0,Math.min(gl.drawingBufferWidth-1,Math.round((probePoint.x+1)*.5*gl.drawingBufferWidth)));
+          const py=Math.max(0,Math.min(gl.drawingBufferHeight-1,Math.round((1-probePoint.y)*.5*gl.drawingBufferHeight)));
+          const pixel=new Uint8Array(4);
+          gl.finish();
+          gl.readPixels(px,py,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+          state.renderProbePixel=Array.from(pixel);
+        }
         state.renderer.resetState();
       },
       onRemove(){
