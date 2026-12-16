@@ -785,7 +785,8 @@ export function installFlightSimulator(map,maplibregl){
             .applyMatrix4(state.parts.group.matrixWorld)
             .project(state.camera);
           const px=Math.max(0,Math.min(gl.drawingBufferWidth-1,Math.round((probePoint.x+1)*.5*gl.drawingBufferWidth)));
-          const py=Math.max(0,Math.min(gl.drawingBufferHeight-1,Math.round((1-probePoint.y)*.5*gl.drawingBufferHeight)));
+          // WebGL readPixels uses a bottom-left origin (unlike DOM pixels).
+          const py=Math.max(0,Math.min(gl.drawingBufferHeight-1,Math.round((probePoint.y+1)*.5*gl.drawingBufferHeight)));
           const pixel=new Uint8Array(4);
           gl.finish();
           gl.readPixels(px,py,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
