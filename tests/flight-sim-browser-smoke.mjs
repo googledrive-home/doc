@@ -390,6 +390,16 @@ try {
   if (!(climbAfter.altitude > climbBefore.altitude+1)) {
     throw new Error("Positive pitch input failed to climb: before="+JSON.stringify(climbBefore)+" after="+JSON.stringify(climbAfter));
   }
+  try {
+    await page.waitForFunction(() => {
+      const b=window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftScreenBounds;
+      return Boolean(b&&b.inFront&&b.left>=0&&b.right<=innerWidth&&
+        b.top>=0&&b.bottom<=innerHeight);
+    },null,{timeout:10000,polling:100});
+  } catch(error) {
+    throw new Error("The world camera did not keep the climbing Cessna in frame: "+
+      JSON.stringify(await readState())+" original="+error.message);
+  }
   await page.evaluate(() => {
     const s=window.__FLIGHT_SIMULATOR__.state;
     s.altitude=s.groundAltitude+120;
@@ -403,6 +413,16 @@ try {
     s.pitchInput=0;s.rollInput=0;s.yawInput=0;
     s.lastTerrainSample=-Infinity;
   });
+  try {
+    await page.waitForFunction(() => {
+      const b=window.__FLIGHT_SIMULATOR__?.state?.renderedAircraftScreenBounds;
+      return Boolean(b&&b.inFront&&b.left>=0&&b.right<=innerWidth&&
+        b.top>=0&&b.bottom<=innerHeight);
+    },null,{timeout:10000,polling:100});
+  } catch(error) {
+    throw new Error("The world camera did not keep the descending Cessna in frame: "+
+      JSON.stringify(await readState())+" original="+error.message);
+  }
   const descentBefore=await readState();
   try{
     await page.waitForFunction(startAltitude => {

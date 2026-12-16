@@ -544,11 +544,45 @@ export function installFlightSimulator(map,maplibregl){
           cockpit:{bearing:0,pitch:22,zoom:0}
         };
         const profile=profiles[state.cameraMode]||profiles.chase;
-        const targetLat=state.latitude;
-        const targetLon=state.longitude;
         const bearing=degrees(state.heading)+profile.bearing;
         const pitch=Math.min(map.getMaxPitch(),profile.pitch);
-        const current=map.getCenter(),blend=.16;
+        const current=map.getCenter();
+        let targetLat=state.latitude,targetLon=state.longitude;
+        // Track the aircraft's projected screen position, not just its
+        // ground coordinates. At high zoom, even a modest climb can move a
+        // real-height model thousands of pixels above the runway camera.
+        // Use the local map-projection Jacobian to shift the camera centre
+        // until the aircraft's actual rendered CG returns to the viewport.
+        const ndc=state.renderedAircraftNdc;
+        const canvas=map.getCanvas();
+        if(!state.externalCameraRenderer&&ndc&&
+           Number.isFinite(ndc.x)&&Number.isFinite(ndc.y)){
+          const width=Math.max(1,canvas.clientWidth),height=Math.max(1,canvas.clientHeight);
+          const screenX=(ndc.x+1)*.5*width;
+          const screenY=(1-ndc.y)*.5*height;
+          const desiredX=width*.5,desiredY=height*.46;
+          const sampleMetres=40;
+          const cosine=Math.max(.12,Math.cos(radians(state.latitude)));
+          const reference=map.project([state.longitude,state.latitude]);
+          const northPoint=map.project([state.longitude,state.latitude+sampleMetres/111320]);
+          const eastPoint=map.project([state.longitude+sampleMetres/(111320*cosine),state.latitude]);
+          const northX=(northPoint.x-reference.x)/sampleMetres;
+          const northY=(northPoint.y-reference.y)/sampleMetres;
+          const eastX=(eastPoint.x-reference.x)/sampleMetres;
+          const eastY=(eastPoint.y-reference.y)/sampleMetres;
+          const determinant=northX*eastY-eastX*northY;
+          if(Number.isFinite(determinant)&&Math.abs(determinant)>1e-8){
+            const errorX=screenX-desiredX,errorY=screenY-desiredY;
+            const northOffset=clamp((errorX*eastY-eastX*errorY)/determinant,-6000,6000);
+            const eastOffset=clamp((northX*errorY-errorX*northY)/determinant,-6000,6000);
+            targetLat=current.lat+northOffset/111320;
+            targetLon=current.lng+eastOffset/(111320*Math.max(.12,Math.cos(radians(current.lat))));
+            state.cameraFollowOffset={north:northOffset,east:eastOffset};
+          }
+        }
+        state.cameraTargetLatitude=targetLat;
+        state.cameraTargetLongitude=targetLon;
+        const blend=.34;
         const lon=current.lng+(targetLon-current.lng)*blend;
         const lat=current.lat+(targetLat-current.lat)*blend;
         const currentBearing=map.getBearing();
