@@ -565,7 +565,9 @@
     }
 
     function setProjectionAndTerrain() {
-      if (!map || !map.isStyleLoaded()) return;
+      // The style object exists after map load, even while isStyleLoaded()
+      // remains false during the simulator's continuous repaint loop.
+      if (!map || !map.getStyle?.()) return;
       const zoom = map.getZoom();
       if (!localMode && zoom >= LOCAL_ZOOM_ON) {
         localMode = true;
@@ -1205,8 +1207,12 @@
       // "idle" event may never fire. Use its render event to guarantee that
       // the high-zoom airport scene leaves Globe projection for Mercator.
       map.on("render", () => {
-        if(!localMode&&map.getZoom()>=LOCAL_ZOOM_ON&&map.isStyleLoaded()){
+        if(!localMode&&map.getZoom()>=LOCAL_ZOOM_ON&&map.getStyle?.()){
           setProjectionAndTerrain();
+        } else if(localMode&&settings.terrain&&map.isStyleLoaded()&&!map.getSource("elevation")){
+          // Defer DEM source mutation until the style is fully ready; the
+          // projection change above does not need the DEM source to render.
+          applyTerrain();
         }
       });
       map.on("idle", () => {
