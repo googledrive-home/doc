@@ -1231,6 +1231,11 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     animationFrame=0;
     if(disposed||state.cameraMode!=="cockpit"||!renderer||!state.scene||!state.parts?.group)return;
     animationFrame=requestAnimationFrame(renderLoop);
+    // Keep the DOM cockpit state in sync with the active 3D renderer. This is
+    // also the single place that guarantees the cockpit overlay is visible
+    // whenever its render loop is actually producing frames.
+    document.body.classList.add("cockpit-active");
+    overlay?.classList.add("active");
     ensureCockpit();
     if(state.cameraMode!=="cockpit"||!renderer||!state.parts?.group)return;
     if(diagnosticsEnabled)state.cockpitRendererReady=Boolean(renderer&&camera);
