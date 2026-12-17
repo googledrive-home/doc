@@ -923,6 +923,7 @@ export function installFlightSimulator(map,maplibregl){
   }
 
   function openDock(tab){
+    if(!$("miniMapPanel").hidden)toggleMiniMap();
     $("searchPanel").hidden=true;
     $("gameDock").hidden=false;
     const active=tab||"aircraft";
@@ -940,6 +941,7 @@ export function installFlightSimulator(map,maplibregl){
     panel.hidden=!panel.hidden;
     document.body.classList.toggle("radar-active",!panel.hidden);
     if(!panel.hidden){
+      closeDock();
       initMiniMap();
       if(miniMapInstance?.isStyleLoaded()){
         requestAnimationFrame(()=>{
