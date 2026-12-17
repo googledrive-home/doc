@@ -237,7 +237,9 @@ try {
       mapReady.aircraftScreenBounds.left<0 || mapReady.aircraftScreenBounds.top<0 ||
       mapReady.aircraftScreenBounds.right>1440 || mapReady.aircraftScreenBounds.bottom>900 ||
       !mapReady.modelGroupVisible || !mapReady.modelSceneAttached ||
-      mapReady.modelMeshCount<200 || mapReady.rendererDrawCalls<200 ||
+      // The current UV model is consolidated into fewer, larger mesh objects;
+      // triangle count and on-screen bounds are the meaningful render checks.
+      mapReady.modelMeshCount<20 || mapReady.rendererDrawCalls<20 ||
       mapReady.rendererTriangles<20000 ||
       !Number.isFinite(mapReady.mapGroundElevation) ||
       Math.abs(mapReady.renderedBaseElevation-mapReady.mapGroundElevation-mapReady.aircraftAGL)>.01) {
