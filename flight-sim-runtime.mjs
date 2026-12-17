@@ -63,6 +63,7 @@ export function installFlightSimulator(map,maplibregl){
   let mapFollowAt=0;
   let miniMapInstance=null,miniMapMarker=null,aircraftPositionMarker=null,miniMapUpdateAt=0;
   let lastFrame=performance.now();
+  let lastMapTriggerAt=0;
   let accumulator=0;
   let lastUIUpdate=0;
   let airportSurfaceLoading=false;
@@ -325,12 +326,20 @@ export function installFlightSimulator(map,maplibregl){
       :"Emergency procedural Cessna 152 active · both supplied GLB paths and the legacy model failed to load.");
     map.triggerRepaint();
   }
+  function aircraftPreviewSvg(id){
+    const cessna=id==="cessna152";
+    const body=cessna
+      ? '<path d="M148 8 C153 8 156 16 158 31 L163 91 L155 104 L145 104 L137 91 L142 31 C144 16 145 8 148 8Z"/><path d="M18 49 L124 42 L140 39 L145 45 L141 59 L124 57 L18 56Z"/><path d="M278 49 L172 42 L156 39 L151 45 L155 59 L172 57 L278 56Z"/><path d="M126 88 L145 83 L151 83 L170 88 L174 95 L151 92 L128 95Z"/>'
+      : '<path d="M148 5 C154 5 158 19 160 39 L170 87 L162 101 L134 101 L126 87 L136 39 C138 19 142 5 148 5Z"/><path d="M145 43 L23 76 L16 84 L25 90 L143 63 L153 63 L271 90 L280 84 L273 76 L155 43Z"/><path d="M137 80 L87 99 L83 105 L91 109 L147 94 L153 94 L209 109 L217 105 L213 99 L159 80Z"/>';
+    return '<svg viewBox="0 0 296 116" role="img" aria-label="'+(cessna?'Cessna 152 top view':'Twin-engine jet top view')+'" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="aircraft-metal" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f3f7f8"/><stop offset=".48" stop-color="#91aebd"/><stop offset="1" stop-color="#344d5b"/></linearGradient></defs><g fill="url(#aircraft-metal)" stroke="#d4e3e9" stroke-width="1.4" stroke-linejoin="round">'+body+'</g><g fill="#65d6eb" opacity=".9"><path d="M144 21 L152 21 L151 38 L145 38Z"/><path d="M136 53 L94 62 L81 65 L87 68 L138 60Z"/><path d="M160 53 L202 62 L215 65 L209 68 L158 60Z"/></g><path d="M148 8 L148 104" stroke="#193442" stroke-width="1.2" opacity=".7"/></svg>';
+  }
   function drawAircraftCards(){
     const root=$("aircraftCards");
     if(!root)return;
     root.innerHTML=AIRCRAFT.map(plane=>{
       const active=plane.id===state.aircraftType;
       return '<button type="button" class="aircraft-card'+(active?' active':'')+'" data-aircraft="'+plane.id+'" aria-pressed="'+active+'">'+
+        '<span class="aircraft-preview">'+aircraftPreviewSvg(plane.id)+'</span>'+
         '<span class="aircraft-card-top"><strong>'+plane.name+'</strong><span class="aircraft-card-tag">'+(active?'ACTIVE':plane.role.toUpperCase())+'</span></span>'+
         '<small>'+plane.detail+'</small></button>';
     }).join("");
@@ -847,7 +856,7 @@ export function installFlightSimulator(map,maplibregl){
       renderWorldCopies:true,
       attributionControl:true,
       fadeDuration:0,
-      pixelRatio:Math.min(window.devicePixelRatio||1,1.25),
+      pixelRatio:Math.min(window.devicePixelRatio||1,1),
       cooperativeGestures:false
     });
     miniMapInstance.addControl(new maplibregl.NavigationControl({
@@ -866,6 +875,7 @@ export function installFlightSimulator(map,maplibregl){
       miniMapMarker.setRotation(degrees(state.heading));
       miniMapInstance.resize();
       updateMiniMapReadout();
+      window.dispatchEvent(new CustomEvent("flight-radar-ready",{detail:miniMapInstance}));
     });
   }
 
@@ -929,8 +939,18 @@ export function installFlightSimulator(map,maplibregl){
     panel.hidden=!panel.hidden;
     if(!panel.hidden){
       initMiniMap();
-      requestAnimationFrame(()=>miniMapInstance?.resize());
+      if(miniMapInstance?.isStyleLoaded()){
+        requestAnimationFrame(()=>{
+          miniMapInstance?.resize();
+          window.dispatchEvent(new CustomEvent("flight-radar-ready",{detail:miniMapInstance}));
+        });
+      }
       updateMapMarkers();
+    }else if(miniMapInstance){
+      miniMapInstance.remove();
+      miniMapInstance=null;
+      miniMapMarker=null;
+      window.dispatchEvent(new CustomEvent("flight-radar-closed"));
     }
   }
 
@@ -945,9 +965,9 @@ export function installFlightSimulator(map,maplibregl){
     $("miniMapTab")?.addEventListener("click",toggleMiniMap);
     $("centerMiniMap")?.addEventListener("click",centerMiniMapOnAircraft);
     $("miniMapWorldButton")?.addEventListener("click",showWholeWorld);
-    $("closeMiniMap")?.addEventListener("click",()=>{$("miniMapPanel").hidden=true;});
+    $("closeMiniMap")?.addEventListener("click",toggleMiniMap);
     $("closeMapPanel")?.addEventListener("click",()=>$("searchPanel").hidden=true);
-    initMiniMap();
+    // Radar gets its own MapLibre instance only while its panel is open.
     initAircraftPositionMarker();
     $("centerAircraft")?.addEventListener("click",()=>{
       map.easeTo({center:[state.longitude,state.latitude],zoom:Math.max(15.5,map.getZoom()),pitch:58,bearing:degrees(state.heading),duration:700});
@@ -1131,6 +1151,12 @@ export function installFlightSimulator(map,maplibregl){
     // run far slower than real time whenever rendering dipped below 20 FPS.
     // Catch up with bounded fixed steps; a long background-tab pause is still
     // capped so the browser cannot be trapped in an unbounded physics loop.
+    if(document.hidden){
+      lastFrame=now;
+      accumulator=0;
+      raf=requestAnimationFrame(animationLoop);
+      return;
+    }
     const elapsed=Math.min(.2,Math.max(0,(now-lastFrame)/1000));
     lastFrame=now;
     accumulator+=elapsed;
@@ -1141,8 +1167,13 @@ export function installFlightSimulator(map,maplibregl){
       accumulator-=fixedStep;
       steps++;
     }
-    map.triggerRepaint();
-    // The independent minimap repaints itself; aircraft markers are refreshed on the fixed-step loop.
+    // Keep fixed-step physics at 60 Hz, but cap forced map redraws to 40 Hz.
+    // Camera/tile interactions still request their own MapLibre repaint.
+    if(steps>0 && now-lastMapTriggerAt>=1000/40){
+      map.triggerRepaint();
+      lastMapTriggerAt=now;
+    }
+    // The radar map is created only while its panel is visible.
   }
 
   // The main map remains the existing MapLibre Earth. This layer draws the
