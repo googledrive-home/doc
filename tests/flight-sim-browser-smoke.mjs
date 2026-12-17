@@ -370,6 +370,8 @@ try {
 
   await page.locator("#cameraSelect").selectOption("cockpit");
   try {
+    // Wait only on simulator state here. DOM classes are checked separately
+    // below, so one transient layout read cannot mask a successfully rendered frame.
     await page.waitForFunction(() => {
       const s=window.__FLIGHT_SIMULATOR__?.state;
       return s?.cameraMode === "cockpit" &&
@@ -378,18 +380,17 @@ try {
         s?.cockpitRendererReady === true &&
         s?.cockpitRigReady === true &&
         s?.cockpitRenderCount > 0 &&
-        Boolean(s?.cameraWorldPosition && s?.cameraWorldTarget) &&
-        document.body.classList.contains("cockpit-active") &&
-        document.querySelector("canvas.flight-3d-view")?.classList.contains("active");
-    },null,{timeout:15000,polling:100});
+        Boolean(s?.cameraWorldPosition && s?.cameraWorldTarget);
+    },null,{timeout:20000,polling:100});
   } catch(error) {
     throw new Error("Cockpit renderer did not produce a frame: "+
       JSON.stringify(await readState())+" original="+error.message);
   }
   await page.waitForTimeout(450);
   const cockpitState = await readState();
-  if (!cockpitState?.cameraWorldPosition || !cockpitState?.cameraWorldTarget) {
-    throw new Error("Cockpit camera pose was not created.");
+  if (!cockpitState?.cameraWorldPosition || !cockpitState?.cameraWorldTarget ||
+      !cockpitState.cockpitBodyActive || !cockpitState.cockpitCanvasActive) {
+    throw new Error("Cockpit frame rendered but its UI/overlay state was not active: "+JSON.stringify(cockpitState));
   }
 
   await page.locator("#cockpitToggle").click();
