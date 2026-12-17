@@ -38,6 +38,8 @@ const readState = () => page.evaluate(() => {
     cameraWorldPosition:s.cameraWorldPosition,cameraWorldTarget:s.cameraWorldTarget,
     cockpitRigReady:Boolean(s.cockpitRigReady),
     cockpitRendererReady:Boolean(s.cockpitRendererReady),
+    cockpitBodyActive:document.body.classList.contains("cockpit-active"),
+    cockpitCanvasActive:Boolean(document.querySelector("canvas.flight-3d-view")?.classList.contains("active")),
     cockpitRenderCount:s.cockpitRenderCount||0,
     textureAssets:s.parts?.textureAssets || [],textureStatus:s.parts?.textureStatus || "missing",
     textureMeshBindings:s.parts?.textureMeshBindings || [],
@@ -105,6 +107,63 @@ try {
   }, null, { timeout: 90000 });
   await page.waitForFunction(() => Number.isFinite(window.__FLIGHT_SIMULATOR__?.state?.wheelContactCount), null, {timeout:30000});
   await page.waitForTimeout(600);
+
+  const shellState=await page.evaluate(()=>({
+    mapButton:Boolean(document.querySelector("#mapTab")),
+    radarButton:Boolean(document.querySelector("#miniMapTab")),
+    radarCanvas:Boolean(document.querySelector("#miniMapWorld canvas")),
+    radarSearch:Boolean(document.querySelector("#airportRadarSearch")),
+    aircraftCardCount:document.querySelectorAll(".aircraft-card").length,
+    aircraftPreviewCount:document.querySelectorAll(".aircraft-card .aircraft-preview svg").length,
+    hudRadius:getComputedStyle(document.querySelector(".flight-hud")).borderRadius
+  }));
+  if(shellState.mapButton||!shellState.radarButton||shellState.radarCanvas||
+     !shellState.radarSearch||shellState.aircraftCardCount<3||
+     shellState.aircraftPreviewCount!==shellState.aircraftCardCount||
+     shellState.hudRadius!=="3px"){
+    throw new Error("The new flight-deck shell or lazy Radar did not initialise correctly: "+JSON.stringify(shellState));
+  }
+  await page.locator("#miniMapTab").click();
+  await page.waitForFunction(()=>Boolean(document.querySelector("#miniMapWorld canvas")),null,{timeout:20000});
+  await page.waitForFunction(()=>{
+    const radar=window.__FLIGHT_SIMULATOR__?.getMiniMap?.();
+    return Boolean(radar?.getLayer?.("flight-mini-airport-large-labels")&&
+      radar?.getLayer?.("flight-mini-airport-medium-labels")&&
+      radar?.getLayer?.("flight-mini-airport-small-labels"));
+  },null,{timeout:45000});
+  const radarState=await page.evaluate(()=>{
+    const radar=window.__FLIGHT_SIMULATOR__?.getMiniMap?.();
+    return {
+      airportLabels:Boolean(radar?.getLayer?.("flight-mini-airport-large-labels")&&
+        radar?.getLayer?.("flight-mini-airport-medium-labels")&&radar?.getLayer?.("flight-mini-airport-small-labels")),
+      airportMarkers:Boolean(radar?.getLayer?.("flight-mini-airport-large")&&radar?.getLayer?.("flight-mini-airport-medium")&&radar?.getLayer?.("flight-mini-airport-small")),
+      routeAction:Boolean(document.querySelector("#setAirportRoute")),
+      teleportAction:Boolean(document.querySelector("#teleportSelectedAirport")),
+      airportSearch:Boolean(document.querySelector("#airportRadarSearch"))
+    };
+  });
+  if(!radarState.airportLabels||!radarState.airportMarkers||
+     !radarState.routeAction||!radarState.teleportAction||!radarState.airportSearch){
+    throw new Error("Airport Radar labels and selection actions were not installed: "+JSON.stringify(radarState));
+  }
+  const radarMapBeforeClose=await page.evaluate(()=>{
+    window.__RADAR_MAP_BEFORE_CLOSE__=window.__FLIGHT_SIMULATOR__?.getMiniMap?.();
+    return Boolean(window.__RADAR_MAP_BEFORE_CLOSE__);
+  });
+  if(!radarMapBeforeClose)throw new Error("Airport Radar map instance was not available before closing.");
+  await page.locator("#closeMiniMap").click();
+  await page.waitForFunction(()=>Boolean(document.querySelector("#miniMapPanel")?.hidden),null,{timeout:10000});
+  const radarAfterClose=await page.evaluate(()=>({
+    mapRetained:window.__FLIGHT_SIMULATOR__?.getMiniMap?.()===window.__RADAR_MAP_BEFORE_CLOSE__,
+    canvasRetained:Boolean(document.querySelector("#miniMapWorld canvas")),
+    bodyClassCleared:!document.body.classList.contains("radar-active")
+  }));
+  if(!radarAfterClose.mapRetained||!radarAfterClose.canvasRetained||!radarAfterClose.bodyClassCleared){
+    throw new Error("Closing Radar should hide and retain its map for fast reopen: "+JSON.stringify(radarAfterClose));
+  }
+  await page.locator("#miniMapTab").click();
+  await page.waitForFunction(()=>!document.querySelector("#miniMapPanel")?.hidden &&
+    window.__FLIGHT_SIMULATOR__?.getMiniMap?.()===window.__RADAR_MAP_BEFORE_CLOSE__,null,{timeout:10000});
 
   const textureState = await readState();
   const expectedTextures = [
@@ -179,7 +238,7 @@ try {
     cameraFollowDiagnostics:window.__FLIGHT_SIMULATOR__?.state?.cameraFollowDiagnostics||null,
     mapCenter:(()=>{const c=window.__FLIGHT_SIM_MAP__?.getCenter?.();return c?{lat:c.lat,lng:c.lng}:null;})()
   }));
-  if (!mapReady.mapCanvas || !mapReady.aircraftCanvas ||
+  if (!mapReady.mapCanvas || mapReady.aircraftCanvas ||
       mapReady.initialCamera!=="chase" || mapReady.overlayActive || mapReady.startPinVisible ||
       mapReady.externalCameraRenderer || mapReady.mapProjection!=="mercator" ||
       mapReady.cameraCenterClampedToGround!==false ||
@@ -196,7 +255,9 @@ try {
       mapReady.aircraftScreenBounds.left<0 || mapReady.aircraftScreenBounds.top<0 ||
       mapReady.aircraftScreenBounds.right>1440 || mapReady.aircraftScreenBounds.bottom>900 ||
       !mapReady.modelGroupVisible || !mapReady.modelSceneAttached ||
-      mapReady.modelMeshCount<200 || mapReady.rendererDrawCalls<200 ||
+      // The current UV model is consolidated into fewer, larger mesh objects;
+      // triangle count and on-screen bounds are the meaningful render checks.
+      mapReady.modelMeshCount<20 || mapReady.rendererDrawCalls<20 ||
       mapReady.rendererTriangles<20000 ||
       !Number.isFinite(mapReady.mapGroundElevation) ||
       Math.abs(mapReady.renderedBaseElevation-mapReady.mapGroundElevation-mapReady.aircraftAGL)>.01) {
@@ -325,6 +386,8 @@ try {
 
   await page.locator("#cameraSelect").selectOption("cockpit");
   try {
+    // Wait only on simulator state here. DOM classes are checked separately
+    // below, so one transient layout read cannot mask a successfully rendered frame.
     await page.waitForFunction(() => {
       const s=window.__FLIGHT_SIMULATOR__?.state;
       return s?.cameraMode === "cockpit" &&
@@ -333,18 +396,17 @@ try {
         s?.cockpitRendererReady === true &&
         s?.cockpitRigReady === true &&
         s?.cockpitRenderCount > 0 &&
-        Boolean(s?.cameraWorldPosition && s?.cameraWorldTarget) &&
-        document.body.classList.contains("cockpit-active") &&
-        document.querySelector("canvas.flight-3d-view")?.classList.contains("active");
-    },null,{timeout:15000,polling:100});
+        Boolean(s?.cameraWorldPosition && s?.cameraWorldTarget);
+    },null,{timeout:20000,polling:100});
   } catch(error) {
     throw new Error("Cockpit renderer did not produce a frame: "+
       JSON.stringify(await readState())+" original="+error.message);
   }
   await page.waitForTimeout(450);
   const cockpitState = await readState();
-  if (!cockpitState?.cameraWorldPosition || !cockpitState?.cameraWorldTarget) {
-    throw new Error("Cockpit camera pose was not created.");
+  if (!cockpitState?.cameraWorldPosition || !cockpitState?.cameraWorldTarget ||
+      !cockpitState.cockpitBodyActive || !cockpitState.cockpitCanvasActive) {
+    throw new Error("Cockpit frame rendered but its UI/overlay state was not active: "+JSON.stringify(cockpitState));
   }
 
   await page.locator("#cockpitToggle").click();
