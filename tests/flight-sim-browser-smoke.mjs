@@ -106,6 +106,47 @@ try {
   await page.waitForFunction(() => Number.isFinite(window.__FLIGHT_SIMULATOR__?.state?.wheelContactCount), null, {timeout:30000});
   await page.waitForTimeout(600);
 
+  const shellState=await page.evaluate(()=>({
+    mapButton:Boolean(document.querySelector("#mapTab")),
+    radarButton:Boolean(document.querySelector("#miniMapTab")),
+    radarCanvas:Boolean(document.querySelector("#miniMapWorld canvas")),
+    radarSearch:Boolean(document.querySelector("#airportRadarSearch")),
+    aircraftCardCount:document.querySelectorAll(".aircraft-card").length,
+    aircraftPreviewCount:document.querySelectorAll(".aircraft-card .aircraft-preview svg").length,
+    hudRadius:getComputedStyle(document.querySelector(".flight-hud")).borderRadius
+  }));
+  if(shellState.mapButton||!shellState.radarButton||shellState.radarCanvas||
+     !shellState.radarSearch||shellState.aircraftCardCount<3||
+     shellState.aircraftPreviewCount!==shellState.aircraftCardCount||
+     shellState.hudRadius!=="3px"){
+    throw new Error("The new flight-deck shell or lazy Radar did not initialise correctly: "+JSON.stringify(shellState));
+  }
+  await page.locator("#miniMapTab").click();
+  await page.waitForFunction(()=>Boolean(document.querySelector("#miniMapWorld canvas")),null,{timeout:20000});
+  await page.waitForFunction(()=>{
+    const radar=window.__FLIGHT_SIMULATOR__?.getMiniMap?.();
+    return Boolean(radar?.getLayer?.("flight-mini-airport-large-labels")&&
+      radar?.getLayer?.("flight-mini-airport-medium-labels")&&
+      radar?.getLayer?.("flight-mini-airport-small-labels"));
+  },null,{timeout:45000});
+  const radarState=await page.evaluate(()=>{
+    const radar=window.__FLIGHT_SIMULATOR__?.getMiniMap?.();
+    return {
+      airportLabels:Boolean(radar?.getLayer?.("flight-mini-airport-large-labels")&&
+        radar?.getLayer?.("flight-mini-airport-medium-labels")&&radar?.getLayer?.("flight-mini-airport-small-labels")),
+      airportMarkers:Boolean(radar?.getLayer?.("flight-mini-airport-large")&&radar?.getLayer?.("flight-mini-airport-medium")&&radar?.getLayer?.("flight-mini-airport-small")),
+      routeAction:Boolean(document.querySelector("#setAirportRoute")),
+      teleportAction:Boolean(document.querySelector("#teleportSelectedAirport")),
+      airportSearch:Boolean(document.querySelector("#airportRadarSearch"))
+    };
+  });
+  if(!radarState.airportLabels||!radarState.airportMarkers||
+     !radarState.routeAction||!radarState.teleportAction||!radarState.airportSearch){
+    throw new Error("Airport Radar labels and selection actions were not installed: "+JSON.stringify(radarState));
+  }
+  await page.locator("#closeMiniMap").click();
+  await page.waitForFunction(()=>!document.querySelector("#miniMapWorld canvas"),null,{timeout:10000});
+
   const textureState = await readState();
   const expectedTextures = [
     "cessna152-livery.svg",
@@ -179,7 +220,7 @@ try {
     cameraFollowDiagnostics:window.__FLIGHT_SIMULATOR__?.state?.cameraFollowDiagnostics||null,
     mapCenter:(()=>{const c=window.__FLIGHT_SIM_MAP__?.getCenter?.();return c?{lat:c.lat,lng:c.lng}:null;})()
   }));
-  if (!mapReady.mapCanvas || !mapReady.aircraftCanvas ||
+  if (!mapReady.mapCanvas || mapReady.aircraftCanvas ||
       mapReady.initialCamera!=="chase" || mapReady.overlayActive || mapReady.startPinVisible ||
       mapReady.externalCameraRenderer || mapReady.mapProjection!=="mercator" ||
       mapReady.cameraCenterClampedToGround!==false ||
