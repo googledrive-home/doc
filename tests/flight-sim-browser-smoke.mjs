@@ -38,6 +38,8 @@ const readState = () => page.evaluate(() => {
     cameraWorldPosition:s.cameraWorldPosition,cameraWorldTarget:s.cameraWorldTarget,
     cockpitRigReady:Boolean(s.cockpitRigReady),
     cockpitRendererReady:Boolean(s.cockpitRendererReady),
+    cockpitBodyActive:document.body.classList.contains("cockpit-active"),
+    cockpitCanvasActive:Boolean(document.querySelector("canvas.flight-3d-view")?.classList.contains("active")),
     cockpitRenderCount:s.cockpitRenderCount||0,
     textureAssets:s.parts?.textureAssets || [],textureStatus:s.parts?.textureStatus || "missing",
     textureMeshBindings:s.parts?.textureMeshBindings || [],
