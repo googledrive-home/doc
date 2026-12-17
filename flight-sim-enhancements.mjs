@@ -317,7 +317,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const airportPanel = document.createElement("aside");
   const settingsPanel = document.createElement("aside");
   let selectedAirport = null, selectedDeparture = null, selectedDestination = null, runwayIndex = new Map(), airportSearchIndex = null, airportIndexPromise = null, runwayDataReady = Promise.resolve(false);
-  const miniMap = simulator.getMiniMap?.() || null;
+  let miniMap = simulator.getMiniMap?.() || null;
   let routeLayerReady = false;
   let noticeTimer = 0;
 
@@ -366,12 +366,12 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       ".flight-3d-view{position:absolute;inset:0;z-index:4;display:none;width:100%;height:100%;touch-action:none;pointer-events:none}",
       ".flight-3d-view.active{display:block;pointer-events:auto}",
       ".cockpit-active .cockpit-view{display:none!important}",
-      ".enhancement-panel{position:fixed;z-index:14;top:64px;right:13px;width:min(380px,calc(100vw - 26px));max-height:calc(100dvh - 86px);overflow:auto;padding:13px;border:1px solid #a9d8ed55;border-radius:14px;background:linear-gradient(145deg,#081a27f5,#0a1c2bf0);backdrop-filter:blur(18px);box-shadow:0 18px 48px #03101d90;color:#eef7ff;font:10px Inter,system-ui,sans-serif}",
+      ".enhancement-panel{position:fixed;z-index:14;top:64px;right:13px;width:min(380px,calc(100vw - 26px));max-height:calc(100dvh - 86px);overflow:auto;padding:13px;border:1px solid #526b79;border-radius:3px;background:#0b1721f7;box-shadow:0 12px 30px #0009;color:#eef7ff;font:10px Inter,system-ui,sans-serif}",
       ".enhancement-panel[hidden]{display:none!important}.enhancement-panel h2{margin:0;font-size:13px;letter-spacing:.08em}.enhancement-panel p{color:#9eb5c8;line-height:1.45}",
       ".enhancement-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:10px 0}.enhancement-tabs button,.enhancement-action{border:1px solid #9acfe536;border-radius:7px;background:#142e3e;color:#dff5ff;padding:8px 5px;font-size:8px;font-weight:900;cursor:pointer}",
       ".enhancement-tabs button.active{border-color:#64def8;background:#164052;color:#fff}.enhancement-field{display:grid;grid-template-columns:1fr auto;gap:5px;align-items:center;margin:11px 0}.enhancement-field label{color:#d4e4ed;font-weight:800}.enhancement-field output{color:#64def8;font:800 9px ui-monospace,monospace}.enhancement-field input,.enhancement-field select{grid-column:1/3;width:100%;accent-color:#64def8}",
       ".enhancement-field select{height:32px;border:1px solid #9acfe536;border-radius:7px;background:#04121d;color:#eef7ff;padding:0 8px}.enhancement-actions{display:flex;gap:6px;margin-top:12px}.enhancement-actions button{flex:1}",
-      ".airport-selection-panel{position:fixed;z-index:13;right:13px;top:64px;width:min(340px,calc(100vw - 26px));padding:12px;border:1px solid #a9d8ed55;border-radius:12px;background:#071722f2;box-shadow:0 18px 48px #03101d90;color:#eef7ff;font:10px Inter,system-ui,sans-serif}",
+      ".airport-selection-panel{position:fixed;z-index:20;left:14px;right:auto;top:72px;width:min(360px,calc(100vw - 28px));padding:12px;border:1px solid #526b79;border-radius:3px;background:#0b1721f7;box-shadow:0 12px 30px #0009;color:#eef7ff;font:10px Inter,system-ui,sans-serif}",
       ".airport-selection-panel[hidden]{display:none!important}.airport-selection-panel strong{display:block;font-size:12px}.airport-selection-panel .muted{margin:6px 0;color:#9eb5c8;line-height:1.45}.airport-selection-panel .actions{display:flex;gap:5px;margin-top:10px}.airport-selection-panel button{flex:1;padding:8px 5px;border:1px solid #9acfe536;border-radius:7px;background:#153548;color:#e8f7ff;font-size:8px;font-weight:900;cursor:pointer}",
       ".mini-map-panel.expanded{right:2vw;bottom:2vh;width:96vw;max-width:none;height:86vh;z-index:12}.mini-map-panel.expanded .mini-map-world{height:calc(86vh - 100px)}",
       "body{zoom:var(--sim-ui-scale,1)}",
@@ -522,31 +522,73 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     }
   }
 
-  function createAirportPanel() {
-    airportPanel.id = "flightAirportSelection";
-    airportPanel.className = "airport-selection-panel";
-    airportPanel.hidden = true;
-    airportPanel.innerHTML = '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span style="color:#64def8;font-size:8px;font-weight:900;letter-spacing:.12em">AIRPORT SELECTOR</span><button id="closeAirportSelection" type="button" style="flex:0 0 auto">CLOSE</button></div><div id="airportSelectionDetails" class="muted">Select an airport marker on the map.</div><div class="actions"><button id="setDepartureAirport" type="button">SET DEPARTURE</button><button id="setDestinationAirport" type="button">SET DESTINATION</button></div><div id="airportRouteSummary" class="muted"></div>';
+  function refreshAirportSelection(){
+    const airport=selectedAirport;
+    const el=$("airportSelectionDetails");
+    if(!airport||!el)return;
+    const elevation=Number.isFinite(airport.elevationFt)
+      ?Math.round(airport.elevationFt).toLocaleString()+" ft":"elevation unavailable";
+    el.replaceChildren();
+    const title=document.createElement("strong");
+    title.textContent=airport.name+" · "+airport.ident;
+    const details=document.createElement("div");
+    details.className="muted";
+    details.textContent=[airport.municipality,airport.country,elevation,airport.type.replaceAll("_"," ")].filter(Boolean).join(" · ");
+    const runways=(runwayIndex.get(airport.ident)||[]).filter(item=>item.lengthFt>0).sort((a,b)=>b.lengthFt-a.lengthFt);
+    const runwayInfo=document.createElement("div");
+    runwayInfo.className="muted";
+    runwayInfo.textContent=runways.length
+      ?"Runways: "+runways.slice(0,4).map(item=>item.ident+" · "+Math.round(item.lengthFt).toLocaleString()+" ft · "+item.surface).join(" | ")+(runways.length>4?" · +"+(runways.length-4)+" more":"")
+      :"Runway details load when available; airport reference point can still be used.";
+    el.append(title,details,runwayInfo);
+    airportPanel.hidden=false;
+    settingsPanel.hidden=true;
+    updateAirportSummary();
+  }
+
+  function setSelectedAirportAsRoute(){
+    if(!selectedAirport)return;
+    if(!selectedDeparture || selectedDeparture.ident===selectedAirport.ident){
+      selectedDeparture=selectedAirport;
+      selectedDestination=null;
+      drawRoute();
+      notify("Route origin set to "+selectedAirport.ident+". Select another airport to complete the route.");
+      return;
+    }
+    selectedDestination=selectedAirport;
+    drawRoute();
+    const route=distanceAndBearing(selectedDeparture,selectedDestination);
+    if(miniMap){
+      const bounds=new maplibregl.LngLatBounds(
+        [selectedDeparture.longitude,selectedDeparture.latitude],
+        [selectedDestination.longitude,selectedDestination.latitude]
+      );
+      miniMap.fitBounds(bounds,{padding:70,maxZoom:7,duration:450});
+    }
+    notify("Route set: "+selectedDeparture.ident+" → "+selectedDestination.ident+" · "+Math.round(route.km).toLocaleString()+" km.");
+  }
+
+  async function teleportToSelectedAirport(){
+    if(!selectedAirport)return;
+    const airport=selectedAirport;
+    await runwayDataReady;
+    selectedDeparture=null;
+    selectedDestination=null;
+    drawRoute();
+    spawnAtAirport(airport);
+    airportPanel.hidden=true;
+    notify("Teleported to "+airport.name+" · "+airport.ident+". Aircraft positioned at the airport.");
+  }
+
+  function createAirportPanel(){
+    airportPanel.id="flightAirportSelection";
+    airportPanel.className="airport-selection-panel";
+    airportPanel.hidden=true;
+    airportPanel.innerHTML='<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span style="color:#68d8ee;font-size:9px;font-weight:900;letter-spacing:.14em">SELECTED AIRPORT</span><button id="closeAirportSelection" type="button">CLOSE</button></div><div id="airportSelectionDetails" class="muted">Select an airport on Radar.</div><div class="actions"><button id="setAirportRoute" type="button">SET ROUTE</button><button id="teleportSelectedAirport" type="button">TELEPORT HERE</button></div><div id="airportRouteSummary" class="muted"></div>';
     document.body.appendChild(airportPanel);
-    $("closeAirportSelection").addEventListener("click", () => { airportPanel.hidden = true; });
-    $("setDepartureAirport").addEventListener("click", async () => {
-      if (!selectedAirport) return;
-      const button = $("setDepartureAirport");
-      button.disabled = true;
-      button.textContent = "LOADING RUNWAYS…";
-      await runwayDataReady;
-      selectedDeparture = selectedAirport;
-      spawnAtAirport(selectedAirport);
-      drawRoute();
-      button.disabled = false;
-      button.textContent = "SET DEPARTURE";
-    });
-    $("setDestinationAirport").addEventListener("click", () => {
-      if (!selectedAirport) return;
-      selectedDestination = selectedAirport;
-      drawRoute();
-      notify("Destination set to " + selectedAirport.name + ". The route is shown on the map.");
-    });
+    $("closeAirportSelection").addEventListener("click",()=>{airportPanel.hidden=true;});
+    $("setAirportRoute").addEventListener("click",setSelectedAirportAsRoute);
+    $("teleportSelectedAirport").addEventListener("click",teleportToSelectedAirport);
   }
 
   function airportName(feature) {
@@ -737,38 +779,21 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     updateAirportSummary();
   }
 
-  function onMapAirportClick(event, targetMap = map, layerNames = ["airport-large-points", "airport-medium-points", "airport-small-points"]) {
-    if (!targetMap?.isStyleLoaded()) return;
-    const layers = layerNames.filter(id => targetMap.getLayer(id));
-    if (!layers.length) return;
-    const features = targetMap.queryRenderedFeatures(event.point, { layers });
-    if (!features.length) return;
-    selectedAirport = airportName(features[0]);
-    const runways = (runwayIndex.get(selectedAirport.ident) || []).filter(item => item.lengthFt > 0);
-    const longest = runways.sort((a, b) => b.lengthFt - a.lengthFt)[0];
-    const el = $("airportSelectionDetails");
-    if (el) {
-      const elevation = Number.isFinite(selectedAirport.elevationFt) ? Math.round(selectedAirport.elevationFt).toLocaleString() + " ft" : "elevation unavailable";
-      el.replaceChildren();
-      const title = document.createElement("strong");
-      title.textContent = selectedAirport.name + " · " + selectedAirport.ident;
-      const details = document.createElement("div");
-      details.className = "muted";
-      details.textContent = [selectedAirport.municipality, selectedAirport.country, elevation, selectedAirport.type.replaceAll("_", " ")].filter(Boolean).join(" · ");
-      el.append(title, details);
-      const runwayInfo = document.createElement("div");
-      runwayInfo.className = "muted";
-      runwayInfo.textContent = runways.length
-        ? "Mapped runways (" + runways.length + "): " + runways.slice(0,5).map(item =>
-            item.ident + " · " + Math.round(item.lengthFt).toLocaleString() + " ft · " + item.surface +
-            (item.headingKnown ? " · heading " + Math.round(item.heading) + "°" : " · heading unavailable")
-          ).join(" | ") + (runways.length > 5 ? " · +" + (runways.length - 5) + " more" : "")
-        : "Runway details are not yet available for this airport. The aircraft will use the airport reference coordinates.";
-      el.appendChild(runwayInfo);
+  function selectAirport(airport){
+    selectedAirport=airport;
+    refreshAirportSelection();
+    if(miniMap){
+      miniMap.easeTo({center:[airport.longitude,airport.latitude],zoom:Math.max(6.5,miniMap.getZoom()),duration:420});
     }
-    airportPanel.hidden = false;
-    settingsPanel.hidden = true;
-    updateAirportSummary();
+  }
+
+  function onMapAirportClick(event,targetMap=map,layerNames=["airport-large-points","airport-medium-points","airport-small-points"]){
+    if(!targetMap?.isStyleLoaded())return;
+    const layers=layerNames.filter(id=>targetMap.getLayer(id));
+    if(!layers.length)return;
+    const features=targetMap.queryRenderedFeatures(event.point,{layers});
+    if(!features.length)return;
+    selectAirport(airportName(features[0]));
   }
 
   async function loadAirportIndex() {
@@ -789,56 +814,67 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     return airportIndexPromise;
   }
 
-  function installMiniMapAirports() {
-    if (!miniMap) return;
-    const addLayers = async () => {
-      if (!miniMap.isStyleLoaded() || miniMap.getSource("flight-mini-airports")) return;
-      try {
-        const rows = await loadAirportIndex();
-        const features = [];
-        for (const row of rows) {
-          const lat = Number(row.latitude_deg), lon = Number(row.longitude_deg);
-          if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85.0511 || Math.abs(lon) > 180) continue;
+  function installMiniMapAirports(){
+    const radarMap=miniMap;
+    if(!radarMap)return;
+    const addLayers=async()=>{
+      if(!radarMap.isStyleLoaded()||radarMap.getSource("flight-mini-airports"))return;
+      try{
+        const rows=await loadAirportIndex();
+        if(radarMap!==miniMap||!radarMap.getContainer()?.isConnected)return;
+        const features=[];
+        for(const row of rows){
+          const lat=Number(row.latitude_deg),lon=Number(row.longitude_deg);
+          if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85.0511||Math.abs(lon)>180)continue;
           features.push({
-            type: "Feature",
-            properties: {
-              n: row.name || "", c: row.ident || "", i: row.iata_code || "",
-              e: row.elevation_ft || "", co: row.iso_country || "", m: row.municipality || "",
-              t: row.type || "small_airport"
-            },
-            geometry: { type: "Point", coordinates: [lon, lat] }
+            type:"Feature",
+            properties:{n:row.name||"",c:row.ident||"",i:row.iata_code||"",e:row.elevation_ft||"",co:row.iso_country||"",m:row.municipality||"",t:row.type||"small_airport"},
+            geometry:{type:"Point",coordinates:[lon,lat]}
           });
         }
-        miniMap.addSource("flight-mini-airports", {
-          type: "geojson", data: { type: "FeatureCollection", features }
-        });
-        const specs = [
-          { type: "large_airport", id: "flight-mini-airport-large", zoom: 1.5, color: "#ffd27c", radius: 3.8 },
-          { type: "medium_airport", id: "flight-mini-airport-medium", zoom: 3.2, color: "#84dff4", radius: 3.2 },
-          { type: "small_airport", id: "flight-mini-airport-small", zoom: 6.2, color: "#d4e2ed", radius: 2.5 }
+        radarMap.addSource("flight-mini-airports",{type:"geojson",data:{type:"FeatureCollection",features}});
+        const specs=[
+          {type:"large_airport",id:"flight-mini-airport-large",label:"flight-mini-airport-large-labels",zoom:1.5,color:"#f2c875",radius:4},
+          {type:"medium_airport",id:"flight-mini-airport-medium",label:"flight-mini-airport-medium-labels",zoom:4.2,color:"#72d4e8",radius:3.3},
+          {type:"small_airport",id:"flight-mini-airport-small",label:"flight-mini-airport-small-labels",zoom:7.2,color:"#c6d3da",radius:2.7}
         ];
-        for (const spec of specs) {
-          miniMap.addLayer({
-            id: spec.id, type: "circle", source: "flight-mini-airports", minzoom: spec.zoom,
-            filter: ["==", ["get", "t"], spec.type],
-            paint: {
-              "circle-radius": ["interpolate", ["linear"], ["zoom"], spec.zoom, spec.radius * .75, spec.zoom + 5, spec.radius * 1.3],
-              "circle-color": spec.color, "circle-stroke-color": "#09202c", "circle-stroke-width": 1.1,
-              "circle-opacity": .96
-            }
+        for(const spec of specs){
+          radarMap.addLayer({
+            id:spec.id,type:"circle",source:"flight-mini-airports",minzoom:spec.zoom,
+            filter:["==",["get","t"],spec.type],
+            paint:{"circle-radius":["interpolate",["linear"],["zoom"],spec.zoom,spec.radius*.75,spec.zoom+4,spec.radius*1.25],
+              "circle-color":spec.color,"circle-stroke-color":"#07131b","circle-stroke-width":1.15,"circle-opacity":.98}
+          });
+          radarMap.addLayer({
+            id:spec.label,type:"symbol",source:"flight-mini-airports",minzoom:spec.zoom,
+            filter:["==",["get","t"],spec.type],
+            layout:{
+              "text-field":["concat",["get","n"]," · ",["get","c"]],
+              "text-font":["Open Sans Semibold","Arial Unicode MS Regular"],
+              "text-size":["interpolate",["linear"],["zoom"],spec.zoom,8,spec.zoom+3,10,spec.zoom+6,12],
+              "text-anchor":"top","text-offset":[0,1],"text-max-width":13,
+              "text-allow-overlap":false,"text-ignore-placement":false,
+              "symbol-sort-key":["match",["get","t"],"large_airport",0,"medium_airport",1,2]
+            },
+            paint:{"text-color":"#e8f0f4","text-halo-color":"#07131b","text-halo-width":1.25,"text-opacity":.96}
           });
         }
-        miniMap.on("click", event => onMapAirportClick(event, miniMap, specs.map(spec => spec.id)));
-        miniMap.on("mouseenter", "flight-mini-airport-large", () => { miniMap.getCanvas().style.cursor = "pointer"; });
-        miniMap.on("mouseleave", "flight-mini-airport-large", () => { miniMap.getCanvas().style.cursor = ""; });
+        const selectableLayers=[...specs.map(spec=>spec.id),...specs.map(spec=>spec.label)];
+        radarMap.on("click",event=>onMapAirportClick(event,radarMap,selectableLayers));
+        for(const id of selectableLayers){
+          radarMap.on("mouseenter",id,()=>{radarMap.getCanvas().style.cursor="pointer";});
+          radarMap.on("mouseleave",id,()=>{radarMap.getCanvas().style.cursor="";});
+        }
         drawRoute();
-      } catch (error) {
-        console.warn("World minimap airport markers could not be loaded.", error);
-        notify("Airport markers are temporarily unavailable on the world minimap; airport search still works.");
+        const results=$("airportRadarResults");
+        if(results&&!results.childElementCount)results.textContent="Airport labels loaded. Zoom in to reveal smaller airfields; select any marker or name for route/teleport actions.";
+      }catch(error){
+        console.warn("World radar airport labels could not be loaded.",error);
+        notify("Airport labels are temporarily unavailable. Try the airport search again.");
       }
     };
-    if (miniMap.isStyleLoaded()) void addLayers();
-    else miniMap.on("load", () => { void addLayers(); });
+    if(radarMap.isStyleLoaded())void addLayers();
+    else radarMap.on("load",()=>{void addLayers();});
   }
 
   function installMapInteractions() {
@@ -1190,52 +1226,53 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     head.insertBefore(button, head.firstChild);
   }
 
-  function setupAirportSearch() {
-    const mapPanel = $("searchPanel");
-    if (!mapPanel || $("airportSearchBox")) return;
-    const wrapper = document.createElement("div");
-    wrapper.style.marginTop = "10px";
-    wrapper.innerHTML = '<label class="dock-field" for="airportSearchBox">AIRPORT NAME OR ICAO</label><div class="search-row"><input id="airportSearchBox" type="text" placeholder="e.g. EGPD or Aberdeen" autocomplete="off"><button class="go" id="airportSearchGo" type="button">FIND</button></div><div id="airportSearchResults" class="status" aria-live="polite">Search uses the public OurAirports register.</div>';
-    mapPanel.appendChild(wrapper);
-    const findAirports = async () => {
-      const query = $("airportSearchBox").value.trim().toLowerCase();
-      if (!query) { $("airportSearchResults").textContent = "Enter an airport name or ICAO code."; return; }
-      $("airportSearchResults").textContent = "Searching worldwide airport register…";
-      try {
-        const rows = await loadAirportIndex();
-        const matches = rows.filter(row =>
-          [row.name,row.ident,row.iata_code,row.municipality,row.iso_country].join(" ").toLowerCase().includes(query)
-        ).slice(0, 6);
-        const root = $("airportSearchResults");
+  function setupAirportSearch(){
+    const search=$("airportRadarSearch");
+    const root=$("airportRadarResults");
+    if(!search||!root||search.dataset.bound==="1")return;
+    search.dataset.bound="1";
+    let debounce=0;
+    const renderMatches=async()=>{
+      const query=search.value.trim().toLowerCase();
+      if(query.length<2){root.textContent="Type at least two characters to search airports worldwide.";return;}
+      root.textContent="Searching airport register…";
+      try{
+        const rows=await loadAirportIndex();
+        const matches=rows.filter(row=>[row.name,row.ident,row.iata_code,row.municipality,row.iso_country].join(" ").toLowerCase().includes(query)).slice(0,12);
         root.replaceChildren();
-        if (!matches.length) { root.textContent = "No matching airports found."; return; }
-        for (const row of matches) {
-          const button = document.createElement("button");
-          button.type = "button"; button.className = "enhancement-action";
-          button.style.cssText = "display:block;width:100%;margin:4px 0;text-align:left";
-          button.textContent = row.name + " · " + row.ident + " · " + [row.municipality,row.iso_country].filter(Boolean).join(", ");
-          button.addEventListener("click", () => {
-            const airport = {
-              name: row.name, ident: row.ident, iata: row.iata_code, country: row.iso_country,
-              municipality: row.municipality, elevationFt: row.elevation_ft == null || String(row.elevation_ft).trim() === "" ? NaN : Number(row.elevation_ft),
-              latitude: Number(row.latitude_deg), longitude: Number(row.longitude_deg), type: row.type
-            };
-            selectedAirport = airport;
-            const result = $("airportSelectionDetails");
-            if (result) result.textContent = airport.name + " · " + airport.ident + " · " + [airport.municipality,airport.country].filter(Boolean).join(", ");
-            airportPanel.hidden = false; settingsPanel.hidden = true;
-            map.easeTo({ center: [airport.longitude, airport.latitude], zoom: 12.5, duration: 750 });
+        if(!matches.length){root.textContent="No matching airports found.";return;}
+        for(const row of matches){
+          const button=document.createElement("button");
+          button.type="button";button.className="radar-result";
+          const preview=document.createElement("span");preview.className="radar-result-preview";preview.textContent="✈";
+          const copy=document.createElement("span");copy.className="radar-result-copy";
+          const title=document.createElement("strong");title.textContent=row.name||"Unknown airport";
+          const detail=document.createElement("small");detail.textContent=[row.municipality,row.iso_country,row.type?.replaceAll("_"," ")].filter(Boolean).join(" · ");
+          copy.append(title,detail);
+          const code=document.createElement("span");code.className="radar-result-code";code.textContent=row.ident||row.iata_code||"—";
+          button.append(preview,copy,code);
+          button.addEventListener("click",()=>{
+            selectAirport({name:row.name||"Unknown airport",ident:row.ident||row.iata_code||"—",iata:row.iata_code||"",
+              country:row.iso_country||"",municipality:row.municipality||"",
+              elevationFt:row.elevation_ft==null||String(row.elevation_ft).trim()===""?NaN:Number(row.elevation_ft),
+              latitude:Number(row.latitude_deg),longitude:Number(row.longitude_deg),type:row.type||"airport"});
           });
           root.appendChild(button);
         }
-      } catch (error) {
-        $("airportSearchResults").textContent = "Airport search failed. Check your connection and try again.";
-      }
+      }catch(error){root.textContent="Airport search unavailable. Check the connection and try again.";}
     };
-    $("airportSearchGo")?.addEventListener("click", findAirports);
-    $("airportSearchBox")?.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); findAirports(); } });
+    search.addEventListener("input",()=>{
+      clearTimeout(debounce);
+      debounce=setTimeout(renderMatches,180);
+    });
+    search.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();renderMatches();}});
   }
 
+  window.addEventListener("flight-radar-ready",event=>{
+    miniMap=event.detail||simulator.getMiniMap?.()||null;
+    installMiniMapAirports();
+  });
+  window.addEventListener("flight-radar-closed",()=>{miniMap=null;});
   addPanelStyles();
   buildSettingsPanel();
   createAirportPanel();
