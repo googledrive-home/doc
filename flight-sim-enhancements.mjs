@@ -845,11 +845,28 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   function installMiniMapAirports(){
     const radarMap=miniMap;
     if(!radarMap)return;
+    let installing=false;
     const addLayers=async()=>{
-      if(!radarMap.isStyleLoaded()||radarMap.getSource("flight-mini-airports"))return;
+      if(radarMap!==miniMap||!radarMap.getContainer()?.isConnected)return;
+      if(!radarMap.isStyleLoaded()){
+        radarMap.once("idle",addLayers);
+        radarMap.once("style.load",addLayers);
+        return;
+      }
+      if(radarMap.getSource("flight-mini-airports")||installing)return;
+      installing=true;
       try{
         const rows=await loadAirportIndex();
         if(radarMap!==miniMap||!radarMap.getContainer()?.isConnected)return;
+        // setProjection() can reload style data while the airport CSV is being
+        // fetched. Wait for the next idle/style.load event before adding layers.
+        if(!radarMap.isStyleLoaded()){
+          installing=false;
+          radarMap.once("idle",addLayers);
+          radarMap.once("style.load",addLayers);
+          return;
+        }
+        if(radarMap.getSource("flight-mini-airports"))return;
         const features=[];
         for(const row of rows){
           const lat=Number(row.latitude_deg),lon=Number(row.longitude_deg);
@@ -895,14 +912,22 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
         }
         drawRoute();
         const results=$("airportRadarResults");
-        if(results&&!results.childElementCount)results.textContent="Airport labels loaded. Zoom in to reveal smaller airfields; select any marker or name for route/teleport actions.";
+        if(results)results.textContent="Airport labels loaded. Zoom in to reveal smaller airfields; select any marker or name for route/teleport actions.";
       }catch(error){
         console.warn("World radar airport labels could not be loaded.",error);
+        const results=$("airportRadarResults");
+        if(results)results.textContent="Airport labels unavailable: "+(error?.message||"data request failed");
         notify("Airport labels are temporarily unavailable. Try the airport search again.");
+      }finally{
+        installing=false;
       }
     };
     if(radarMap.isStyleLoaded())void addLayers();
-    else radarMap.on("load",()=>{void addLayers();});
+    else{
+      radarMap.once("load",addLayers);
+      radarMap.once("idle",addLayers);
+      radarMap.once("style.load",addLayers);
+    }
   }
 
   function installMapInteractions() {
