@@ -832,6 +832,7 @@ export function installFlightSimulator(map,maplibregl){
       container:"miniMapWorld",
       style:{
         version:8,
+        glyphs:"https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
         sources:{
           "mini-world-imagery":{
             type:"raster",
@@ -937,6 +938,7 @@ export function installFlightSimulator(map,maplibregl){
   function toggleMiniMap(){
     const panel=$("miniMapPanel");
     panel.hidden=!panel.hidden;
+    document.body.classList.toggle("radar-active",!panel.hidden);
     if(!panel.hidden){
       initMiniMap();
       if(miniMapInstance?.isStyleLoaded()){
