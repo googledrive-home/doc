@@ -354,7 +354,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     applyWeather();
     if (camera) camera.fov = clamp(Number(settings.cameraFov) || 70, 48, 100);
     if (camera) camera.updateProjectionMatrix();
-    if (renderer) renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    if (renderer) renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
     setCameraMode(settings.cameraMode, false);
   }
 
@@ -374,7 +374,10 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       ".airport-selection-panel{position:fixed;z-index:20;left:14px;right:auto;top:72px;width:min(360px,calc(100vw - 28px));padding:12px;border:1px solid #526b79;border-radius:3px;background:#0b1721f7;box-shadow:0 12px 30px #0009;color:#eef7ff;font:10px Inter,system-ui,sans-serif}",
       ".airport-selection-panel[hidden]{display:none!important}.airport-selection-panel strong{display:block;font-size:12px}.airport-selection-panel .muted{margin:6px 0;color:#9eb5c8;line-height:1.45}.airport-selection-panel .actions{display:flex;gap:5px;margin-top:10px}.airport-selection-panel button{flex:1;padding:8px 5px;border:1px solid #9acfe536;border-radius:7px;background:#153548;color:#e8f7ff;font-size:8px;font-weight:900;cursor:pointer}",
       ".mini-map-panel.expanded{right:2vw;bottom:2vh;width:96vw;max-width:none;height:86vh;z-index:12}.mini-map-panel.expanded .mini-map-world{height:calc(86vh - 100px)}",
-      "body{zoom:var(--sim-ui-scale,1)}",
+      ".cockpit-windscreen{border-radius:2px 2px 0 0!important}",
+      ".radar-active #flightHud{display:none!important}",
+      ".airport-selection-panel button{border-radius:2px!important;background:#172b36;border-color:#516a78}",
+      ".mini-map-panel.expanded{border-radius:2px!important}",
       "@media(max-width:650px){.enhancement-panel{top:52px;right:7px;width:min(340px,calc(100vw - 14px));max-height:calc(100dvh - 62px)}.airport-selection-panel{top:52px;right:7px;width:min(320px,calc(100vw - 14px))}.mini-map-panel.expanded{right:1vw;bottom:1vh;width:98vw;height:88vh}.mini-map-panel.expanded .mini-map-world{height:calc(88vh - 100px)}}"
     ].join("");
     document.head.appendChild(style);
