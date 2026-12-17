@@ -146,8 +146,24 @@ try {
      !radarState.routeAction||!radarState.teleportAction||!radarState.airportSearch){
     throw new Error("Airport Radar labels and selection actions were not installed: "+JSON.stringify(radarState));
   }
+  const radarMapBeforeClose=await page.evaluate(()=>{
+    window.__RADAR_MAP_BEFORE_CLOSE__=window.__FLIGHT_SIMULATOR__?.getMiniMap?.();
+    return Boolean(window.__RADAR_MAP_BEFORE_CLOSE__);
+  });
+  if(!radarMapBeforeClose)throw new Error("Airport Radar map instance was not available before closing.");
   await page.locator("#closeMiniMap").click();
-  await page.waitForFunction(()=>!document.querySelector("#miniMapWorld canvas"),null,{timeout:10000});
+  await page.waitForFunction(()=>Boolean(document.querySelector("#miniMapPanel")?.hidden),null,{timeout:10000});
+  const radarAfterClose=await page.evaluate(()=>({
+    mapRetained:window.__FLIGHT_SIMULATOR__?.getMiniMap?.()===window.__RADAR_MAP_BEFORE_CLOSE__,
+    canvasRetained:Boolean(document.querySelector("#miniMapWorld canvas")),
+    bodyClassCleared:!document.body.classList.contains("radar-active")
+  }));
+  if(!radarAfterClose.mapRetained||!radarAfterClose.canvasRetained||!radarAfterClose.bodyClassCleared){
+    throw new Error("Closing Radar should hide and retain its map for fast reopen: "+JSON.stringify(radarAfterClose));
+  }
+  await page.locator("#miniMapTab").click();
+  await page.waitForFunction(()=>!document.querySelector("#miniMapPanel")?.hidden &&
+    window.__FLIGHT_SIMULATOR__?.getMiniMap?.()===window.__RADAR_MAP_BEFORE_CLOSE__,null,{timeout:10000});
 
   const textureState = await readState();
   const expectedTextures = [
