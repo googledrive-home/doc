@@ -789,7 +789,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     });
     const routeData = { type: "FeatureCollection", features };
     map.getSource("flight-plan-route")?.setData(routeData);
-    if (miniMap?.isStyleLoaded()) {
+    if (miniMap?.isStyleLoaded() && !$("miniMapPanel")?.hidden) {
       if (!miniMap.getSource("flight-plan-route-mini")) {
         miniMap.addSource("flight-plan-route-mini", { type: "geojson", data: routeData });
         miniMap.addLayer({
@@ -1322,8 +1322,12 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   window.addEventListener("flight-radar-ready",event=>{
     miniMap=event.detail||simulator.getMiniMap?.()||null;
     installMiniMapAirports();
+    drawRoute();
   });
-  window.addEventListener("flight-radar-closed",()=>{miniMap=null;});
+  window.addEventListener("flight-radar-closed",()=>{
+    // The runtime keeps its lazily-created map alive but hidden for fast reopen.
+    miniMap=simulator.getMiniMap?.()||miniMap;
+  });
   addPanelStyles();
   buildSettingsPanel();
   createAirportPanel();
