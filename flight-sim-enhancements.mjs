@@ -380,34 +380,59 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     document.head.appendChild(style);
   }
 
-  function setCameraMode(mode, persist = true) {
-    const valid = ["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"];
-    state.cameraMode = valid.includes(mode) ? mode : "chase";
-    if (!renderer && state.cameraMode === "cockpit") {
-      state.cameraMode = "chase";
+  function stopCockpitRenderLoop(){
+    if(animationFrame){cancelAnimationFrame(animationFrame);animationFrame=0;}
+  }
+
+  function disposeCockpitRenderer(){
+    stopCockpitRenderLoop();
+    if(renderer){
+      window.removeEventListener("resize",resizeOverlay);
+      renderer.dispose();
+      renderer=null;
+    }
+    overlay?.remove();
+    overlay=null;
+    camera=null;
+    state.externalCameraRenderer=false;
+  }
+
+  function startCockpitRenderLoop(){
+    if(!disposed&&!animationFrame&&renderer&&state.cameraMode==="cockpit"){
+      animationFrame=requestAnimationFrame(renderLoop);
+    }
+  }
+
+  function setCameraMode(mode,persist=true){
+    const valid=["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"];
+    state.cameraMode=valid.includes(mode)?mode:"chase";
+    if(state.cameraMode==="cockpit"&&!renderer)createOverlay();
+    if(state.cameraMode==="cockpit"&&!renderer){
+      state.cameraMode="chase";
       notify("The 3D cockpit renderer is unavailable on this device; using the world-integrated chase camera.");
     }
-    settings.cameraMode = state.cameraMode;
-    if (persist) saveSettings();
-    const select = $("cameraSelect");
-    if (select) select.value = state.cameraMode === "chase" ? "chase" : state.cameraMode;
-    const cockpitActive = state.cameraMode === "cockpit";
-    document.body.classList.toggle("cockpit-active", cockpitActive);
-    if ($("cockpitToggle")) $("cockpitToggle").classList.toggle("active", cockpitActive);
-    if ($("cockpitView")) $("cockpitView").hidden = true;
-    // Every exterior view uses MapLibre's world projection, so the airplane
-    // remains at its real metre scale and shares the runway's depth buffer.
-    // The separate renderer is reserved solely for the seated cockpit view.
-    const usesMapProjection = state.cameraMode !== "cockpit";
-    state.externalCameraRenderer = !usesMapProjection;
-    if (overlay) {
-      overlay.classList.toggle("active", !usesMapProjection);
-      overlay.style.pointerEvents = usesMapProjection ? "none" : "auto";
+    settings.cameraMode=state.cameraMode;
+    if(persist)saveSettings();
+    const select=$("cameraSelect");
+    if(select)select.value=state.cameraMode;
+    const cockpitActive=state.cameraMode==="cockpit";
+    document.body.classList.toggle("cockpit-active",cockpitActive);
+    if($("cockpitToggle"))$("cockpitToggle").classList.toggle("active",cockpitActive);
+    if($("cockpitView"))$("cockpitView").hidden=true;
+    state.externalCameraRenderer=cockpitActive;
+    if(overlay){
+      overlay.classList.toggle("active",cockpitActive);
+      overlay.style.pointerEvents=cockpitActive?"auto":"none";
     }
-    if (state.cameraMode === "cockpit") notify("3D cockpit view · drag to look around; click the physical switches, yoke and engine levers.");
-    else if (state.cameraMode === "chase") notify("Chase camera · aircraft remains integrated with the satellite world.");
-    else if (state.cameraMode === "orbit") notify("World orbit camera · drag to circle the aircraft without changing its heading or ground position.");
-    else notify(state.cameraMode.replace(/[A-Z]/g, letter => " " + letter).toUpperCase() + " camera active.");
+    if(cockpitActive){
+      notify("3D cockpit view · drag to look around; click the physical switches, yoke and engine levers.");
+      startCockpitRenderLoop();
+    }else{
+      disposeCockpitRenderer();
+      if(state.cameraMode==="chase")notify("Chase camera · aircraft remains integrated with the satellite world.");
+      else if(state.cameraMode==="orbit")notify("World orbit camera · drag to circle the aircraft without changing its heading or ground position.");
+      else notify(state.cameraMode.replace(/[A-Z]/g,letter=>" "+letter).toUpperCase()+" camera active.");
+    }
     map.triggerRepaint();
   }
 
@@ -891,9 +916,9 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     overlay.setAttribute("aria-label", "Interactive 3D aircraft camera");
     map.getContainer().appendChild(overlay);
     try {
-      renderer = new THREE.WebGLRenderer({ canvas: overlay, alpha: true, antialias: true, powerPreference: "high-performance" });
+      renderer = new THREE.WebGLRenderer({ canvas: overlay, alpha: true, antialias: false, powerPreference: "high-performance", preserveDrawingBuffer: false });
       state.externalCameraRenderer = true;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
       renderer.setSize(window.innerWidth, window.innerHeight, false);
       renderer.setClearColor(0x000000, 0);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1174,36 +1199,29 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     });
   }
 
-  function renderLoop() {
-    if (disposed) return;
-    animationFrame = requestAnimationFrame(renderLoop);
+  function renderLoop(){
+    animationFrame=0;
+    if(disposed||state.cameraMode!=="cockpit"||!renderer||!state.scene||!state.parts?.group)return;
+    animationFrame=requestAnimationFrame(renderLoop);
     ensureCockpit();
-    if (!renderer || !state.scene || !state.parts?.group) return;
-    if (diagnosticsEnabled) state.cockpitRendererReady = Boolean(renderer && camera);
-    const group = state.parts.group;
-    if (!state.externalCameraRenderer) {
-      // The world custom layer owns visibility and rendering for all exterior
-      // cameras; this independent loop must not hide or rescale that model.
-      return;
-    }
-    if (state.cameraMode === "cockpit" && !cockpitRig) return;
-    overlay.classList.add("active");
+    if(state.cameraMode!=="cockpit"||!renderer||!state.parts?.group)return;
+    if(diagnosticsEnabled)state.cockpitRendererReady=Boolean(renderer&&camera);
+    const group=state.parts.group;
+    if(!state.externalCameraRenderer||!cockpitRig)return;
+    overlay?.classList.add("active");
     updateCameraForMode(group);
     updateCockpit();
-    const originalVisibility = group.children.map(child => [child, child.visible]);
-    group.visible = true;
-    if (state.cameraMode === "cockpit" && cockpitRig?.group) {
-      // Hide the exterior shell/wing meshes while seated inside so they do not occlude the windshield view.
-      for (const child of group.children) child.visible = child === cockpitRig.group;
-    }
+    const originalVisibility=group.children.map(child=>[child,child.visible]);
+    group.visible=true;
+    for(const child of group.children)child.visible=child===cockpitRig.group;
     renderer.clear();
-    renderer.render(state.scene, camera);
-    if (diagnosticsEnabled && state.cameraMode === "cockpit") {
-      state.cockpitRenderCount = (state.cockpitRenderCount || 0) + 1;
-      state.cockpitRigReady = Boolean(cockpitRig?.group);
+    renderer.render(state.scene,camera);
+    if(diagnosticsEnabled){
+      state.cockpitRenderCount=(state.cockpitRenderCount||0)+1;
+      state.cockpitRigReady=Boolean(cockpitRig?.group);
     }
-    for (const [child, visible] of originalVisibility) child.visible = visible;
-    group.visible = false;
+    for(const [child,visible] of originalVisibility)child.visible=visible;
+    group.visible=false;
   }
 
   function setupMapExpansion() {
@@ -1276,7 +1294,6 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   addPanelStyles();
   buildSettingsPanel();
   createAirportPanel();
-  createOverlay();
   setupMapExpansion();
   setupAirportSearch();
   installMapInteractions();
@@ -1295,18 +1312,13 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   setCameraMode(initialMode, false);
   if (existingCameraSelect) existingCameraSelect.value = initialMode;
 
-  animationFrame = requestAnimationFrame(renderLoop);
-
   return {
     setCameraMode,
     openSettings: () => { settingsPanel.hidden = false; },
     dispose: () => {
       disposed = true;
-      cancelAnimationFrame(animationFrame);
-      window.removeEventListener("resize", resizeOverlay);
-      state.externalCameraRenderer = false;
-      if (renderer) renderer.dispose();
-      overlay?.remove();
+      stopCockpitRenderLoop();
+      disposeCockpitRenderer();
       settingsPanel.remove();
       airportPanel.remove();
     }
