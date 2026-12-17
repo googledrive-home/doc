@@ -897,7 +897,7 @@ export function installFlightSimulator(map,maplibregl){
       aircraftPositionMarker.setLngLat(point);
       aircraftPositionMarker.setRotation(rotation);
     }
-    if(miniMapMarker){
+    if(miniMapMarker && !$("miniMapPanel")?.hidden){
       miniMapMarker.setLngLat(point);
       miniMapMarker.setRotation(rotation);
     }
@@ -951,9 +951,11 @@ export function installFlightSimulator(map,maplibregl){
       }
       updateMapMarkers();
     }else if(miniMapInstance){
-      miniMapInstance.remove();
-      miniMapInstance=null;
-      miniMapMarker=null;
+      // Removing a worldwide GeoJSON map with airport labels can block the UI
+      // while MapLibre tears down its WebGL resources. Keep the lazily-created
+      // instance for reuse, stop in-flight transitions, and let display:none
+      // suspend its drawing until Radar is opened again.
+      miniMapInstance.stop();
       window.dispatchEvent(new CustomEvent("flight-radar-closed"));
     }
   }
@@ -1140,7 +1142,10 @@ export function installFlightSimulator(map,maplibregl){
     mapCanvas.addEventListener("pointerup",releaseMouse);
     mapCanvas.addEventListener("pointercancel",releaseMouse);
     mapCanvas.addEventListener("lostpointercapture",releaseMouse);
-    window.addEventListener("resize",()=>miniMapInstance?.resize());
+    window.addEventListener("resize",()=>{
+      if(!miniMapInstance || $("miniMapPanel")?.hidden)return;
+      miniMapInstance.resize();
+    });
     if("ResizeObserver"in window){
       const observer=new ResizeObserver(()=>{if(!$("miniMapPanel").hidden)miniMapInstance?.resize();});
       observer.observe($("miniMapPanel"));
