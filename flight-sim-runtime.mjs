@@ -458,7 +458,12 @@ export function installFlightSimulator(map,maplibregl){
   function updateFlightForces(dt){
     const spec=currentSpec(),mass=spec.mass;
     const rawContacts=state.contactPoints.length?state.contactPoints:(state.parts?.contactPoints||[]);
-    const contactPoints=rawContacts.map(point=>({...point,y:point.y+state.contactDatumOffset}));
+    // Retracted aircraft have no tyre-ground contacts. Keeping the gear-down
+    // points active made airborne retractable aircraft continue to collide
+    // with the runway and could hold the aircraft above the terrain.
+    const contactAvailable=!spec.retractableGear||state.gearDown;
+    const contactPoints=contactAvailable
+      ?rawContacts.map(point=>({...point,y:point.y+state.contactDatumOffset})):[];
     const terrainSampleInterval=state.onGround?.05:.10;
     if(state.lastTerrainSample<state.time-terrainSampleInterval){
       const sampled=groundHeight();
