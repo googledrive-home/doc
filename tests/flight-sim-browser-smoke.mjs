@@ -399,6 +399,10 @@ try {
     // above still cover the Close preset without the expensive duplicate readback.
   }
 
+  // Camera selection lives inside the FLIGHT tab; re-open that panel after
+  // the orbit drag test, then wait for the control to be genuinely actionable.
+  await page.locator("#flightTab").click();
+  await page.locator("#cameraSelect").waitFor({state:"visible",timeout:10000});
   await page.locator("#cameraSelect").selectOption("cockpit");
   try {
     // Wait only on simulator state here. DOM classes are checked separately
