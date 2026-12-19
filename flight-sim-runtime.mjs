@@ -581,6 +581,55 @@ export function installFlightSimulator(map,maplibregl){
     sampleControls.lastUpdate=(sampleControls.lastUpdate||0)+dt;
   }
 
+  function updateWorldCamera(force=false){
+    if(state.cameraMode==="map")return;
+    const profiles={
+      chase:{bearing:0,pitch:68,zoom:0},
+      close:{bearing:0,pitch:70,zoom:.1},
+      far:{bearing:0,pitch:62,zoom:-1.1},
+      leftWing:{bearing:-70,pitch:68,zoom:0},
+      rightWing:{bearing:70,pitch:68,zoom:0},
+      tail:{bearing:180,pitch:66,zoom:0},
+      nose:{bearing:0,pitch:66,zoom:0},
+      overhead:{bearing:0,pitch:0,zoom:.1},
+      orbit:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||60,5,82),zoom:0},
+      free:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||60,5,82),zoom:0},
+      cockpit:{bearing:0,pitch:22,zoom:0}
+    };
+    const profile=profiles[state.cameraMode]||profiles.chase;
+    const bearing=degrees(state.heading)+profile.bearing+clamp(Number(state.cameraLookX)||0,-180,180);
+    const pitch=clamp(profile.pitch+clamp(Number(state.cameraLookY)||0,-68,20),0,map.getMaxPitch());
+    const current=map.getCenter();
+    const targetLat=state.latitude,targetLon=state.longitude;
+    const cameraAGL=Math.max(0,state.altitude-state.groundAltitude);
+    state.cameraAltitudeZoom=0;
+    const zoom=clamp(state.cameraZoom+profile.zoom+clamp(Number(state.cameraLookZ)||0,-10,3),8.5,map.getMaxZoom());
+    const sampledGroundElevation=groundHeightAt(targetLon,targetLat);
+    const cameraGroundElevation=Number.isFinite(sampledGroundElevation)?sampledGroundElevation:0;
+    const cameraOptions=createWorldFollowCameraOptions({
+      longitude:targetLon,latitude:targetLat,groundElevation:cameraGroundElevation,
+      aircraftAGL:cameraAGL,zoom,bearing,pitch
+    });
+    const bearingDelta=((bearing-map.getBearing()+540)%360)-180;
+    const elevationDelta=Number.isFinite(state.cameraTargetElevation)
+      ?Math.abs(state.cameraTargetElevation-cameraOptions.elevation):Infinity;
+    const centreDeltaMetres=Math.hypot(
+      (targetLon-current.lng)*111320*Math.max(.12,Math.cos(radians(targetLat))),
+      (targetLat-current.lat)*111320
+    );
+    if(force||centreDeltaMetres>.55||Math.abs(bearingDelta)>.3||
+       Math.abs(map.getZoom()-zoom)>.025||Math.abs(map.getPitch()-pitch)>.3||
+       elevationDelta>.35){
+      map.jumpTo(cameraOptions);
+    }
+    state.cameraMapBearing=bearing;
+    state.cameraTargetElevation=cameraOptions.elevation;
+    state.cameraMapPitch=map.getPitch();
+    state.cameraMapMaxPitch=map.getMaxPitch();
+    state.cameraMapZoom=map.getZoom();
+    state.renderedCameraMode=state.cameraMode;
+  }
+
   function moveAircraft(dt){
     if(!state.parts)return;
     state.time+=dt;
@@ -590,72 +639,7 @@ export function installFlightSimulator(map,maplibregl){
       mapFollowAt+=dt;
       if(mapFollowAt>.05){
         mapFollowAt=0;
-        // All exterior cameras use the exact same MapLibre world camera as
-        // the terrain. The old close/far/wing/tail/nose cameras rendered the
-        // aircraft on a separate full-screen canvas, so its metre scale and
-        // perspective did not match the runway beneath it.
-        const profiles={
-          chase:{bearing:0,pitch:68,zoom:0},
-          close:{bearing:0,pitch:70,zoom:.1},
-          far:{bearing:0,pitch:62,zoom:-1.1},
-          leftWing:{bearing:-70,pitch:68,zoom:0},
-          rightWing:{bearing:70,pitch:68,zoom:0},
-          tail:{bearing:180,pitch:66,zoom:0},
-          nose:{bearing:0,pitch:66,zoom:0},
-          overhead:{bearing:0,pitch:0,zoom:.1},
-          orbit:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||60,5,82),zoom:0},
-          free:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||60,5,82),zoom:0},
-          cockpit:{bearing:0,pitch:22,zoom:0}
-        };
-        const profile=profiles[state.cameraMode]||profiles.chase;
-        const bearing=degrees(state.heading)+profile.bearing+clamp(Number(state.cameraLookX)||0,-180,180);
-        const pitch=clamp(profile.pitch+clamp(Number(state.cameraLookY)||0,-68,20),0,map.getMaxPitch());
-        const current=map.getCenter();
-        const targetLat=state.latitude,targetLon=state.longitude;
-        // Keep the chase camera at a fixed zoom and move its focus point
-        // vertically with the aircraft. The ground therefore falls away as
-        // the aircraft climbs, instead of the camera pulling farther back.
-        const cameraAGL=Math.max(0,state.altitude-state.groundAltitude);
-        state.cameraAltitudeZoom=0;
-        const zoom=clamp(state.cameraZoom+profile.zoom+clamp(Number(state.cameraLookZ)||0,-10,3),8.5,map.getMaxZoom());
-        // Keep the camera centre on the aircraft rather than trailing it.
-        const lon=targetLon;
-        const lat=targetLat;
-        const currentBearing=map.getBearing();
-        const bearingDelta=((bearing-currentBearing+540)%360)-180;
-        const smoothBearing=bearing;
-        state.cameraMapBearing=smoothBearing;
-        const sampledGroundElevation=groundHeightAt(targetLon,targetLat);
-        // Match the custom aircraft layer's elevation datum exactly: when
-        // MapLibre has no DEM sample, that layer renders the ground at 0 m,
-        // even if the runway's fallback MSL elevation is known to physics.
-        const cameraGroundElevation=Number.isFinite(sampledGroundElevation)
-          ?sampledGroundElevation:0;
-        const cameraOptions=createWorldFollowCameraOptions({
-          longitude:lon,latitude:lat,groundElevation:cameraGroundElevation,
-          aircraftAGL:cameraAGL,zoom,bearing:smoothBearing,pitch
-        });
-        const elevationDelta=Number.isFinite(state.cameraTargetElevation)
-          ?Math.abs(state.cameraTargetElevation-cameraOptions.elevation):Infinity;
-        const centreDeltaMetres=Math.hypot(
-          (lon-current.lng)*111320*Math.max(.12,Math.cos(radians(lat))),
-          (lat-current.lat)*111320
-        );
-        if(centreDeltaMetres>.55||Math.abs(bearingDelta)>.3||
-           Math.abs(map.getZoom()-zoom)>.025||Math.abs(map.getPitch()-pitch)>.3||
-           elevationDelta>.35){
-          // Keep the camera pose exact at each 20 Hz follow tick. Re-starting
-          // MapLibre easeTo before its previous 48 ms transition had settled
-          // left the initial pitch/elevation permanently part-way to target.
-          // The lower render resolution and capped update rate provide the
-          // performance gain without allowing the aircraft to drift off-screen.
-          map.jumpTo(cameraOptions);
-        }
-        state.cameraTargetElevation=cameraOptions.elevation;
-        state.cameraMapPitch=map.getPitch();
-        state.cameraMapMaxPitch=map.getMaxPitch();
-        state.cameraMapZoom=map.getZoom();
-        state.renderedCameraMode=state.cameraMode;
+        updateWorldCamera();
       }
     }
     if(state.time-lastUIUpdate>.08){lastUIUpdate=state.time;updateHUD();}
@@ -1266,6 +1250,7 @@ export function installFlightSimulator(map,maplibregl){
   return {
     state,
     selectAircraft:buildAircraft,
+    updateCamera:()=>updateWorldCamera(true),
     getMiniMap:()=>miniMapInstance,
     setCameraMode:mode=>{state.cameraMode=mode;},
     center:()=>map.easeTo({center:[state.longitude,state.latitude],zoom:Math.max(map.getZoom(),15.5),bearing:degrees(state.heading),pitch:58,duration:700}),
