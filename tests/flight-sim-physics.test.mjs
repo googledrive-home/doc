@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { computeAircraftForces, integrateAircraftState, getAircraftAxes } from "../games/open-world/flight-physics.mjs";
 import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum, resolveTerrainPenetration, createTricycleContactPoints, createCessna152ContactGeometry } from "../games/open-world/flight-ground.mjs";
 import { createWorldFollowCameraOptions } from "../games/open-world/camera-rig.mjs";
+import { aircraftCatalog } from "../flight-aircraft.mjs";
 
 const config = {
  stallSpeed:22,criticalAoA:.28,wingArea:14.9,aspectRatio:6.9,
@@ -347,6 +348,43 @@ test("terrain penetration recovery respects per-wheel elevations and aircraft at
  assert.ok(recovery.requiredAltitude>501.9,
   "the highest terrain sample beneath any wheel must protect that wheel");
  assert.ok(recovery.altitude>=recovery.requiredAltitude);
+});
+
+test("Airbus A380 has a superjumbo aerodynamic, mass and four-engine flight model",()=>{
+ const spec=aircraftCatalog.airbusA380;
+ assert.ok(spec);
+ assert.equal(spec.length,72.72);
+ assert.equal(spec.wingspan,79.75);
+ assert.equal(spec.height,24.09);
+ assert.equal(spec.engineCount,4);
+ assert.ok(spec.mass>500000&&spec.wingArea>800&&spec.maxThrust>1200000);
+ assert.ok(spec.stallSpeed<spec.cruiseSpeed&&spec.cruiseSpeed<spec.maxSpeed);
+ assert.ok(spec.landingGearSpringRate>1000000);
+});
+
+test("A380 five-bogie landing gear supports its loaded mass without a pitch bias",()=>{
+ const points=[
+  {x:-14.5,y:-11,z:-5.8,radius:1.05},
+  {x:-3.6,y:-11,z:-5.8,radius:1.05},
+  {x:3.6,y:-11,z:-5.8,radius:1.05},
+  {x:14.5,y:-11,z:-5.8,radius:1.05},
+  {x:0,y:-11,z:27.5,radius:1.05}
+ ];
+ const spec=aircraftCatalog.airbusA380;
+ const offset=getContactDatumOffset(points);
+ const contact=solveLandingGearContact({
+  contactPoints:points,mass:spec.mass,altitude:500,groundAltitude:500,
+  groundAltitudes:[500,500,500,500,500],cgZ:1,
+  springRate:spec.landingGearSpringRate,damperRate:spec.landingGearDamperRate,
+  maxCompression:spec.landingGearMaxCompression,dt:1/120
+ });
+ assert.ok(Math.abs(offset-12.05)<1e-9);
+ assert.equal(contact.contactCount,5);
+ assert.ok(Math.abs(contact.normalForce-spec.mass*9.80665)<2,
+  "static suspension preload should support the A380's full aircraft weight");
+ assert.ok(contact.compression.every(value=>value>0&&value<spec.landingGearMaxCompression));
+ assert.ok(Math.abs(contact.moments.pitch)<20,
+  "symmetric gear spring load shares should not create a parked pitch moment");
 });
 
 test("per-wheel terrain elevations produce independent wheel gaps",()=>{
