@@ -154,7 +154,6 @@ async function createModel(){
   nodeByName(model,/(flaos|flaps).*inflight/i),
   nodeByName(model,/flaps.*lndg/i)
  ].filter(Boolean);
- const flapHome=new Map(sourceFlapNodes.map(object=>[object,copyTransform(object)]));
  const fanNodes=collectNodes(model,/turbine/i).filter(object=>object.isMesh);
  const fanHome=fanNodes.map(object=>({object,rotation:object.rotation.clone()}));
  const wheelNodes=collectNodes(model,/(wheel|tyre|tire)/i).filter(object=>object.isMesh);
