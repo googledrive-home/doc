@@ -51,17 +51,19 @@ async function loadTexture(file){
  return texture;
 }
 async function attachRecoveredTextures(root){
- const [fuselage,engine,flaps]=await Promise.all([
-  loadTexture("a380-fuselage.jpg").catch(()=>null),
-  loadTexture("a380-engine.jpg").catch(()=>null),
-  loadTexture("a380-flaps.jpg").catch(()=>null)
+ const [fuselage,engine,flaps,doors]=await Promise.all([
+  loadTexture("a380-fuselage.webp").catch(()=>null),
+  loadTexture("a380-engine.webp").catch(()=>null),
+  loadTexture("a380-flaps.webp").catch(()=>null),
+  loadTexture("a380-doors.webp").catch(()=>null)
  ]);
  root.traverse(object=>{
   if(!object.isMesh||!object.material)return;
   const name=String(object.name||"").toLowerCase();
   const texture=name.includes("fuselage")?fuselage:
    /engine|turbine|cone|pylon/.test(name)?engine:
-   /flap|fluger/.test(name)?flaps:null;
+   /flap|fluger/.test(name)?flaps:
+   /door/.test(name)?doors:null;
   if(!texture)return;
   const apply=source=>{
    const next=source.clone();
@@ -74,7 +76,7 @@ async function attachRecoveredTextures(root){
   object.material=Array.isArray(object.material)
    ?object.material.map(apply):apply(object.material);
  });
- return {fuselage:Boolean(fuselage),engine:Boolean(engine),flaps:Boolean(flaps)};
+ return {fuselage:Boolean(fuselage),engine:Boolean(engine),flaps:Boolean(flaps),doors:Boolean(doors)};
 }
 async function createModel(){
  const loader=new GLTFLoader();
