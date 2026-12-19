@@ -607,6 +607,11 @@ try {
       hasElevator:Boolean(parts?.group?.getObjectByName?.("A380 animated elevator")),
       hasRudder:Boolean(parts?.group?.getObjectByName?.("A380 animated rudder")),
       engineFanRotation:parts?.engineFans?.[0]?.rotation?.z||0,
+      fallbackGearCount:parts?.fallbackGearAssemblies?.length||0,
+      fallbackWheelCount:parts?.fallbackWheelNodes?.length||0,
+      fallbackGearTravel:parts?.fallbackGearAssemblies?.[0]?.position?.y||0,
+      fallbackFlapCount:parts?.fallbackFlapPivots?.length||0,
+      fallbackFlapRotation:parts?.fallbackFlapPivots?.[0]?.rotation?.x||0,
       animation:{...parts?.animation}
     };
   });
@@ -614,6 +619,8 @@ try {
      !a380State.modelSource?.includes("supplied")||
      a380State.contactCount!==5||a380State.meshCount<15||a380State.triangles<100000||
      a380State.gearNodeCount<2||a380State.flapNodeCount<1||a380State.engineFanCount<2||
+     a380State.fallbackGearCount!==5||a380State.fallbackWheelCount!==22||
+     a380State.fallbackFlapCount!==2||
      !a380State.proceduralAnimations||!a380State.hasElevator||!a380State.hasRudder||
      !a380State.textureStatus?.fuselage||!a380State.textureStatus?.engine||
      !a380State.textureStatus?.flaps||!a380State.textureStatus?.doors||
@@ -636,12 +643,15 @@ try {
       fanAngle:parts?.animation?.fanAngle,
       engineFanRotation:parts?.engineFans?.[0]?.rotation?.z,
       elevatorPitch:parts?.group?.getObjectByName?.("A380 animated elevator")?.rotation?.x,
-      rudderYaw:parts?.group?.getObjectByName?.("A380 animated rudder")?.rotation?.y
+      rudderYaw:parts?.group?.getObjectByName?.("A380 animated rudder")?.rotation?.y,
+      fallbackGearTravel:parts?.fallbackGearAssemblies?.[0]?.position?.y||0,
+      fallbackFlapRotation:parts?.fallbackFlapPivots?.[0]?.rotation?.x||0
     };
   });
   if(!(a380Animated.gearBlend<1&&a380Animated.flapBlend>.05&&
        a380Animated.fanAngle>0&&a380Animated.engineFanRotation!==a380State.engineFanRotation&&
-       Math.abs(a380Animated.elevatorPitch)>.01&&Math.abs(a380Animated.rudderYaw)>.01)){
+       Math.abs(a380Animated.elevatorPitch)>.01&&Math.abs(a380Animated.rudderYaw)>.01&&
+       a380Animated.fallbackGearTravel>.01&&Math.abs(a380Animated.fallbackFlapRotation)>.01)){
     throw new Error("A380 engine, landing gear, flaps or flight controls did not animate: "+
       JSON.stringify({before:a380State,after:a380Animated}));
   }
