@@ -549,6 +549,86 @@ try {
     throw new Error("Negative pitch input failed to descend: before="+JSON.stringify(descentBefore)+" after="+JSON.stringify(descentAfter));
   }
 
+  // Select the user's converted A380 only after the rest of the core
+  // simulator checks have exercised the existing aircraft and cameras.
+  await page.locator("#aircraftTab").click();
+  await page.locator('[data-aircraft="airbusA380"]').click();
+  try{
+    await page.waitForFunction(()=>{
+      const current=window.__FLIGHT_SIMULATOR__?.state;
+      return current?.aircraftType==="airbusA380"&&
+        current?.parts?.group?.userData?.aircraftType==="airbusA380"&&
+        current?.parts?.modelSource?.includes("supplied A380");
+    },null,{timeout:60000,polling:100});
+  }catch(error){
+    throw new Error("The supplied A380 GLB was not loaded as the selected flight model: "+
+      JSON.stringify(await readState())+" browserErrors="+JSON.stringify(pageErrors)+
+      " original="+error.message);
+  }
+  const a380State=await page.evaluate(()=>{
+    const current=window.__FLIGHT_SIMULATOR__?.state;
+    const parts=current?.parts;
+    let meshCount=0,triangles=0;
+    parts?.group?.traverse?.(object=>{
+      if(!object.isMesh)return;
+      meshCount++;
+      const geometry=object.geometry;
+      const indices=geometry?.index?.count;
+      const vertices=geometry?.getAttribute?.("position")?.count||0;
+      triangles+=Math.floor((indices||vertices)/3);
+    });
+    return {
+      modelType:parts?.group?.userData?.aircraftType||null,
+      modelSource:parts?.modelSource||null,
+      dimensions:parts?.measuredDimensionsMetres||null,
+      sourceAnimationTracks:parts?.group?.userData?.sourceAnimationTracks,
+      proceduralAnimations:parts?.group?.userData?.proceduralAnimations,
+      contactCount:parts?.contactPoints?.length||0,
+      meshCount,triangles,
+      gearNodeCount:parts?.animation?.gearNodeCount||0,
+      flapNodeCount:parts?.animation?.flapNodeCount||0,
+      engineFanCount:parts?.animation?.engineFanCount||0,
+      textureStatus:parts?.textureStatus||null,
+      hasElevator:Boolean(parts?.group?.getObjectByName?.("A380 animated elevator")),
+      hasRudder:Boolean(parts?.group?.getObjectByName?.("A380 animated rudder")),
+      engineFanRotation:parts?.engineFans?.[0]?.rotation?.z||0,
+      animation:{...parts?.animation}
+    };
+  });
+  if(a380State.modelType!=="airbusA380"||
+     !a380State.modelSource?.includes("supplied")||
+     a380State.contactCount!==5||a380State.meshCount<15||a380State.triangles<100000||
+     a380State.gearNodeCount<2||a380State.flapNodeCount<1||a380State.engineFanCount<2||
+     !a380State.proceduralAnimations||!a380State.hasElevator||!a380State.hasRudder||
+     !a380State.dimensions||Math.abs(a380State.dimensions.wingspan-79.75)>.01||
+     Math.abs(a380State.dimensions.length-72.72)>.01){
+    throw new Error("The imported A380 geometry, scale, gear or controls are incomplete: "+JSON.stringify(a380State));
+  }
+  await page.evaluate(()=>{
+    const parts=window.__FLIGHT_SIMULATOR__.state.parts;
+    parts.update(.05,{
+      enginePower:.8,engineRunning:true,gearDown:false,groundSpeed:25,
+      surfaces:{roll:.45,pitch:.3,yaw:.2,flaps:1}
+    });
+  });
+  const a380Animated=await page.evaluate(()=>{
+    const parts=window.__FLIGHT_SIMULATOR__?.state?.parts;
+    return {
+      gearBlend:parts?.animation?.gearBlend,
+      flapBlend:parts?.animation?.flapBlend,
+      fanAngle:parts?.animation?.fanAngle,
+      engineFanRotation:parts?.engineFans?.[0]?.rotation?.z,
+      elevatorPitch:parts?.group?.getObjectByName?.("A380 animated elevator")?.rotation?.x,
+      rudderYaw:parts?.group?.getObjectByName?.("A380 animated rudder")?.rotation?.y
+    };
+  });
+  if(!(a380Animated.gearBlend<1&&a380Animated.flapBlend>.05&&
+       a380Animated.fanAngle>0&&a380Animated.engineFanRotation!==a380State.engineFanRotation&&
+       Math.abs(a380Animated.elevatorPitch)>.01&&Math.abs(a380Animated.rudderYaw)>.01)){
+    throw new Error("A380 engine, landing gear, flaps or flight controls did not animate: "+
+      JSON.stringify({before:a380State,after:a380Animated}));
+  }
+
   if (pageErrors.length) {
     throw new Error("Browser JavaScript errors:\n" + pageErrors.join("\n\n"));
   }
@@ -557,10 +637,11 @@ try {
     runwayGroundRoll:groundRoll,
     climb:{before:climbBefore,after:climbAfter},
     descent:{before:descentBefore,after:descentAfter},
+    a380:{loaded:a380State,animated:a380Animated},
     cameras:["close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"],
     browserErrors:pageErrors.length
   };
-  process.stdout.write("Flight simulator behaviour checks passed: wheel contact, runway acceleration, climb, descent, orbit movement, cockpit and inspection cameras.\n");
+  process.stdout.write("Flight simulator behaviour checks passed: terrain wheel contact, runway acceleration, climb, descent, orbit/cockpit cameras, imported A380 scale, five-point gear and procedural animations.\n");
   process.stdout.write(JSON.stringify(result,null,2)+"\n");
 } finally {
   await browser.close();
