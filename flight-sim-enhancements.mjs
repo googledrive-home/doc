@@ -299,6 +299,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   const diagnosticsEnabled = new URLSearchParams(window.location.search).get("test") === "1";
   const defaults = {
     cameraMode: "chase", chaseZoom: 20.5, cameraFov: 70, lookSensitivity: .12,
+    cameraLookX: 0, cameraLookY: 0, cameraLookZ: -2,
     lookLimit: 68, flightAssist: true, stallAssist: true,
     windSpeed: 0, windDirection: 270, turbulence: 0, cloudCover: 35,
     visibility: 70, uiScale: 100
@@ -364,7 +365,10 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     } catch (_) {}
   }
   function applySettings() {
-    state.cameraZoom = clamp(Number(settings.chaseZoom) || defaults.chaseZoom, 15.5, map.getMaxZoom());
+    state.cameraZoom = clamp(Number(settings.chaseZoom) || defaults.chaseZoom, 8.5, map.getMaxZoom());
+    state.cameraLookX=clamp(Number(settings.cameraLookX)||0,-180,180);
+    state.cameraLookY=clamp(Number(settings.cameraLookY)||0,-65,20);
+    state.cameraLookZ=clamp(Number(settings.cameraLookZ??-2),-10,3);
     state.flightAssist = Boolean(settings.flightAssist);
     state.stallAssist = Boolean(settings.stallAssist);
     state.lookSensitivity = clamp(Number(settings.lookSensitivity) || .12, .03, .6);
@@ -428,6 +432,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   function setCameraMode(mode,persist=true){
     const valid=["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"];
     state.cameraMode=valid.includes(mode)?mode:"chase";
+    simulator.updateCamera?.();
     if(state.cameraMode==="cockpit"&&!renderer)createOverlay();
     if(state.cameraMode==="cockpit"&&!renderer){
       state.cameraMode="chase";
@@ -985,7 +990,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     try {
       renderer = new THREE.WebGLRenderer({ canvas: overlay, alpha: true, antialias: false, powerPreference: "high-performance", preserveDrawingBuffer: false });
       state.externalCameraRenderer = true;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, .85));
       renderer.setSize(window.innerWidth, window.innerHeight, false);
       renderer.setClearColor(0x000000, 0);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1045,11 +1050,11 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   function installMapOrbitControls() {
     const canvas=map.getCanvas();
     canvas.addEventListener("pointerdown",event=>{
-      if(state.cameraMode!=="orbit"||event.button!==0)return;
+      if(!["orbit","free"].includes(state.cameraMode)||event.button!==0)return;
       mapOrbitDrag={
         pointerId:event.pointerId,x:event.clientX,y:event.clientY,
         bearing:Number(state.cameraOrbitBearing)||0,
-        pitch:clamp(Number(state.cameraOrbitPitch)||72,65,78)
+        pitch:clamp(Number(state.cameraOrbitPitch)||60,5,82)
       };
       canvas.setPointerCapture?.(event.pointerId);
       event.preventDefault();
@@ -1059,7 +1064,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       const dx=event.clientX-mapOrbitDrag.x;
       const dy=event.clientY-mapOrbitDrag.y;
       state.cameraOrbitBearing=((mapOrbitDrag.bearing+dx*.42)%360+360)%360;
-      state.cameraOrbitPitch=clamp(mapOrbitDrag.pitch-dy*.16,65,78);
+      state.cameraOrbitPitch=clamp(mapOrbitDrag.pitch-dy*.16,5,82);
     });
     const release=event=>{
       if(mapOrbitDrag&&(!event||event.pointerId===mapOrbitDrag.pointerId))mapOrbitDrag=null;
@@ -1068,7 +1073,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     canvas.addEventListener("pointercancel",release);
     canvas.addEventListener("lostpointercapture",release);
     canvas.addEventListener("wheel",event=>{
-      if(state.cameraMode!=="orbit")return;
+      if(!["orbit","free"].includes(state.cameraMode))return;
       event.preventDefault();
       state.cameraZoom=clamp(state.cameraZoom+(event.deltaY>0?-.35:.35),15.5,map.getMaxZoom());
     },{passive:false});
@@ -1088,13 +1093,15 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     let position = [0, 3, -12], target = [0, 1, 0], up = [0, 1, 0];
     if (mode === "cockpit") {
-      const yaw = radians(state.cameraLookYaw || 0);
-      const pitch = radians(state.cameraLookPitch || 0);
-      position = [0, 1.54, 1.05];
+      const yaw = radians(clamp((Number(state.cameraLookYaw)||0)+(Number(state.cameraLookX)||0),-180,180));
+      const pitch = radians(clamp((Number(state.cameraLookPitch)||0)+(Number(state.cameraLookY)||0),-75,65));
+      const eyeZ=1.05+(Number(state.cameraLookZ)||0)*.18;
+      const lookDistance=5;
+      position = [0, 1.54, eyeZ];
       target = [
-        Math.sin(yaw) * Math.cos(pitch) * 5,
-        1.54 + Math.sin(pitch) * 5,
-        1.05 + Math.cos(yaw) * Math.cos(pitch) * 5
+        Math.sin(yaw) * Math.cos(pitch) * lookDistance,
+        1.54 + Math.sin(pitch) * lookDistance,
+        eyeZ + Math.cos(yaw) * Math.cos(pitch) * lookDistance
       ];
     } else if (mode === "close") { position = [0, 2.4, -9]; target = [0, 1.15, 0]; }
     else if (mode === "far") { position = [0, 5.2, -22]; target = [0, 1.0, 0]; }
@@ -1379,6 +1386,49 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
 
   const existingCameraSelect = $("cameraSelect");
   existingCameraSelect?.addEventListener("change", event => setCameraMode(event.target.value));
+
+  const cameraAxisDefinitions=[
+    {key:"cameraLookX",input:"cameraLookX",output:"cameraLookXValue",min:-180,max:180,step:1,unit:"°",digits:0},
+    {key:"cameraLookY",input:"cameraLookY",output:"cameraLookYValue",min:-65,max:20,step:1,unit:"°",digits:0},
+    {key:"cameraLookZ",input:"cameraLookZ",output:"cameraLookZValue",min:-10,max:3,step:.5,unit:"",digits:1}
+  ];
+  function syncCameraAxisControls(){
+    for(const axis of cameraAxisDefinitions){
+      const input=$(axis.input),output=$(axis.output);
+      if(!input)continue;
+      const value=clamp(Number(state[axis.key]??0),axis.min,axis.max);
+      input.value=String(value);
+      if(output)output.textContent=value.toFixed(axis.digits)+axis.unit;
+    }
+  }
+  for(const axis of cameraAxisDefinitions){
+    const input=$(axis.input);
+    input?.addEventListener("input",()=>{
+      const value=clamp(Number(input.value),axis.min,axis.max);
+      state[axis.key]=value;
+      settings[axis.key]=value;
+      const output=$(axis.output);
+      if(output)output.textContent=value.toFixed(axis.digits)+axis.unit;
+      saveSettings();
+      // Apply immediately instead of waiting for a flight-physics tick; the
+      // controls must still work while parked with the simulation paused.
+      simulator.updateCamera?.();
+      map.triggerRepaint();
+    });
+  }
+  syncCameraAxisControls();
+  $("cameraAxisReset")?.addEventListener("click",()=>{
+    state.cameraLookX=0;state.cameraLookY=0;state.cameraLookZ=-2;
+    state.cameraOrbitBearing=0;state.cameraOrbitPitch=60;
+    state.cameraZoom=clamp(Number(settings.chaseZoom)||defaults.chaseZoom,8.5,map.getMaxZoom());
+    settings.cameraLookX=0;settings.cameraLookY=0;settings.cameraLookZ=-2;
+    settings.cameraMode=state.cameraMode;
+    syncCameraAxisControls();
+    saveSettings();
+    simulator.updateCamera?.();
+    map.triggerRepaint();
+    notify("Camera view reset · use X to look around, Y to tilt and Z to change distance.");
+  });
   $("cockpitToggle")?.addEventListener("click", () => {
     setCameraMode(state.cameraMode === "cockpit" ? "chase" : "cockpit");
     if (existingCameraSelect) existingCameraSelect.value = state.cameraMode;

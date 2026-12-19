@@ -60,15 +60,30 @@ async function attachRecoveredTextures(root){
  root.traverse(object=>{
   if(!object.isMesh||!object.material)return;
   const name=String(object.name||"").toLowerCase();
+  const materials=Array.isArray(object.material)?object.material:[object.material];
+  const stronglyBlue=materials.some(source=>{
+   const colour=source?.color;
+   return Boolean(colour&&colour.b>.42&&colour.b>colour.r*1.3&&colour.b>colour.g*1.18);
+  });
+  const mechanical=/engine|turbine|cone|pylon|gear|wheel|tyre|tire|bogie|oleo|strut|landing/.test(name);
   const texture=name.includes("fuselage")?fuselage:
    /engine|turbine|cone|pylon/.test(name)?engine:
    /flap|fluger/.test(name)?flaps:
    /door/.test(name)?doors:null;
-  if(!texture)return;
+  if(!texture&&!stronglyBlue)return;
   const apply=source=>{
    const next=source.clone();
-   next.map=texture;
-   next.roughness=Math.max(.34,Number(source.roughness)||.55);
+   if(texture){
+    next.map=texture;
+    // Preserve the recovered texture colours; a saturated blue FBX material
+    // tint multiplies the texture and makes engines/wing fittings glow blue.
+    next.color?.setHex(0xffffff);
+   }else if(stronglyBlue&&mechanical){
+    next.color?.setHex(0x929b9c);
+   }else if(stronglyBlue){
+    next.color?.setHex(0x818b8f);
+   }
+   next.roughness=Math.max(.38,Number(source.roughness)||.55);
    next.metalness=Math.min(.28,Number(source.metalness)||.08);
    next.needsUpdate=true;
    return next;

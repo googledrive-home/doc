@@ -37,6 +37,12 @@
     .dock-tab.active{border-color:#67dff6;background:#164052;color:#e9fbff}
     .dock-content[hidden]{display:none!important}
     .dock-note{margin:7px 0;color:#94afc1;font-size:8px;line-height:1.5}
+    .camera-axis-panel{margin:10px 0 8px;padding:9px;border:1px solid #405967;background:#111f29}
+    .camera-axis-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;color:#b9cad4;font-size:8px;font-weight:950;letter-spacing:.12em}
+    .camera-axis-head button{padding:5px 8px;border:1px solid #536c79;background:#1a303c;color:#d9edf4;font-size:7px;font-weight:900}
+    .camera-axis-row{display:grid;grid-template-columns:108px minmax(65px,1fr) 42px;gap:7px;align-items:center;margin:6px 0;color:#d4e1e8;font-size:8px;font-weight:850}
+    .camera-axis-row input{grid-column:auto;width:100%;margin:0;accent-color:#68d8ee}
+    .camera-axis-row output{color:#68d8ee;text-align:right;font:800 9px ui-monospace,monospace}
     .aircraft-grid{display:grid;gap:6px}
     .aircraft-card{width:100%;padding:9px;border:1px solid #9acfe52c;border-radius:9px;background:#ffffff06;color:#eaf5fb;text-align:left}
     .aircraft-card.active{border-color:#65dff5;background:#143849;box-shadow:inset 0 0 0 1px #65dff51f}
@@ -351,7 +357,14 @@
       <select id="cameraSelect" class="dock-input">
         <option value="chase">CHASE · WORLD</option><option value="close">CLOSE CHASE</option><option value="far">FAR CHASE</option><option value="leftWing">LEFT WING</option><option value="rightWing">RIGHT WING</option><option value="tail">TAIL</option><option value="nose">NOSE</option><option value="overhead">OVERHEAD</option><option value="orbit">ORBIT</option><option value="free">FREE ORBIT</option><option value="cockpit">3D COCKPIT</option>
       </select>
-      <p class="dock-note">W / S throttle · A / D bank · ↑ / ↓ pitch · ← / → steer the nose wheel on the ground and rudder in flight. Hold right mouse and drag to bank and pitch. Space applies the parking brake.</p>
+      <div class="camera-axis-panel" id="cameraAxisPanel" aria-label="World camera axis controls">
+        <div class="camera-axis-head"><span>CAMERA AXES · ALL EXTERIOR VIEWS</span><button id="cameraAxisReset" type="button">RESET VIEW</button></div>
+        <label class="camera-axis-row" for="cameraLookX"><span>X · LOOK LEFT / RIGHT</span><input id="cameraLookX" type="range" min="-180" max="180" step="1" value="0"><output id="cameraLookXValue">0°</output></label>
+        <label class="camera-axis-row" for="cameraLookY"><span>Y · TILT UP / DOWN</span><input id="cameraLookY" type="range" min="-65" max="20" step="1" value="0"><output id="cameraLookYValue">0°</output></label>
+        <label class="camera-axis-row" for="cameraLookZ"><span>Z · DISTANCE</span><input id="cameraLookZ" type="range" min="-10" max="3" step="0.5" value="-2"><output id="cameraLookZValue">-2.0</output></label>
+        <p class="dock-note">X rotates the view around the aircraft, Y changes the viewing angle, and Z moves the camera farther away or closer. These controls work with chase, orbit, free orbit and the other exterior cameras.</p>
+      </div>
+      <p class="dock-note">W / S throttle · A / D bank · ↑ / ↓ pitch · ← / → steer the nose wheel on the ground and rudder in flight. Drag in FREE ORBIT to rotate the world view. Space applies the parking brake.</p>
       <p class="dock-note">I starts/stops the engine · G toggles gear · F toggles flaps.</p>
       <button class="secondary" id="engineToggle" type="button" style="width:100%">ENGINE START / STOP · I</button>
     </div>
@@ -537,9 +550,9 @@
     const PRESETS = {
       // The aircraft is a real ~10 m model. At the old SAVER zoom cap (16)
       // it occupies only a few pixels over the airport imagery.
-      saver:    { label: "SAVER",    maxZoom: 10, imageryMaxZoom: 19, demMaxZoom: 16, mapMaxZoom: 21, maxPitch: 72, exaggeration: 1.0, fade: 140 },
-      balanced: { label: "BALANCED", maxZoom: 12, imageryMaxZoom: 19, demMaxZoom: 17, mapMaxZoom: 21, maxPitch: 72, exaggeration: 1.0, fade: 140 },
-      high:     { label: "HIGH",     maxZoom: 13, imageryMaxZoom: 20, demMaxZoom: 18, mapMaxZoom: 22, maxPitch: 72, exaggeration: 1.0, fade: 140 }
+      saver:    { label: "SAVER",    maxZoom: 10, imageryMaxZoom: 19, demMaxZoom: 14, mapMaxZoom: 21, maxPitch: 82, exaggeration: 1.0, fade: 90 },
+      balanced: { label: "BALANCED", maxZoom: 12, imageryMaxZoom: 19, demMaxZoom: 15, mapMaxZoom: 21, maxPitch: 82, exaggeration: 1.0, fade: 90 },
+      high:     { label: "HIGH",     maxZoom: 13, imageryMaxZoom: 20, demMaxZoom: 16, mapMaxZoom: 22, maxPitch: 82, exaggeration: 1.0, fade: 90 }
     };
 
     const $ = (id) => document.getElementById(id);
@@ -1086,7 +1099,7 @@
           renderWorldCopies: false,
           attributionControl: { compact: true },
           fadeDuration: PRESETS[settings.quality].fade,
-          pixelRatio: Math.min(window.devicePixelRatio || 1, settings.quality === "saver" ? 0.9 : settings.quality === "balanced" ? 1 : 1.15),
+          pixelRatio: Math.min(window.devicePixelRatio || 1, settings.quality === "saver" ? 0.72 : settings.quality === "balanced" ? 0.85 : 1),
           maxTileCacheSize: settings.quality === "saver" ? 128 : settings.quality === "balanced" ? 256 : 384,
           refreshExpiredTiles: false,
           antialias: false,

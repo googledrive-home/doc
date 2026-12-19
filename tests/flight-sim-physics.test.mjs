@@ -581,3 +581,48 @@ test("A380 procedural fallback supplies five retractable bogies, 22 wheels and t
  assert.match(model,/fallbackWheelNodes\.push\(wheel\)/);
  assert.match(model,/animation\.gearBlend\)\*6\.4/);
 });
+
+test("F-16 flight-test aircraft has a calibrated jet model, retractable gear and non-combat afterburner",async()=>{
+ const aircraft=await readFile(new URL("../flight-aircraft.mjs",import.meta.url),"utf8");
+ const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
+ assert.match(aircraft,/f16:\s*\{[\s\S]*?name:\s*"F-16 Flight Test"[\s\S]*?maxThrust:\s*76000[\s\S]*?retractableGear:\s*true/);
+ assert.match(aircraft,/function makeF16\(\)/);
+ assert.match(aircraft,/no stores or weapon systems are fitted/i);
+ assert.match(aircraft,/gearRetractGroup:landingGear/);
+ assert.match(aircraft,/afterburner/);
+ assert.match(runtime,/id:"f16",name:"F-16 Flight Test"/);
+ assert.match(runtime,/state\.aircraftType==="f16"&&state\.engineRunning&&state\.enginePower>=\.9/);
+});
+
+test("F-16 ground contact follows gear state and its visual gear retracts as one assembly",async()=>{
+ const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
+ const aircraft=await readFile(new URL("../flight-aircraft.mjs",import.meta.url),"utf8");
+ assert.match(runtime,/const contactAvailable=!spec\.retractableGear\|\|state\.gearDown/);
+ assert.match(runtime,/const contactPoints=contactAvailable[\s\S]*?\?rawContacts\.map/);
+ assert.match(aircraft,/if\(parts\.gearRetractGroup\)\{[\s\S]*?parts\.gearRetractGroup\.position\.y=/);
+});
+
+test("free and exterior cameras expose working X Y Z view sliders",async()=>{
+ const html=await readFile(new URL("../flight-sim.html",import.meta.url),"utf8");
+ const enhancements=await readFile(new URL("../flight-sim-enhancements.mjs",import.meta.url),"utf8");
+ const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
+ for(const id of ["cameraLookX","cameraLookY","cameraLookZ","cameraAxisReset"]){
+  assert.match(html,new RegExp('id="'+id+'"'),"missing camera control "+id);
+ }
+ assert.match(html,/maxPitch: 82/);
+ assert.match(enhancements,/cameraAxisDefinitions/);
+ assert.match(enhancements,/\["orbit","free"\]\.includes\(state\.cameraMode\)/);
+ assert.match(enhancements,/state\.cameraLookX\)\|\|0/);
+ assert.match(enhancements,/state\.cameraLookY\)\|\|0/);
+ assert.match(enhancements,/state\.cameraLookZ\)\|\|0/);
+ assert.match(runtime,/bearing=degrees\(state\.heading\)\+profile\.bearing\+clamp\(Number\(state\.cameraLookX\)/);
+ assert.match(runtime,/cameraLookY/);
+ assert.match(runtime,/cameraLookZ/);
+});
+
+test("A380 loader neutralizes saturated blue FBX material tints",async()=>{
+ const model=await readFile(new URL("../flight-a380.mjs",import.meta.url),"utf8");
+ assert.match(model,/const stronglyBlue=materials\.some/);
+ assert.match(model,/next\.color\?\.setHex\(0xffffff\)/);
+ assert.match(model,/next\.color\?\.setHex\(0x929b9c\)/);
+});
