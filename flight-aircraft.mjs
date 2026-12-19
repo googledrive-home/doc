@@ -472,11 +472,14 @@ function makeF16() {
   plane.add(afterburner);
 
   // Retractable tricycle landing gear; no stores or weapon systems are fitted.
+  const landingGear=new THREE.Group();
+  landingGear.name="F-16 retractable landing gear";
+  plane.add(landingGear);
   const gearParts=[];
   const wheels=[
-    addWheel(plane,-1.08,-1.31,-.62,.34,rubber,metal,gearParts),
-    addWheel(plane,1.08,-1.31,-.62,.34,rubber,metal,gearParts),
-    addWheel(plane,0,-1.26,4.35,.25,rubber,metal,gearParts)
+    addWheel(landingGear,-1.08,-1.31,-.62,.34,rubber,metal,gearParts),
+    addWheel(landingGear,1.08,-1.31,-.62,.34,rubber,metal,gearParts),
+    addWheel(landingGear,0,-1.26,4.35,.25,rubber,metal,gearParts)
   ];
   const noseWheels=[wheels[2]];
 
@@ -490,7 +493,8 @@ function makeF16() {
   addCylinder(plane,.018,.018,.4,6,metal,0,2.62,-5.5,"y");
 
   return {group:plane,propeller:null,engineFans:[exhaustFan],wheels,noseWheels,
-    flaps,ailerons,elevator,rudder,gearParts,afterburner};
+    flaps,ailerons,elevator,rudder,gearParts,afterburner,
+    gearRetractGroup:landingGear,gearRetractDistance:1.3};
 }
 
 function makeAirliner(type = "boeing737") {
@@ -668,10 +672,14 @@ export function createAircraft(type = "cessna172") {
     if (parts.spec.retractableGear) {
       const gearTarget = state.gearDown === false ? 0 : 1;
       parts.gearBlend += (gearTarget - parts.gearBlend) * (1 - Math.exp(-dt * 2.4));
-      (parts.wheels || []).forEach((wheel,index) => {
-        const homeY = parts.gearHomeY[index] ?? wheel.position.y;
-        wheel.position.y = homeY + (1 - parts.gearBlend) * 1.25;
-      });
+      if(parts.gearRetractGroup){
+        parts.gearRetractGroup.position.y=(1-parts.gearBlend)*(parts.gearRetractDistance||1.25);
+      }else{
+        (parts.wheels || []).forEach((wheel,index) => {
+          const homeY = parts.gearHomeY[index] ?? wheel.position.y;
+          wheel.position.y = homeY + (1 - parts.gearBlend) * 1.25;
+        });
+      }
     }
     if (parts.afterburner) {
       const active = Boolean(state.afterburner && state.enginePower > .35);
