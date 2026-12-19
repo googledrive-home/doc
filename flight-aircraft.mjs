@@ -47,7 +47,7 @@ export const aircraftCatalog = {
   a380: {
     name: "Airbus A380-800",
     role: "Four-engine superjumbo",
-    length: 72.72, wingspan: 79.75, height: 24.09, groundClearance: 0, cgHeight: 10.8,
+    length: 72.72, wingspan: 79.75, height: 24.09, groundClearance: 0, cgHeight: 12.1,
     mass: 575000, stallSpeed: 70, cruiseSpeed: 250, maxSpeed: 270,
     maxThrust: 1220000, wingArea: 845, aspectRatio: 7.53, retractableGear: true,
     cl0: 0.25, clSlope: 5.0, clMax: 1.9, criticalAoA: 0.22, stallDropRate: 2.8,
@@ -576,8 +576,8 @@ function makeA380() {
       fan.position.set(x,y,z+4.12);
       for(let blade=0;blade<18;blade++){
         const angle=blade*Math.PI/9;
-        const item=addBox(fan,metal,.22,.13,1.25,
-          Math.cos(angle)*.63,Math.sin(angle)*.63,0);
+        const item=addBox(fan,metal,.2,1.05,.12,
+          Math.cos(angle)*.64,Math.sin(angle)*.64,0);
         item.rotation.z=angle;
       }
       addCylinder(fan,.31,.31,.42,20,dark,0,0,0);
