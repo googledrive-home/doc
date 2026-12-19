@@ -989,7 +989,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     try {
       renderer = new THREE.WebGLRenderer({ canvas: overlay, alpha: true, antialias: false, powerPreference: "high-performance", preserveDrawingBuffer: false });
       state.externalCameraRenderer = true;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, .85));
       renderer.setSize(window.innerWidth, window.innerHeight, false);
       renderer.setClearColor(0x000000, 0);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1092,13 +1092,15 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     let position = [0, 3, -12], target = [0, 1, 0], up = [0, 1, 0];
     if (mode === "cockpit") {
-      const yaw = radians(state.cameraLookYaw || 0);
-      const pitch = radians(state.cameraLookPitch || 0);
-      position = [0, 1.54, 1.05];
+      const yaw = radians(clamp((Number(state.cameraLookYaw)||0)+(Number(state.cameraLookX)||0),-180,180));
+      const pitch = radians(clamp((Number(state.cameraLookPitch)||0)+(Number(state.cameraLookY)||0),-75,65));
+      const eyeZ=1.05+(Number(state.cameraLookZ)||0)*.18;
+      const lookDistance=5;
+      position = [0, 1.54, eyeZ];
       target = [
-        Math.sin(yaw) * Math.cos(pitch) * 5,
-        1.54 + Math.sin(pitch) * 5,
-        1.05 + Math.cos(yaw) * Math.cos(pitch) * 5
+        Math.sin(yaw) * Math.cos(pitch) * lookDistance,
+        1.54 + Math.sin(pitch) * lookDistance,
+        eyeZ + Math.cos(yaw) * Math.cos(pitch) * lookDistance
       ];
     } else if (mode === "close") { position = [0, 2.4, -9]; target = [0, 1.15, 0]; }
     else if (mode === "far") { position = [0, 5.2, -22]; target = [0, 1.0, 0]; }
@@ -1416,6 +1418,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   $("cameraAxisReset")?.addEventListener("click",()=>{
     state.cameraLookX=0;state.cameraLookY=0;state.cameraLookZ=-2;
     state.cameraOrbitBearing=0;state.cameraOrbitPitch=60;
+    state.cameraZoom=clamp(Number(settings.chaseZoom)||defaults.chaseZoom,8.5,map.getMaxZoom());
     settings.cameraLookX=0;settings.cameraLookY=0;settings.cameraLookZ=-2;
     settings.cameraMode=state.cameraMode;
     syncCameraAxisControls();
