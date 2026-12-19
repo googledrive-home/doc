@@ -644,9 +644,12 @@ export function installFlightSimulator(map,maplibregl){
         if(centreDeltaMetres>.55||Math.abs(bearingDelta)>.3||
            Math.abs(map.getZoom()-zoom)>.025||Math.abs(map.getPitch()-pitch)>.3||
            elevationDelta>.35){
-          // A short eased follow avoids hard camera snaps while keeping each
-          // update bounded to 20 Hz instead of reconfiguring the map at 30 Hz.
-          map.easeTo({...cameraOptions,duration:48,essential:true,easing:t=>t});
+          // Keep the camera pose exact at each 20 Hz follow tick. Re-starting
+          // MapLibre easeTo before its previous 48 ms transition had settled
+          // left the initial pitch/elevation permanently part-way to target.
+          // The lower render resolution and capped update rate provide the
+          // performance gain without allowing the aircraft to drift off-screen.
+          map.jumpTo(cameraOptions);
         }
         state.cameraTargetElevation=cameraOptions.elevation;
         state.cameraMapPitch=map.getPitch();
