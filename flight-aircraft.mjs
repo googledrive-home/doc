@@ -34,6 +34,18 @@ export const aircraftCatalog = {
     cd0: 0.024, pitchAcceleration: 0.16, rollAcceleration: 0.12, yawAcceleration: 0.06,
     inertia: [17.25, 1.3, 18.9], propeller: false
   },
+  airbusA380: {
+    name: "Airbus A380",
+    role: "Four-engine superjumbo",
+    length: 72.72, wingspan: 79.75, height: 24.09, groundClearance: 0, cgHeight: 11.8,
+    mass: 575000, stallSpeed: 72, cruiseSpeed: 250, maxSpeed: 285,
+    maxThrust: 1244000, wingArea: 845, aspectRatio: 7.5, retractableGear: true,
+    cl0: 0.34, clSlope: 4.55, clMax: 1.9, criticalAoA: 0.22, stallDropRate: 1.9,
+    cd0: 0.022, pitchAcceleration: 0.105, rollAcceleration: 0.055, yawAcceleration: 0.035,
+    maxSteeringAngle: 0.34, steeringAuthority: 0.14, noseWheelMaxAngle: 0.34,
+    landingGearSpringRate: 3000000, landingGearDamperRate: 480000, landingGearMaxCompression: 0.65,
+    inertia: [39.875, 12.045, 36.36], propeller: false, engineCount: 4
+  },
   boeing737: {
     name: "Boeing 737-800",
     role: "Twin-engine airliner",
@@ -374,9 +386,16 @@ function makeAirliner(type = "boeing737") {
   const metal = material("#aeb9bb", .3, .7);
   const rubber = material("#101519", .92);
 
-  const length = type === "airbusA320" ? 37.57 : 39.47;
+  const isA380 = type === "airbusA380";
+  const length = isA380 ? 72.72 : type === "airbusA320" ? 37.57 : 39.47;
   const halfLength = length / 2;
-  const rings = [
+  const rings = isA380 ? [
+    [-halfLength, .16, .18, 0],[-halfLength+2.8, 1.55, 1.55, 0],
+    [-halfLength+7, 2.45, 2.35, 0],[-halfLength+16, 3.25, 3.15, 0],
+    [0, 3.55, 3.65, 0],[halfLength-14, 3.3, 3.25, 0],
+    [halfLength-6, 2.45, 2.45, 0],[halfLength-1.5, .65, .75, 0],
+    [halfLength, .1, .15, 0]
+  ] : [
     [-halfLength, .12, .14, 2.05], [-halfLength + 1.0, .78, .72, 2.05],
     [-halfLength + 3.5, 1.45, 1.35, 2.05], [-halfLength + 8, 1.75, 1.62, 2.05],
     [0, 1.86, 1.72, 2.05], [halfLength - 7.0, 1.77, 1.62, 2.05],
@@ -385,18 +404,20 @@ function makeAirliner(type = "boeing737") {
   ];
   plane.add(new THREE.Mesh(makeFuselageGeometry(rings, 36), body));
 
-  const wingHalf = type === "airbusA320" ? 17.25 : 17.9;
+  const wingHalf = isA380 ? 39.875 : type === "airbusA320" ? 17.25 : 17.9;
   addPlanform(plane, [
     [-wingHalf, -5.8], [-wingHalf + 2.1, -4.7], [-8.4, 5.2],
     [-5.1, 3.9], [5.1, 3.9], [8.4, 5.2],
     [wingHalf - 2.1, -4.7], [wingHalf, -5.8],
     [wingHalf, -7.1], [6.9, 1.3], [-6.9, 1.3], [-wingHalf, -7.1]
-  ], .38, 1.55, wing);
+  ], isA380 ? .68 : .38, isA380 ? 3.8 : 1.55, wing);
 
   // Engine nacelles with inlet lips, fan blades and exhaust cones.
   const engineFans = [];
-  for (const side of [-1, 1]) {
-    const x = side * 6.0;
+  const enginePositions = isA380
+    ? [-1,1].flatMap(side=>[9.5,24.0].map(offset=>({side,x:side*offset})))
+    : [-1,1].map(side=>({side,x:side*6.0}));
+  for (const {side,x} of enginePositions) {
     addCylinder(plane, 1.18, 1.12, 5.8, 28, trim, x, .46, -.35);
     const intake = new THREE.Mesh(new THREE.TorusGeometry(1.05, .13, 10, 28), metal);
     intake.position.set(x, .46, 2.45);
@@ -417,16 +438,17 @@ function makeAirliner(type = "boeing737") {
   }
 
   // Tailplane, fin, rudder and elevator.
-  addPlanform(plane, [[-7.3,-halfLength+3.2],[-7.0,-halfLength+1.5],[7.0,-halfLength+1.5],[7.3,-halfLength+3.2],[7.3,-halfLength+4.8],[-7.3,-halfLength+4.8]], .22, 2.45, wing);
-  addBox(plane, body, .2, 4.0, 4.3, 0, 3.1, -halfLength + 2.45);
+  const tailHalf = isA380 ? 15.5 : 7.3;
+  addPlanform(plane, [[-tailHalf,-halfLength+3.2],[-tailHalf+0.3,-halfLength+1.5],[tailHalf-0.3,-halfLength+1.5],[tailHalf,-halfLength+3.2],[tailHalf,-halfLength+4.8],[-tailHalf,-halfLength+4.8]], .22, isA380 ? 5.2 : 2.45, wing);
+  addBox(plane, body, .2, isA380 ? 8.0 : 4.0, isA380 ? 7.8 : 4.3, 0, isA380 ? 6.2 : 3.1, -halfLength + 2.45);
   const rudder = new THREE.Group();
-  rudder.position.set(0, 4.2, -halfLength + .8);
+  rudder.position.set(0, isA380 ? 8.8 : 4.2, -halfLength + .8);
   plane.add(rudder);
   addBox(rudder, trim, .07, 2.6, 1.55, 0, 0, 0);
   const elevator = new THREE.Group();
-  elevator.position.set(0, 2.45, -halfLength + 2.1);
+  elevator.position.set(0, isA380 ? 5.2 : 2.45, -halfLength + 2.1);
   plane.add(elevator);
-  addBox(elevator, trim, 12.5, .08, 1.0, 0, 0, -.2);
+  addBox(elevator, trim, isA380 ? 26 : 12.5, .08, isA380 ? 2.2 : 1.0, 0, 0, -.2);
 
   // Passenger windows are instanced to keep draw calls low.
   const windowGeometry = new THREE.BoxGeometry(.07, .36, .68);
@@ -459,9 +481,10 @@ function makeAirliner(type = "boeing737") {
   }
   const noseStrut = addCylinder(plane, .1, .12, 2.1, 10, metal, 0, .2, halfLength - 2.6, "y");
   gearParts.push(noseStrut);
+  const noseWheelRadius=isA380?1.05:.43;
   const noseWheels = [
-    addWheel(plane, -.34, -1.0, halfLength - 2.5, .43, rubber, metal, gearParts),
-    addWheel(plane, .34, -1.0, halfLength - 2.5, .43, rubber, metal, gearParts)
+    addWheel(plane, isA380?-.7:-.34, isA380?-3.3:-1.0, halfLength - (isA380?5.5:2.5), noseWheelRadius, rubber, metal, gearParts),
+    addWheel(plane, isA380?.7:.34, isA380?-3.3:-1.0, halfLength - (isA380?5.5:2.5), noseWheelRadius, rubber, metal, gearParts)
   ];
   wheels.push(...noseWheels);
 
@@ -484,14 +507,14 @@ function makeAirliner(type = "boeing737") {
 
   // Winglet tips, nav/anti-collision lamps, static wicks and access markings.
   for (const side of [-1, 1]) {
-    const winglet = addBox(plane, trim, .15, 1.1, 1.2, side * 17.3, 1.85, -5.0);
+    const winglet = addBox(plane, trim, .15, isA380 ? 1.8 : 1.1, 1.2, side * (wingHalf-.6), isA380 ? 4.1 : 1.85, -5.0);
     winglet.rotation.z = -side * .16;
     const navLight = new THREE.Mesh(new THREE.SphereGeometry(.1, 10, 8),
-      new THREE.MeshBasicMaterial({ color: side < 0 ? 0xff3434 : 0x28e57c }));
-    navLight.position.set(side * 17.55, 1.83, -5.2);
+      new THREE.MeshBasicMaterial({ color: side < 0 ? 0xff3433 : 0x28e57c }));
+    navLight.position.set(side * (wingHalf-.25), isA380 ? 4.0 : 1.83, -5.2);
     plane.add(navLight);
   }
-  addRivets(plane, 35.8, 1.55, -4.8, 28);
+  addRivets(plane, wingHalf*2, isA380 ? 2.8 : 1.55, -4.8, isA380 ? 42 : 28);
 
   return { group: plane, propeller: null, engineFans, wheels, noseWheels, flaps, ailerons, elevator, rudder, gearParts };
 }
