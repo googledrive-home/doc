@@ -44,22 +44,24 @@ assimp info "$FBX" | tee "$WORK_DIR/assimp-info.txt"
 assimp export "$FBX" "$RAW" -f glb2
 test -s "$RAW"
 
-# Reuse the recoverable high-resolution source maps for runtime material
-# assignment. Texture loading is deferred until this aircraft is selected.
+# Recover source diffuse maps and convert them to bounded, metadata-stripped
+# WebP. The full-resolution JPEGs are not needed in the runtime directory.
+rm -f "$ASSET_DIR"/a380-*.jpg
 copy_texture() {
   local pattern="$1" destination="$2" source
   source="$(find "$EXTRACTED" -type f -iname "$pattern" -print -quit)"
   if [ -n "$source" ]; then
-    cp "$source" "$ASSET_DIR/$destination"
-    echo "Recovered texture $destination: $(stat -c '%s' "$source") bytes"
+    convert "$source" -auto-orient -resize '2048x2048>' -strip -define webp:method=6 -quality 78 "$ASSET_DIR/$destination"
+    test -s "$ASSET_DIR/$destination"
+    echo "Optimized texture $destination: $(stat -c '%s' "$source") → $(stat -c '%s' "$ASSET_DIR/$destination") bytes"
   else
     echo "Source texture missing: $pattern" >&2
   fi
 }
-copy_texture '*Fuselage - Copy.jpg' 'a380-fuselage.jpg'
-copy_texture '*engine*antennae engine normal.jpg' 'a380-engine.jpg'
-copy_texture '*Flaos inflight.jpg' 'a380-flaps.jpg'
-copy_texture '*Doors Inflight Doors open.jpg' 'a380-doors.jpg'
+copy_texture '*Fuselage - Copy.jpg' 'a380-fuselage.webp'
+copy_texture '*engine*antennae engine normal.jpg' 'a380-engine.webp'
+copy_texture '*Flaos inflight.jpg' 'a380-flaps.webp'
+copy_texture '*Doors Inflight Doors open.jpg' 'a380-doors.webp'
 
 # The FBX references Windows-only and partially missing external texture paths.
 # Remove unresolved texture bindings from the intermediate GLB while retaining
