@@ -282,6 +282,16 @@ export function installFlightSimulator(map,maplibregl){
         console.warn("Primary and backup Cessna GLB/legacy model loading failed; using the built-in emergency aircraft.",error);
         nextParts=createBackupCessna152();
       }
+    }else if(state.aircraftType==="airbusA380"){
+      setStatus("Preparing Airbus A380 · loading the optimised supplied FBX model…");
+      try{
+        const {loadA380}=await import("./flight-a380.mjs");
+        nextParts=await loadA380();
+      }catch(error){
+        modelLoaded=false;
+        console.warn("The supplied A380 GLB could not be loaded; switching to the four-engine procedural fallback.",error);
+        nextParts=createAircraft("airbusA380");
+      }
     }else nextParts=createAircraft(state.aircraftType);
     if(state.parts?.group){
       state.scene?.remove(state.parts.group);
@@ -297,7 +307,7 @@ export function installFlightSimulator(map,maplibregl){
       });
     }
     state.parts=nextParts;
-    state.parts.group.traverse(object=>{if(object.isMesh)object.frustumCulled=false;});
+    state.parts.group.traverse(object=>{if(object.isMesh)object.frustumCulled=state.aircraftType==="airbusA380";});
     state.scene?.add(state.parts.group);
     state.parts.group.visible=true;
     const spec=currentSpec();
@@ -322,9 +332,12 @@ export function installFlightSimulator(map,maplibregl){
     state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=0;state.fuelRemaining=100;
     state.parts.update(0,{enginePower:0,engineRunning:false,surfaces:{}});
     drawAircraftCards();updateHUD();
-    setStatus(modelLoaded
-      ?`Cessna 152 ${nextParts.modelSource || "3D"} model loaded · press I to start; W/S throttle, A/D bank, ↑/↓ pitch and ←/→ rudder.`
-      :"Emergency procedural Cessna 152 active · both supplied GLB paths and the legacy model failed to load.");
+    const readyMessage=state.aircraftType==="airbusA380"
+      ?(modelLoaded?"Airbus A380 supplied FBX model loaded · W/S throttle, A/D bank, ↑/↓ pitch, ←/→ rudder.":"A380 procedural fallback active · supplied model could not be loaded.")
+      :state.aircraftType==="cessna152"
+       ?(modelLoaded?`Cessna 152 ${nextParts.modelSource || "3D"} model loaded · press I to start; W/S throttle, A/D bank, ↑/↓ pitch and ←/→ rudder.`:"Emergency procedural Cessna 152 active · both supplied GLB paths and the legacy model failed to load.")
+       :`${currentSpec().name} ready · W/S throttle, A/D bank, ↑/↓ pitch and ←/→ rudder.`;
+    setStatus(readyMessage);
     map.triggerRepaint();
   }
   function aircraftPreviewSvg(id){
@@ -462,7 +475,8 @@ export function installFlightSimulator(map,maplibregl){
       heightAGL:Math.max(0,state.altitude+state.cgHeight-state.groundAltitude),config
     });
     const supportLoad=Math.max(0,mass*9.80665-aeroEstimate.force.y);
-    const ground=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad});
+    const gearConfig={springRate:spec.landingGearSpringRate,damperRate:spec.landingGearDamperRate,maxCompression:spec.landingGearMaxCompression};
+    const ground=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad,...gearConfig});
     const previousGround=state.onGround;
     const integrated=integrateAircraftState({velocity,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,yawRate:state.yawRate},{
       position:{x:0,y:Math.max(0,state.altitude+state.cgHeight),z:0},mass,throttle:state.engineRunning?state.enginePower:0,
@@ -477,7 +491,7 @@ export function installFlightSimulator(map,maplibregl){
     const cosine=Math.max(.12,Math.cos(radians(state.latitude)));
     state.longitude+=state.east*dt/(111320*cosine);state.longitude=((state.longitude+180)%360+360)%360-180;
     const afterSupport=Math.max(0,mass*9.80665-(result?.force.y||0));
-    let afterGround=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad:afterSupport});
+    let afterGround=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad:afterSupport,...gearConfig});
     // A fast aircraft can cross several metres between DEM samples. If a
     // wheel is already below the latest real terrain sample while near the
     // surface, recover only the penetration amount and remove downward speed.
@@ -491,7 +505,7 @@ export function installFlightSimulator(map,maplibregl){
         state.altitude=recovery.altitude;
         if(state.up<0)state.up=0;
         state.terrainPenetrationRecoveryCount=(state.terrainPenetrationRecoveryCount||0)+1;
-        afterGround=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad:afterSupport});
+        afterGround=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad:afterSupport,...gearConfig});
       }
     }
     state.cgAltitude=state.altitude+state.cgHeight;
@@ -507,7 +521,7 @@ export function installFlightSimulator(map,maplibregl){
     else if(previousGround&&!state.onGround)setStatus("Liftoff · tyre contact unloaded as aerodynamic lift exceeded the supported weight.");
     const surfaces={roll:state.rollInput,pitch:state.pitchInput,yaw:state.yawInput,steering:state.onGround?state.yawInput:0,flaps:state.flaps};
     state.wheelRotation+=state.groundSpeed*dt/.35;
-    state.parts?.update(dt,{enginePower:state.enginePower,engineRunning:state.engineRunning,rpm:state.rpm,magnetos:state.magnetos>0,fuelValve:state.fuelValve,doorOpen:state.doorOpen,navLights:state.navLights,beaconLights:state.beaconLights,strobeLights:state.strobeLights,landingLights:state.landingLights,gearDown:state.gearDown,surfaces,wheelsRotation:state.wheelRotation,time:state.time,gearCompression:state.gearCompression,gearStaticCompression:state.gearStaticCompression});
+    state.parts?.update(dt,{enginePower:state.enginePower,engineRunning:state.engineRunning,rpm:state.rpm,magnetos:state.magnetos>0,fuelValve:state.fuelValve,doorOpen:state.doorOpen,navLights:state.navLights,beaconLights:state.beaconLights,strobeLights:state.strobeLights,landingLights:state.landingLights,gearDown:state.gearDown,surfaces,wheelsRotation:state.wheelRotation,time:state.time,groundSpeed:state.groundSpeed,gearCompression:state.gearCompression,gearStaticCompression:state.gearStaticCompression});
     state.parts?.group.rotation.set(-state.pitch,state.heading,-state.bank,"YXZ");
     state.parts?.group.position.set(0,state.contactDatumOffset,0);
   }
