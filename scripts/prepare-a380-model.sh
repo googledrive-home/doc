@@ -125,7 +125,7 @@ PY
 # Lossless vertex welding followed by stronger controlled simplification keeps
 # named parts available for procedural controls while reducing raster load.
 gltf-transform weld "$CLEAN" "$WELDED"
-gltf-transform simplify "$WELDED" "$SIMPLIFIED" --ratio 0.28 --error 0.001
+gltf-transform simplify "$WELDED" "$SIMPLIFIED" --ratio 0.16 --error 0.001
 gltf-transform meshopt "$SIMPLIFIED" "$OUTPUT" --level medium
 gltf-transform inspect "$OUTPUT" | tee "$WORK_DIR/optimized-inspect.txt"
 test -s "$OUTPUT"
