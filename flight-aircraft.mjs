@@ -36,6 +36,19 @@ export const aircraftCatalog = {
     inertia: [17.25, 1.3, 18.9], propeller: false
   },
   airbusA380: airbusA380Spec,
+  f16: {
+    name: "F-16 Flight Test",
+    role: "Single-engine supersonic jet",
+    length: 15.06, wingspan: 9.96, height: 4.88, groundClearance: 0, cgHeight: 2.15,
+    mass: 9200, stallSpeed: 63, cruiseSpeed: 225, maxSpeed: 340,
+    maxThrust: 76000, wingArea: 27.87, aspectRatio: 3.55, retractableGear: true,
+    cl0: 0.20, clSlope: 4.35, clMax: 1.72, criticalAoA: 0.29, stallDropRate: 2.1,
+    cd0: 0.026, pitchAcceleration: 0.24, rollAcceleration: 0.42, yawAcceleration: 0.20,
+    maxSteeringAngle: 0.42, steeringAuthority: 0.18, noseWheelMaxAngle: 0.32,
+    landingGearSpringRate: 1200000, landingGearDamperRate: 210000,
+    landingGearMaxCompression: 0.42, inertia: [4.98, 2.44, 7.53],
+    propeller: false, engineCount: 1, contactCGZ: 0.15
+  },
   boeing737: {
     name: "Boeing 737-800",
     role: "Twin-engine airliner",
@@ -51,7 +64,8 @@ export const aircraftCatalog = {
 const paintConfigs = {
   cessna172: { base: "#e8e9e4", stripe: "#287c9c", dark: "#25343d" },
   boeing737: { base: "#f3f3ee", stripe: "#173f70", dark: "#1e2830" },
-  airbusA320: { base: "#f3f3ee", stripe: "#19527f", dark: "#1e2830" }
+  airbusA320: { base: "#f3f3ee", stripe: "#19527f", dark: "#1e2830" },
+  f16: { base: "#87918d", stripe: "#53675f", dark: "#26343a" }
 };
 
 function material(color, roughness = 0.52, metalness = 0.12, extra = {}) {
@@ -114,6 +128,14 @@ function paintTexture(type, stripeColor) {
     ctx.fillRect(0, 349, 1024, 5);
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 407, 1024, 5);
+  } else if (type === "f16") {
+    ctx.fillStyle = "#53675f";
+    ctx.fillRect(0, 112, 1024, 64);
+    ctx.fillRect(0, 292, 1024, 38);
+    ctx.fillStyle = "#aeb8b1";
+    ctx.fillRect(0, 355, 1024, 32);
+    ctx.fillStyle = "#35433f";
+    ctx.fillRect(0, 410, 1024, 22);
   } else {
     ctx.fillRect(0, 382, 1024, 44);
     ctx.fillStyle = "#aab7ad";
@@ -362,6 +384,115 @@ function makeCessna() {
   return { group: plane, propeller, engineFans: [], wheels, noseWheel: wheels[2], flaps, ailerons, elevator, rudder, gearParts };
 }
 
+
+function makeF16() {
+  const plane = new THREE.Group();
+  const cfg = paintConfigs.f16;
+  const body = material(cfg.base, .44, .24, { map: paintTexture("f16", cfg.stripe) });
+  const wing = material("#9aa39d", .52, .18);
+  const trim = material(cfg.stripe, .48, .22);
+  const dark = material("#202a2e", .82, .12);
+  const metal = material("#9ca8aa", .32, .72);
+  const rubber = material("#151a1d", .94, .02);
+  const canopy = new THREE.MeshPhysicalMaterial({
+    color: 0x83b4c4, metalness: .12, roughness: .075, transparent: true,
+    opacity: .42, clearcoat: 1, depthWrite: false, side: THREE.DoubleSide
+  });
+
+  // Narrow blended fuselage with a pointed nose, chin intake and single tailpipe.
+  const rings = [
+    [-7.53,.08,.09,1.72],[-7.1,.25,.26,1.72],[-6.35,.43,.43,1.73],
+    [-5.0,.57,.54,1.76],[-3.0,.62,.59,1.78],[-.5,.66,.63,1.79],
+    [2.1,.60,.58,1.80],[4.5,.43,.42,1.82],[6.3,.24,.25,1.84],
+    [7.2,.11,.13,1.85],[7.53,.035,.05,1.85]
+  ];
+  plane.add(new THREE.Mesh(makeFuselageGeometry(rings, 32), body));
+
+  // Single-seat bubble canopy and framed windshield.
+  const canopyMesh = new THREE.Mesh(new THREE.SphereGeometry(1,24,16), canopy);
+  canopyMesh.scale.set(.53,.43,1.22);
+  canopyMesh.position.set(0,2.36,2.12);
+  plane.add(canopyMesh);
+  addBox(plane,metal,.045,.52,.06,0,2.23,3.05);
+  addBox(plane,dark,1.42,.55,1.06,0,1.03,3.72);
+  addBox(plane,trim,1.18,.055,.11,0,1.32,4.04);
+
+  // Swept delta-like wing planform and independent hinged surfaces.
+  addPlanform(plane,[
+    [-4.98,-1.8],[-4.55,-.45],[-1.0,3.28],[1.0,3.28],
+    [4.55,-.45],[4.98,-1.8],[4.40,-2.65],[1.18,-1.28],
+    [-1.18,-1.28],[-4.40,-2.65]
+  ],.17,1.74,wing);
+  const flaps=[],ailerons=[];
+  for(const side of [-1,1]){
+    const flap=new THREE.Group();
+    flap.position.set(side*1.9,1.82,-1.28);
+    plane.add(flap);
+    addBox(flap,trim,2.15,.075,1.02,0,0,-.48);
+    flaps.push(flap);
+
+    const aileron=new THREE.Group();
+    aileron.position.set(side*3.65,1.82,-1.72);
+    plane.add(aileron);
+    addBox(aileron,trim,1.55,.075,.86,0,0,-.4);
+    ailerons.push({pivot:aileron,side});
+  }
+
+  // All-moving tailplanes, vertical fin and rudder.
+  const elevator=new THREE.Group();
+  elevator.position.set(0,1.92,-5.7);
+  plane.add(elevator);
+  addPlanform(elevator,[
+    [-2.28,0],[-1.83,.62],[1.83,.62],[2.28,0],
+    [2.28,-1.15],[-2.28,-1.15]
+  ],.12,0,wing);
+  addBox(plane,body,.18,2.42,2.18,0,3.05,-6.18);
+  const rudder=new THREE.Group();
+  rudder.position.set(0,4.0,-7.12);
+  plane.add(rudder);
+  addBox(rudder,trim,.1,1.52,.72,0,0,.1);
+
+  // Single-engine nozzle and non-combat afterburner flame visual.
+  addCylinder(plane,.48,.54,1.0,28,metal,0,1.78,-7.02,"z");
+  const exhaustFan=new THREE.Group();
+  exhaustFan.position.set(0,1.78,-6.98);
+  plane.add(exhaustFan);
+  for(let i=0;i<12;i++){
+    const blade=addBox(exhaustFan,metal,.085,.62,.07,
+      Math.cos(i*Math.PI/6)*.23,Math.sin(i*Math.PI/6)*.23,0);
+    blade.rotation.z=i*Math.PI/6;
+  }
+  const afterburnerMaterial=new THREE.MeshBasicMaterial({
+    color:0xff9d4d,transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide
+  });
+  const afterburner=new THREE.Mesh(new THREE.ConeGeometry(.31,1.65,18),afterburnerMaterial);
+  afterburner.rotation.x=-Math.PI/2;
+  afterburner.position.set(0,1.78,-7.82);
+  afterburner.visible=false;
+  plane.add(afterburner);
+
+  // Retractable tricycle landing gear; no stores or weapon systems are fitted.
+  const gearParts=[];
+  const wheels=[
+    addWheel(plane,-1.08,-1.31,-.62,.34,rubber,metal,gearParts),
+    addWheel(plane,1.08,-1.31,-.62,.34,rubber,metal,gearParts),
+    addWheel(plane,0,-1.26,4.35,.25,rubber,metal,gearParts)
+  ];
+  const noseWheels=[wheels[2]];
+
+  // Navigation lamps and aerials only.
+  for(const side of [-1,1]){
+    const light=new THREE.Mesh(new THREE.SphereGeometry(.065,10,7),
+      new THREE.MeshBasicMaterial({color:side<0?0xff3433:0x28e57c}));
+    light.position.set(side*4.82,1.91,-1.9);
+    plane.add(light);
+  }
+  addCylinder(plane,.018,.018,.4,6,metal,0,2.62,-5.5,"y");
+
+  return {group:plane,propeller:null,engineFans:[exhaustFan],wheels,noseWheels,
+    flaps,ailerons,elevator,rudder,gearParts,afterburner};
+}
+
 function makeAirliner(type = "boeing737") {
   const plane = new THREE.Group();
   const cfg = paintConfigs.boeing737;
@@ -513,6 +644,7 @@ export function createAircraft(type = "cessna172") {
   const key = aircraftCatalog[type] ? type : "cessna172";
   let parts;
   if (key === "cessna172" || key === "cessna152") parts = makeCessna();
+  else if (key === "f16") parts = makeF16();
   else if (key === "boeing737" || key === "airbusA320" || key === "airbusA380") parts = makeAirliner(key);
   else parts = makeAirliner("boeing737");
 
