@@ -7,6 +7,7 @@ WORK_DIR="${RUNNER_TEMP:-/tmp}/a380-import"
 ARCHIVE="$WORK_DIR/A-380.rar"
 EXTRACTED="$WORK_DIR/extracted"
 RAW="$WORK_DIR/a380-source.glb"
+CLEAN="$WORK_DIR/a380-clean.glb"
 WELDED="$WORK_DIR/a380-welded.glb"
 SIMPLIFIED="$WORK_DIR/a380-simplified.glb"
 OUTPUT="$ROOT/assets/aircraft/a380/a380.glb"
@@ -56,14 +57,73 @@ copy_texture() {
   fi
 }
 copy_texture '*Fuselage - Copy.jpg' 'a380-fuselage.jpg'
-copy_texture '*engine*antennae engine. cone.jpg' 'a380-engine.jpg'
+copy_texture '*engine*antennae engine normal.jpg' 'a380-engine.jpg'
 copy_texture '*Flaos inflight.jpg' 'a380-flaps.jpg'
 copy_texture '*Doors Inflight Doors open.jpg' 'a380-doors.jpg'
 
-# Lossless vertex welding followed by controlled mesh simplification keeps
-# the named parts available for procedural control-surface and gear animation.
-gltf-transform weld "$RAW" "$WELDED"
-gltf-transform simplify "$WELDED" "$SIMPLIFIED" --ratio 0.62 --error 0.001
+# The FBX references Windows-only and partially missing external texture paths.
+# Remove unresolved texture bindings from the intermediate GLB while retaining
+# all mesh data and material colours; recovered diffuse textures are applied
+# selectively by the runtime loader.
+python3 - "$RAW" "$CLEAN" <<'PY'
+import json, struct, sys
+source, target = sys.argv[1:3]
+data = open(source, "rb").read()
+magic, version, total = struct.unpack_from("<III", data, 0)
+if magic != 0x46546C67 or version != 2 or total != len(data):
+    raise SystemExit("Invalid source GLB header")
+offset = 12
+chunks = []
+while offset < len(data):
+    length, kind = struct.unpack_from("<II", data, offset)
+    chunk = data[offset + 8:offset + 8 + length]
+    if len(chunk) != length:
+        raise SystemExit("Truncated GLB chunk")
+    chunks.append((kind, chunk))
+    offset += 8 + length
+json_chunk = next((chunk for kind, chunk in chunks if kind == 0x4E4F534A), None)
+if json_chunk is None:
+    raise SystemExit("GLB JSON chunk missing")
+document = json.loads(json_chunk.decode("utf-8").rstrip(" \x00"))
+document.pop("images", None)
+document.pop("textures", None)
+for material in document.get("materials", []):
+    pbr = material.get("pbrMetallicRoughness", {})
+    for key in ("baseColorTexture", "metallicRoughnessTexture"):
+        pbr.pop(key, None)
+    material.pop("normalTexture", None)
+    material.pop("occlusionTexture", None)
+    material.pop("emissiveTexture", None)
+    def remove_texture_refs(value):
+        if isinstance(value, dict):
+            for key in list(value):
+                if key.lower().endswith("texture"):
+                    value.pop(key, None)
+                else:
+                    remove_texture_refs(value[key])
+        elif isinstance(value, list):
+            for item in value:
+                remove_texture_refs(item)
+    remove_texture_refs(material.get("extensions", {}))
+document.pop("extensionsUsed", None)
+document.pop("extensionsRequired", None)
+encoded = json.dumps(document, separators=(",", ":")).encode("utf-8")
+encoded += b" " * ((4 - len(encoded) % 4) % 4)
+output = bytearray(struct.pack("<III", magic, version, 12 + 8 + len(encoded)))
+output += struct.pack("<II", len(encoded), 0x4E4F534A) + encoded
+for kind, chunk in chunks:
+    if kind == 0x4E4F534A:
+        continue
+    output += struct.pack("<II", len(chunk), kind) + chunk
+struct.pack_into("<I", output, 8, len(output))
+open(target, "wb").write(output)
+print("Removed broken external texture references; retained source meshes/material colours.")
+PY
+
+# Lossless vertex welding followed by stronger controlled simplification keeps
+# named parts available for procedural controls while reducing raster load.
+gltf-transform weld "$CLEAN" "$WELDED"
+gltf-transform simplify "$WELDED" "$SIMPLIFIED" --ratio 0.28 --error 0.001
 gltf-transform meshopt "$SIMPLIFIED" "$OUTPUT" --level medium
 gltf-transform inspect "$OUTPUT" | tee "$WORK_DIR/optimized-inspect.txt"
 test -s "$OUTPUT"
