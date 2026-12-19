@@ -523,7 +523,7 @@ export function createAircraft(type = "cessna172") {
   const key = aircraftCatalog[type] ? type : "cessna172";
   let parts;
   if (key === "cessna172" || key === "cessna152") parts = makeCessna();
-  else if (key === "boeing737" || key === "airbusA320") parts = makeAirliner(key);
+  else if (key === "boeing737" || key === "airbusA320" || key === "airbusA380") parts = makeAirliner(key);
   else parts = makeAirliner("boeing737");
 
   parts.group.name = key;
