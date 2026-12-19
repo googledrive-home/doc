@@ -322,8 +322,11 @@ export function installFlightSimulator(map,maplibregl){
     state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=0;state.fuelRemaining=100;
     state.parts.update(0,{enginePower:0,engineRunning:false,surfaces:{}});
     drawAircraftCards();updateHUD();
+    const aircraftReadyMessage=state.aircraftType==="cessna152"
+      ?`Cessna 152 ${nextParts.modelSource || "3D"} model loaded`
+      :`${spec.name} procedural 3D model loaded`;
     setStatus(modelLoaded
-      ?`Cessna 152 ${nextParts.modelSource || "3D"} model loaded · press I to start; W/S throttle, A/D bank, ↑/↓ pitch and ←/→ rudder.`
+      ?`${aircraftReadyMessage} · press I to start; W/S throttle, A/D bank, ↑/↓ pitch and ←/→ rudder.`
       :"Emergency procedural Cessna 152 active · both supplied GLB paths and the legacy model failed to load.");
     map.triggerRepaint();
   }
@@ -1167,18 +1170,17 @@ export function installFlightSimulator(map,maplibregl){
 
   function animationLoop(now){
     if(!isRunning)return;
-    raf=requestAnimationFrame(animationLoop);
-    // Preserve simulation time on slower devices. Discarding every frame
-    // interval above 50 ms made throttle, control response and flight physics
-    // run far slower than real time whenever rendering dipped below 20 FPS.
-    // Catch up with bounded fixed steps; a long background-tab pause is still
-    // capped so the browser cannot be trapped in an unbounded physics loop.
+    // Schedule exactly one callback per frame. The previous hidden-tab branch
+    // queued a second callback after the unconditional one above, allowing
+    // duplicate simulation loops to accumulate while a tab was backgrounded.
     if(document.hidden){
       lastFrame=now;
       accumulator=0;
       raf=requestAnimationFrame(animationLoop);
       return;
     }
+    // Preserve simulation time on slower devices. Catch up with bounded fixed
+    // steps; a long background pause is capped to avoid an unbounded loop.
     const elapsed=Math.min(.2,Math.max(0,(now-lastFrame)/1000));
     lastFrame=now;
     accumulator+=elapsed;
@@ -1190,12 +1192,11 @@ export function installFlightSimulator(map,maplibregl){
       steps++;
     }
     // Keep fixed-step physics at 60 Hz, but cap forced map redraws to 40 Hz.
-    // Camera/tile interactions still request their own MapLibre repaint.
     if(steps>0 && now-lastMapTriggerAt>=1000/40){
       map.triggerRepaint();
       lastMapTriggerAt=now;
     }
-    // The radar map is created only while its panel is visible.
+    raf=requestAnimationFrame(animationLoop);
   }
 
   // The main map remains the existing MapLibre Earth. This layer draws the
