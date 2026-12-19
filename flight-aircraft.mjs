@@ -1,4 +1,5 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
+import { airbusA380Spec } from "./flight-aircraft-specs.mjs";
 
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 
@@ -34,17 +35,7 @@ export const aircraftCatalog = {
     cd0: 0.024, pitchAcceleration: 0.16, rollAcceleration: 0.12, yawAcceleration: 0.06,
     inertia: [17.25, 1.3, 18.9], propeller: false
   },
-  airbusA380: {
-    name: "Airbus A380",
-    role: "Four-engine superjumbo",
-    length: 72.72, wingspan: 79.75, height: 24.09, groundClearance: 0, cgHeight: 11.8,
-    mass: 575000, stallSpeed: 72, cruiseSpeed: 250, maxSpeed: 285,
-    maxThrust: 1244000, wingArea: 845, aspectRatio: 7.5, retractableGear: true,
-    cl0: 0.34, clSlope: 4.55, clMax: 1.9, criticalAoA: 0.22, stallDropRate: 1.9,
-    cd0: 0.022, pitchAcceleration: 0.105, rollAcceleration: 0.055, yawAcceleration: 0.035,
-    maxSteeringAngle: 0.34, steeringAuthority: 0.14, noseWheelMaxAngle: 0.34,
-    landingGearSpringRate: 3000000, landingGearDamperRate: 480000, landingGearMaxCompression: 0.65,
-    inertia: [39.875, 12.045, 36.36], propeller: false, engineCount: 4
+  airbusA380: airbusA380Spec,
   },
   boeing737: {
     name: "Boeing 737-800",
