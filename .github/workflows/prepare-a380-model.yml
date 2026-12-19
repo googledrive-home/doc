@@ -7,6 +7,12 @@ on:
       - ".github/workflows/prepare-a380-model.yml"
       - "scripts/prepare-a380-model.sh"
       - "assets/AirplaneModel/A-380.rar.part*"
+  push:
+    branches: [feature/a380-flight-terrain-performance]
+    paths:
+      - ".github/workflows/prepare-a380-model.yml"
+      - "scripts/prepare-a380-model.sh"
+      - "assets/AirplaneModel/A-380.rar.part*"
 
 permissions:
   contents: write
@@ -19,8 +25,8 @@ jobs:
       - name: Check out feature branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.ref }}
-          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           fetch-depth: 0
 
       - name: Install archive and model conversion tools
@@ -35,8 +41,8 @@ jobs:
       - name: Commit converted model to the feature branch
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
-          REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          BRANCH_NAME: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
