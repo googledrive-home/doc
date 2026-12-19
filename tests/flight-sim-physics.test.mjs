@@ -47,6 +47,66 @@ function input(overrides={}) {
  };
 }
 
+test("A380 aircraft uses four engines, a double-deck mesh and retractable gear",async()=>{
+ const aircraft=await readFile(new URL("../flight-aircraft.mjs",import.meta.url),"utf8");
+ const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
+ assert.match(aircraft,/a380:\s*\{[\s\S]*?length:\s*72\.72,[\s\S]*?wingspan:\s*79\.75,[\s\S]*?mass:\s*575000/);
+ assert.match(aircraft,/function makeA380\(\)/);
+ assert.match(aircraft,/for\(const span of \[12\.8,26\.2\]\)/);
+ assert.match(aircraft,/gearRetractGroup:landingGear/);
+ assert.match(aircraft,/gearRetractDistance:6\.4/);
+ assert.match(runtime,/id:"a380",name:"Airbus A380-800"/);
+ assert.match(runtime,/const contactSpringRate=spec\.retractableGear/);
+});
+
+test("A380 suspension can support its static weight without bottoming out",()=>{
+ const mass=575000,wheelCount=22;
+ const springRate=mass*9.80665/(wheelCount*.16);
+ const damperRate=2*Math.sqrt(springRate*(mass/wheelCount))*.82;
+ const contactPoints=Array.from({length:wheelCount},(_,index)=>({
+  x:index%2?1:-1,y:.58,z:-8+Math.floor(index/2)*.7,radius:.58
+ }));
+ const result=solveLandingGearContact({
+  contactPoints,groundAltitudes:Array(wheelCount).fill(250),
+  mass,altitude:250,groundAltitude:250,velocity:{x:0,y:0,z:0},
+  pitch:0,bank:0,heading:0,pitchRate:0,bankRate:0,verticalSpeed:0,
+  parkingBrake:true,dt:1/60,supportLoad:mass*9.80665,
+  springRate,damperRate,maxCompression:.24
+ });
+ assert.equal(result.loads.length,wheelCount);
+ assert.ok(result.onGround);
+ assert.ok(result.normalForce>mass*9.80665*.95);
+ assert.ok(result.compression.every(value=>value>0&&value<.24));
+});
+
+test("A380 flight forces remain finite and produce four-engine thrust",()=>{
+ const result=computeAircraftForces(input({
+  position:{x:0,y:10000,z:0},velocity:{x:0,y:0,z:90},
+  mass:575000,throttle:1,onGround:false,
+  config:{
+   stallSpeed:70,criticalAoA:.22,wingArea:845,aspectRatio:7.53,
+   cl0:.25,clSlope:5,clMax:1.9,maxThrust:1220000,cd0:.022,
+   pitchAcceleration:.045,rollAcceleration:.035,yawAcceleration:.024,
+   halfX:38.5,halfY:7,halfZ:36.4,propeller:false
+  }
+ }));
+ assert.ok(Number.isFinite(result.force.x+result.force.y+result.force.z));
+ assert.ok(result.thrust>1_000_000);
+ assert.ok(result.lift>0);
+});
+
+test("terrain DEM requests are snapshot-scoped, cached, cancellable and never fall back to zero height",async()=>{
+ const page=await readFile(new URL("../flight-sim.html",import.meta.url),"utf8");
+ assert.match(page,/captureTerrainSnapshot\(\)/);
+ assert.match(page,/terrainSnapshots\.set\(epoch, snapshot\)/);
+ assert.match(page,/proximity-dem:\/\/\{z\}\/\{x\}\/\{y\}\.png\?e=/);
+ assert.match(page,/function rememberBounded\(cache, key, value, limit\)/);
+ assert.match(page,/signal\n\s*\}\);/);
+ assert.match(page,/fallbackTerrainElevation\(snapshot, z\)/);
+ assert.match(page,/Never substitute zero metres for a failed tile/);
+ assert.doesNotMatch(page,/makeFlatDemTile\(0\)\.slice\(0\)/);
+});
+
 test("Cessna 152 tuning adds thrust and a more forgiving stall margin",async()=>{
  const source=await readFile(new URL("../flight-aircraft.mjs",import.meta.url),"utf8");
  const block=source.match(/cessna152:\s*\{([\s\S]*?)\n  \},/);
