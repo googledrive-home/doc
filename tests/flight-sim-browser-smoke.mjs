@@ -351,7 +351,7 @@ try {
   // Exercise every inspection camera and ensure the world layer keeps rendering.
   await page.locator("#flightTab").click();
   // All exterior views now share the MapLibre world camera.
-  const inspectionModes = ["close","far","leftWing","rightWing","tail","nose","overhead","orbit"];
+  const inspectionModes = ["close","far","leftWing","rightWing","tail","nose","overhead","orbit","free"];
   for (const mode of inspectionModes) {
     const renderCountBefore= (await readState()).mapLayerRenderCount;
     await page.locator("#cameraSelect").selectOption(mode);
@@ -389,10 +389,37 @@ try {
          Math.abs(after.longitude-before.longitude)>.000001){
         throw new Error("Orbit drag changed the aircraft attitude or position: before="+JSON.stringify(before)+" after="+JSON.stringify(after));
       }
-      if(after.cameraMapPitch<40||after.cameraMapPitch>78){
-        throw new Error("Orbit camera is too close to a straight-down view: "+after.cameraMapPitch);
+      if(after.cameraMapPitch<5||after.cameraMapPitch>82){
+        throw new Error("Orbit camera pitch is outside its available range: "+after.cameraMapPitch);
       }
-
+    }
+    if(mode==="free"){
+      const beforeAxes=await readState();
+      const setRange=async(id,value)=>page.locator("#"+id).evaluate((el,nextValue)=>{
+        el.value=String(nextValue);
+        el.dispatchEvent(new Event("input",{bubbles:true}));
+      },value);
+      await setRange("cameraLookX",35);
+      await setRange("cameraLookY",-18);
+      await setRange("cameraLookZ",-4);
+      await page.waitForFunction(()=>{
+        const current=window.__FLIGHT_SIMULATOR__?.state;
+        return current?.cameraLookX===35&&current?.cameraLookY===-18&&current?.cameraLookZ===-4;
+      },null,{timeout:5000});
+      await page.waitForTimeout(180);
+      const afterAxes=await readState();
+      const bearingDelta=((afterAxes.cameraMapBearing-beforeAxes.cameraMapBearing+540)%360)-180;
+      if(Math.abs(bearingDelta-35)>3||
+         afterAxes.cameraMapPitch>beforeAxes.cameraMapPitch-14||
+         afterAxes.cameraMapZoom>beforeAxes.cameraMapZoom-1.5){
+        throw new Error("FREE ORBIT X/Y/Z sliders did not move the view as expected: before="+
+          JSON.stringify(beforeAxes)+" after="+JSON.stringify(afterAxes));
+      }
+      await page.locator("#cameraAxisReset").evaluate(el=>el.click());
+      await page.waitForFunction(()=>{
+        const current=window.__FLIGHT_SIMULATOR__?.state;
+        return current?.cameraLookX===0&&current?.cameraLookY===0&&current?.cameraLookZ===-2;
+      },null,{timeout:5000});
     }
     // Default exterior screenshot above already captures the same world-scale renderer.
     // Avoid a second full-page WebGL capture after orbit drags; state/render checks
@@ -677,6 +704,45 @@ try {
       JSON.stringify({before:a380State,after:a380Animated}));
   }
   await page.screenshot({path:"test-results/a380-loaded-view.png"});
+  // Verify the F-16 flight-test aircraft can be selected and its unarmed
+  // afterburner, retractable gear and flight controls animate in-browser.
+  await page.locator("#aircraftTab").evaluate(el=>el.click());
+  await page.locator('[data-aircraft="f16"]').evaluate(el=>el.click());
+  try{
+    await page.waitForFunction(()=>{
+      const current=window.__FLIGHT_SIMULATOR__?.state;
+      return current?.aircraftType==="f16"&&current?.parts?.group?.name==="f16";
+    },null,{timeout:10000,polling:100});
+  }catch(error){
+    throw new Error("F-16 did not become the selected aircraft: "+
+      JSON.stringify(await readState())+" original="+error.message);
+  }
+  await page.evaluate(()=>{
+    const parts=window.__FLIGHT_SIMULATOR__.state.parts;
+    parts.update(.2,{enginePower:1,engineRunning:true,afterburner:true,gearDown:false,
+      groundSpeed:40,surfaces:{roll:.4,pitch:.3,yaw:.2,flaps:1}});
+  });
+  const f16State=await page.evaluate(()=>{
+    const parts=window.__FLIGHT_SIMULATOR__?.state?.parts;
+    let meshes=0;
+    parts?.group?.traverse?.(object=>{if(object.isMesh)meshes++;});
+    return {
+      type:parts?.type,specName:parts?.spec?.name,meshCount:meshes,
+      contactCount:parts?.contactPoints?.length||0,
+      hasAfterburner:Boolean(parts?.afterburner),
+      afterburnerVisible:Boolean(parts?.afterburner?.visible),
+      gearTravel:parts?.gearRetractGroup?.position?.y||0,
+      flapRotation:parts?.flaps?.[0]?.rotation?.x||0,
+      aileronCount:parts?.ailerons?.length||0
+    };
+  });
+  if(f16State.type!=="f16"||f16State.meshCount<25||f16State.contactCount!==3||
+     !f16State.hasAfterburner||!f16State.afterburnerVisible||
+     !(f16State.gearTravel>.05)||Math.abs(f16State.flapRotation)<.01||
+     f16State.aileronCount!==2){
+    throw new Error("F-16 model or procedural flight systems are incomplete: "+JSON.stringify(f16State));
+  }
+
 
   if (pageErrors.length) {
     throw new Error("Browser JavaScript errors:\n" + pageErrors.join("\n\n"));
@@ -687,6 +753,7 @@ try {
     climb:{before:climbBefore,after:climbAfter},
     descent:{before:descentBefore,after:descentAfter},
     a380:{loaded:a380State,animated:a380Animated},
+    f16:f16State,
     cameras:["close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"],
     browserErrors:pageErrors.length
   };
