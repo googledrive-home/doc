@@ -14,7 +14,8 @@ const $=id=>document.getElementById(id);
 const AIRCRAFT=[
   {id:"cessna152",name:"Cessna 152",role:"Two-seat trainer",detail:"Supplied 3D model · high wing · interactive cockpit"},
   {id:"boeing737",name:"Boeing 737-800",role:"Passenger jet",detail:"Twin-engine · swept wing · retractable landing gear"},
-  {id:"airbusA320",name:"Airbus A320",role:"Passenger jet",detail:"Twin-engine · fly-by-wire · retractable landing gear"}
+  {id:"airbusA320",name:"Airbus A320",role:"Passenger jet",detail:"Twin-engine · fly-by-wire · retractable landing gear"},
+  {id:"a380",name:"Airbus A380-800",role:"Four-engine superjumbo",detail:"Double deck · four turbofans · 22-wheel retractable gear"}
 ];
 
 export function installFlightSimulator(map,maplibregl){
@@ -328,10 +329,14 @@ export function installFlightSimulator(map,maplibregl){
   }
   function aircraftPreviewSvg(id){
     const cessna=id==="cessna152";
+    const a380=id==="a380";
     const body=cessna
       ? '<path d="M148 8 C153 8 156 16 158 31 L163 91 L155 104 L145 104 L137 91 L142 31 C144 16 145 8 148 8Z"/><path d="M18 49 L124 42 L140 39 L145 45 L141 59 L124 57 L18 56Z"/><path d="M278 49 L172 42 L156 39 L151 45 L155 59 L172 57 L278 56Z"/><path d="M126 88 L145 83 L151 83 L170 88 L174 95 L151 92 L128 95Z"/>'
+      : a380
+      ? '<path d="M148 4 C155 4 159 18 160 37 L165 83 L160 101 L136 101 L131 83 L136 37 C138 18 142 4 148 4Z"/><path d="M143 42 L13 76 L8 85 L17 90 L143 62 L153 62 L279 90 L288 85 L283 76 L155 42Z"/><path d="M139 83 L68 103 L63 109 L74 111 L147 96 L153 96 L222 111 L233 109 L228 103 L157 83Z"/>'
       : '<path d="M148 5 C154 5 158 19 160 39 L170 87 L162 101 L134 101 L126 87 L136 39 C138 19 142 5 148 5Z"/><path d="M145 43 L23 76 L16 84 L25 90 L143 63 L153 63 L271 90 L280 84 L273 76 L155 43Z"/><path d="M137 80 L87 99 L83 105 L91 109 L147 94 L153 94 L209 109 L217 105 L213 99 L159 80Z"/>';
-    return '<svg viewBox="0 0 296 116" role="img" aria-label="'+(cessna?'Cessna 152 top view':'Twin-engine jet top view')+'" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="aircraft-metal" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f3f7f8"/><stop offset=".48" stop-color="#91aebd"/><stop offset="1" stop-color="#344d5b"/></linearGradient></defs><g fill="url(#aircraft-metal)" stroke="#d4e3e9" stroke-width="1.4" stroke-linejoin="round">'+body+'</g><g fill="#65d6eb" opacity=".9"><path d="M144 21 L152 21 L151 38 L145 38Z"/><path d="M136 53 L94 62 L81 65 L87 68 L138 60Z"/><path d="M160 53 L202 62 L215 65 L209 68 L158 60Z"/></g><path d="M148 8 L148 104" stroke="#193442" stroke-width="1.2" opacity=".7"/></svg>';
+    const engines=a380?'<g fill="#657d8b" stroke="#d4e3e9" stroke-width="1.2"><ellipse cx="91" cy="69" rx="5" ry="9"/><ellipse cx="110" cy="64" rx="5" ry="9"/><ellipse cx="186" cy="64" rx="5" ry="9"/><ellipse cx="205" cy="69" rx="5" ry="9"/></g>':'';
+    return '<svg viewBox="0 0 296 116" role="img" aria-label="'+(cessna?'Cessna 152 top view':a380?'Airbus A380 top view':'Twin-engine jet top view')+'" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="aircraft-metal" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f3f7f8"/><stop offset=".48" stop-color="#91aebd"/><stop offset="1" stop-color="#344d5b"/></linearGradient></defs><g fill="url(#aircraft-metal)" stroke="#d4e3e9" stroke-width="1.4" stroke-linejoin="round">'+body+'</g><g fill="#65d6eb" opacity=".9"><path d="M144 21 L152 21 L151 38 L145 38Z"/><path d="M136 53 L94 62 L81 65 L87 68 L138 60Z"/><path d="M160 53 L202 62 L215 65 L209 68 L158 60Z"/></g>'+engines+'<path d="M148 8 L148 104" stroke="#193442" stroke-width="1.2" opacity=".7"/></svg>';
   }
   function drawAircraftCards(){
     const root=$("aircraftCards");
@@ -460,7 +465,15 @@ export function installFlightSimulator(map,maplibregl){
       heightAGL:Math.max(0,state.altitude+state.cgHeight-state.groundAltitude),config
     });
     const supportLoad=Math.max(0,mass*9.80665-aeroEstimate.force.y);
-    const ground=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad});
+    // Scale oleo stiffness and damping with aircraft mass and wheel count.
+    // The trainer default is far too soft for 65 t jets and especially the
+    // 575 t A380; its landing gear otherwise bottoms out and appears to sink.
+    const wheelCount=Math.max(1,contactPoints.length);
+    const contactSpringRate=spec.retractableGear
+      ?clamp(mass*9.80665/(wheelCount*.16),185000,2500000):undefined;
+    const contactDamperRate=spec.retractableGear
+      ?2*Math.sqrt(contactSpringRate*(mass/wheelCount))*.82:undefined;
+    const ground=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad,springRate:contactSpringRate,damperRate:contactDamperRate});
     const previousGround=state.onGround;
     const integrated=integrateAircraftState({velocity,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,yawRate:state.yawRate},{
       position:{x:0,y:Math.max(0,state.altitude+state.cgHeight),z:0},mass,throttle:state.engineRunning?state.enginePower:0,
