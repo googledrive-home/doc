@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { computeAircraftForces, integrateAircraftState, getAircraftAxes } from "../games/open-world/flight-physics.mjs";
-import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum, createTricycleContactPoints, createCessna152ContactGeometry } from "../games/open-world/flight-ground.mjs";
+import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum, resolveTerrainPenetration, createTricycleContactPoints, createCessna152ContactGeometry } from "../games/open-world/flight-ground.mjs";
 import { createWorldFollowCameraOptions } from "../games/open-world/camera-rig.mjs";
 
 const config = {
@@ -310,6 +310,43 @@ test("static gear moments remain zero at every heading",()=>{
   assert.ok(Math.abs(contact.moments.pitch)<1e-5,"parked pitch moment should not depend on compass heading");
   assert.ok(Math.abs(contact.moments.roll)<1e-5,"parked roll moment should not depend on compass heading");
  }
+});
+
+test("terrain penetration recovery raises only a wheel set that is below its sampled ground",()=>{
+ const points=[
+  {x:-2,y:.8,z:-5,radius:.8},
+  {x:2,y:.8,z:-5,radius:.8},
+  {x:0,y:.9,z:8,radius:.9}
+ ];
+ const safe=resolveTerrainPenetration({
+  altitude:500.2,groundAltitude:500,contactPoints:points,
+  groundAltitudes:[500,500,500]
+ });
+ assert.equal(safe.corrected,false);
+ assert.equal(safe.altitude,500.2);
+ const buried=resolveTerrainPenetration({
+  altitude:498.5,groundAltitude:500,contactPoints:points,
+  groundAltitudes:[500,500,500]
+ });
+ assert.equal(buried.corrected,true);
+ assert.ok(Math.abs(buried.altitude-500.04)<1e-9);
+ assert.ok(buried.correction>1.5);
+});
+
+test("terrain penetration recovery respects per-wheel elevations and aircraft attitude",()=>{
+ const points=[
+  {x:-2,y:.8,z:-5,radius:.8},
+  {x:2,y:.8,z:-5,radius:.8},
+  {x:0,y:.9,z:8,radius:.9}
+ ];
+ const recovery=resolveTerrainPenetration({
+  altitude:500,groundAltitude:500,contactPoints:points,
+  groundAltitudes:[499,502,500],pitch:.04,bank:.02,heading:.7
+ });
+ assert.equal(recovery.corrected,true);
+ assert.ok(recovery.requiredAltitude>501.9,
+  "the highest terrain sample beneath any wheel must protect that wheel");
+ assert.ok(recovery.altitude>=recovery.requiredAltitude);
 });
 
 test("per-wheel terrain elevations produce independent wheel gaps",()=>{
