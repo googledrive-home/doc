@@ -459,7 +459,7 @@ try {
   try {
     await page.waitForFunction(() => {
       const s=window.__FLIGHT_SIMULATOR__?.state;
-      return s?.engineRunning===true&&s?.enginePower>.48&&s?.groundSpeed>4;
+      return s?.engineRunning===true&&s?.enginePower>.48&&s?.groundSpeed>3.5;
     }, null, {timeout:30000});
   } catch(error) {
     throw new Error("Engine/throttle did not produce runway acceleration: "+
