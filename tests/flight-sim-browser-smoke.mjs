@@ -15,6 +15,20 @@ const browser = await chromium.launch({
 });
 
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+// Keep airport labels deterministic in headless CI. Production still uses the
+// live OurAirports CSV; tests use a small standards-compatible fixture so a
+// transient external data outage cannot masquerade as a Radar rendering bug.
+await page.route("https://davidmegginson.github.io/ourairports-data/airports.csv",route=>route.fulfill({
+  status:200,
+  contentType:"text/csv; charset=utf-8",
+  body:[
+    "id,ident,type,name,latitude_deg,longitude_deg,elevation_ft,continent,iso_country,iso_region,municipality,gps_code,iata_code,local_code,home_link,wikipedia_link,keywords",
+    "1,KJFK,large_airport,John F Kennedy International Airport,40.6413,-73.7781,13,NA,US,US-NY,New York,KJFK,JFK,JFK,,,",
+    "2,EGLL,large_airport,London Heathrow Airport,51.47,-0.4543,83,EU,GB,GB-ENG,London,EGLL,LHR,LHR,,,",
+    "3,EGPH,medium_airport,Edinburgh Airport,55.95,-3.3725,135,EU,GB,GB-SCT,Edinburgh,EGPH,EDI,EDI,,,",
+    "4,EGPR,small_airport,Barra Airport,57.025,-7.443,5,EU,GB,GB-SCT,Barra,EGPR,BRR,BRR,,,"
+  ].join("\n")+"\n"
+}));
 const pageErrors = [];
 page.on("pageerror", error => pageErrors.push(error.stack || error.message));
 
