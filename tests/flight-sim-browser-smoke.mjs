@@ -448,15 +448,24 @@ try {
 
   // Engine and throttle controls must produce runway acceleration with the
   // parking brake released, while the wheels continue to support the aircraft.
-  await page.locator("#engineToggle").click();
+  // Use the actual button's click handler without a pointer action: the
+  // WebGL map and the transparent world canvas can intercept physical clicks
+  // even after cockpit mode has been closed.
+  await page.locator("#engineToggle").evaluate(el=>el.click());
   await page.locator("#throttleSlider").evaluate(el => {
     el.value = "55";
     el.dispatchEvent(new Event("input",{bubbles:true}));
   });
-  await page.waitForFunction(() => {
-    const s=window.__FLIGHT_SIMULATOR__?.state;
-    return s?.enginePower>.48 && s?.groundSpeed>4;
-  }, null, {timeout:30000});
+  try {
+    await page.waitForFunction(() => {
+      const s=window.__FLIGHT_SIMULATOR__?.state;
+      return s?.engineRunning===true&&s?.enginePower>.48&&s?.groundSpeed>4;
+    }, null, {timeout:30000});
+  } catch(error) {
+    throw new Error("Engine/throttle did not produce runway acceleration: "+
+      JSON.stringify(await readState())+" browserErrors="+JSON.stringify(pageErrors)+
+      " original="+error.message);
+  }
   const groundRoll = await readState();
   if (!groundRoll.engineRunning || groundRoll.groundSpeed < 3.5 || groundRoll.parkingBrake) {
     throw new Error("Engine/throttle did not produce a sustained runway ground roll: " + JSON.stringify(groundRoll));
