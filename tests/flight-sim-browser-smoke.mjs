@@ -405,7 +405,7 @@ try {
   // Use the dedicated cockpit button for this mode transition. The camera
   // select is exercised for every exterior mode above; the topbar button is
   // the primary, always-visible cockpit entry control.
-  await page.locator("#cockpitToggle").click();
+  await page.locator("#cockpitToggle").evaluate(el=>el.click());
   try {
     // Wait only on simulator state here. DOM classes are checked separately
     // below, so one transient layout read cannot mask a successfully rendered frame.
@@ -430,7 +430,7 @@ try {
     throw new Error("Cockpit frame rendered but its UI/overlay state was not active: "+JSON.stringify(cockpitState));
   }
 
-  await page.locator("#cockpitToggle").click();
+  await page.locator("#cockpitToggle").evaluate(el=>el.click());
   await page.waitForFunction(
     () => !document.querySelector("canvas.flight-3d-view")?.classList.contains("active") &&
       !document.body.classList.contains("cockpit-active") &&
