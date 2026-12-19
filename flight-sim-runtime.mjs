@@ -344,19 +344,22 @@ export function installFlightSimulator(map,maplibregl){
     map.triggerRepaint();
   }
   function aircraftPreviewSvg(id){
-    const cessna=id==="cessna152",a380=id==="airbusA380";
+    const cessna=id==="cessna152",a380=id==="airbusA380",f16=id==="f16";
     const body=cessna
       ? '<path d="M148 8 C153 8 156 16 158 31 L163 91 L155 104 L145 104 L137 91 L142 31 C144 16 145 8 148 8Z"/><path d="M18 49 L124 42 L140 39 L145 45 L141 59 L124 57 L18 56Z"/><path d="M278 49 L172 42 L156 39 L151 45 L155 59 L172 57 L278 56Z"/><path d="M126 88 L145 83 L151 83 L170 88 L174 95 L151 92 L128 95Z"/>'
-      : a380
+      :a380
        ? '<path d="M148 3 C154 3 158 18 160 39 L169 91 L160 107 L136 107 L127 91 L136 39 C138 18 142 3 148 3Z"/><path d="M145 40 L13 69 L9 81 L20 88 L142 62 L154 62 L276 88 L287 81 L283 69 L155 40Z"/><path d="M136 89 L78 103 L73 109 L86 112 L147 101 L153 101 L214 112 L227 109 L222 103 L160 89Z"/>'
-       : '<path d="M148 5 C154 5 158 19 160 39 L170 87 L162 101 L134 101 L126 87 L136 39 C138 19 142 5 148 5Z"/><path d="M145 43 L23 76 L16 84 L25 90 L143 63 L153 63 L271 90 L280 84 L273 76 L155 43Z"/><path d="M137 80 L87 99 L83 105 L91 109 L147 94 L153 94 L209 109 L217 105 L213 99 L159 80Z"/>';
+       :f16
+        ? '<path d="M148 5 L155 19 L158 62 L154 98 L142 98 L138 62 L141 19Z"/><path d="M144 44 L112 64 L75 85 L82 91 L143 75 L153 75 L214 91 L221 85 L184 64 L152 44Z"/><path d="M142 82 L119 105 L124 110 L147 99 L153 99 L176 110 L181 105 L158 82Z"/>'
+        : '<path d="M148 5 C154 5 158 19 160 39 L170 87 L162 101 L134 101 L126 87 L136 39 C138 19 142 5 148 5Z"/><path d="M145 43 L23 76 L16 84 L25 90 L143 63 L153 63 L271 90 L280 84 L273 76 L155 43Z"/><path d="M137 80 L87 99 L83 105 L91 109 L147 94 L153 94 L209 109 L217 105 L213 99 L159 80Z"/>';
     const engines=a380
-      ?'<g fill="#344d5b" stroke="#d4e3e9" stroke-width="1"><ellipse cx="91" cy="65" rx="5" ry="9"/><ellipse cx="119" cy="61" rx="5" ry="9"/><ellipse cx="177" cy="61" rx="5" ry="9"/><ellipse cx="205" cy="65" rx="5" ry="9"/></g>'
-      :'';
+      ?'<g fill="#53646b" stroke="#d4e3e9" stroke-width="1"><ellipse cx="91" cy="65" rx="5" ry="9"/><ellipse cx="119" cy="61" rx="5" ry="9"/><ellipse cx="177" cy="61" rx="5" ry="9"/><ellipse cx="205" cy="65" rx="5" ry="9"/></g>'
+      :f16?'<ellipse cx="148" cy="94" rx="5" ry="8" fill="#53646b" stroke="#d4e3e9"/>':'';
     const windows=a380
       ?'<g fill="#65d6eb" opacity=".8"><path d="M145 18 L151 18 L151 42 L145 42Z"/><path d="M145 46 L151 46 L151 83 L145 83Z"/></g>'
       :'';
-    return '<svg viewBox="0 0 296 116" role="img" aria-label="'+(cessna?'Cessna 152 top view':a380?'Airbus A380 top view':'Twin-engine jet top view')+'" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="aircraft-metal" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f3f7f8"/><stop offset=".48" stop-color="#91aebd"/><stop offset="1" stop-color="#344d5b"/></linearGradient></defs><g fill="url(#aircraft-metal)" stroke="#d4e3e9" stroke-width="1.4" stroke-linejoin="round">'+body+'</g><g fill="#65d6eb" opacity=".9"><path d="M144 21 L152 21 L151 38 L145 38Z"/><path d="M136 53 L94 62 L81 65 L87 68 L138 60Z"/><path d="M160 53 L202 62 L215 65 L209 68 L158 60Z"/></g>'+windows+engines+'<path d="M148 8 L148 104" stroke="#193442" stroke-width="1.2" opacity=".7"/></svg>';
+    const title=cessna?"Cessna 152 top view":a380?"Airbus A380 top view":f16?"F-16 Flight Test top view":"Twin-engine jet top view";
+    return '<svg viewBox="0 0 296 116" role="img" aria-label="'+title+'" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="aircraft-metal" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f3f7f8"/><stop offset=".48" stop-color="#91aebd"/><stop offset="1" stop-color="#344d5b"/></linearGradient></defs><g fill="url(#aircraft-metal)" stroke="#d4e3e9" stroke-width="1.4" stroke-linejoin="round">'+body+'</g><g fill="#65d6eb" opacity=".9"><path d="M144 21 L152 21 L151 38 L145 38Z"/><path d="M136 53 L94 62 L81 65 L87 68 L138 60Z"/><path d="M160 53 L202 62 L215 65 L209 68 L158 60Z"/></g>'+windows+engines+'<path d="M148 8 L148 104" stroke="#193442" stroke-width="1.2" opacity=".7"/></svg>';
   }
   function drawAircraftCards(){
     const root=$("aircraftCards");
