@@ -257,7 +257,7 @@ try {
       mapReady.initialCamera!=="chase" || mapReady.overlayActive || mapReady.startPinVisible ||
       mapReady.externalCameraRenderer || mapReady.mapProjection!=="mercator" ||
       mapReady.cameraCenterClampedToGround!==false ||
-      mapReady.mapZoom<20.4 || mapReady.mapPitch<68 || mapReady.mapPitch>82 ||
+      mapReady.mapZoom<18.3 || mapReady.mapPitch<68 || mapReady.mapPitch>82 ||
       mapReady.mapMaxPitch<72 || mapReady.mapLayerRenderCount<1 ||
       !(mapReady.worldScale>0&&mapReady.worldSpan>0) ||
       mapReady.cameraMapPitch<68 || mapReady.cameraMapPitch>82 ||
