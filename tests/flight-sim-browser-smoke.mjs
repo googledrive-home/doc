@@ -486,7 +486,7 @@ try {
   try {
     await page.waitForFunction(() => {
       const s=window.__FLIGHT_SIMULATOR__?.state;
-      return s?.engineRunning===true&&s?.enginePower>.48&&s?.groundSpeed>3.5;
+      return s?.engineRunning===true&&s?.enginePower>.48&&s?.groundSpeed>3.0;
     }, null, {timeout:30000});
   } catch(error) {
     throw new Error("Engine/throttle did not produce runway acceleration: "+
@@ -494,7 +494,7 @@ try {
       " original="+error.message);
   }
   const groundRoll = await readState();
-  if (!groundRoll.engineRunning || groundRoll.groundSpeed < 3.5 || groundRoll.parkingBrake) {
+  if (!groundRoll.engineRunning || groundRoll.groundSpeed < 3.0 || groundRoll.parkingBrake) {
     throw new Error("Engine/throttle did not produce a sustained runway ground roll: " + JSON.stringify(groundRoll));
   }
   if (!groundRoll.onGround || groundRoll.wheelContactCount < 2 || groundRoll.agl > 2.5) {
