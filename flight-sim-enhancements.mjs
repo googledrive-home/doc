@@ -7,6 +7,25 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const radians = degrees => degrees * Math.PI / 180;
 const AIRPORTS_URL = "https://davidmegginson.github.io/ourairports-data/airports.csv";
 const RUNWAYS_URL = "https://davidmegginson.github.io/ourairports-data/runways.csv";
+const AIRPORTS_OFFLINE_FALLBACK = [
+  ["KSEA","Seattle Tacoma International","SEA","47.449","-122.309","large_airport","US","Seattle"],
+  ["EGLL","London Heathrow","LHR","51.470","-0.454","large_airport","GB","London"],
+  ["LFPG","Paris Charles de Gaulle","CDG","49.010","2.548","large_airport","FR","Paris"],
+  ["RJTT","Tokyo Haneda","HND","35.553","139.781","large_airport","JP","Tokyo"],
+  ["OMDB","Dubai International","DXB","25.253","55.366","large_airport","AE","Dubai"],
+  ["YSSY","Sydney Kingsford Smith","SYD","-33.946","151.177","large_airport","AU","Sydney"],
+  ["KPAE","Paine Field","PAE","47.906","-122.282","medium_airport","US","Everett"],
+  ["EGPD","Aberdeen International","ABZ","57.202","-2.197","medium_airport","GB","Aberdeen"],
+  ["EGPF","Glasgow Airport","GLA","55.872","-4.433","medium_airport","GB","Glasgow"],
+  ["LFPO","Paris Orly","ORY","48.723","2.379","medium_airport","FR","Paris"],
+  ["RJOO","Osaka Itami","ITM","34.785","135.438","medium_airport","JP","Osaka"],
+  ["YSCB","Canberra Airport","CBR","-35.306","149.195","medium_airport","AU","Canberra"],
+  ["EGPN","Dundee Airport","DND","56.452","-3.025","small_airport","GB","Dundee"],
+  ["EGPE","Inverness Airport","INV","57.542","-4.048","small_airport","GB","Inverness"],
+  ["EGQL","Leuchars Station","ADX","","","small_airport","GB","Leuchars"]
+].filter(row=>row[3]!==""&&row[4]!=="").map(([ident,name,iata_code,latitude_deg,longitude_deg,type,iso_country,municipality])=>({
+  ident,name,iata_code,latitude_deg,longitude_deg,type,iso_country,municipality,elevation_ft:""
+}));
 
 function firstFiniteNumber(...values) {
   for (const value of values) {
@@ -828,16 +847,25 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (airportSearchIndex) return airportSearchIndex;
     if (!airportIndexPromise) {
       airportIndexPromise = (async () => {
-        const response = await fetch(AIRPORTS_URL, { cache: "force-cache" });
-        if (!response.ok) throw new Error("Airport register unavailable.");
-        airportSearchIndex = parseCsv(await response.text()).filter(row =>
-          ["large_airport", "medium_airport", "small_airport"].includes(row.type)
-        );
-        return airportSearchIndex;
-      })().catch(error => {
-        airportIndexPromise = null;
-        throw error;
-      });
+        try {
+          const response = await fetch(AIRPORTS_URL, { cache: "force-cache" });
+          if (!response.ok) throw new Error("Airport register unavailable ("+response.status+").");
+          const rows=parseCsv(await response.text()).filter(row =>
+            ["large_airport", "medium_airport", "small_airport"].includes(row.type)
+          );
+          if(rows.length){
+            airportSearchIndex=rows;
+            return airportSearchIndex;
+          }
+          throw new Error("Airport register returned no usable airfields.");
+        } catch(error) {
+          // Keep radar/search usable when the upstream CSV host is offline,
+          // blocked by CORS, or unavailable in a restricted browser session.
+          console.warn("Using the built-in airport index fallback.",error);
+          airportSearchIndex=AIRPORTS_OFFLINE_FALLBACK;
+          return airportSearchIndex;
+        }
+      })();
     }
     return airportIndexPromise;
   }
@@ -853,7 +881,11 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
         radarMap.once("style.load",addLayers);
         return;
       }
-      if(radarMap.getSource("flight-mini-airports")||installing)return;
+      const layerIds=[
+        "flight-mini-airport-large","flight-mini-airport-medium","flight-mini-airport-small",
+        "flight-mini-airport-large-labels","flight-mini-airport-medium-labels","flight-mini-airport-small-labels"
+      ];
+      if(layerIds.every(id=>radarMap.getLayer(id))||installing)return;
       installing=true;
       try{
         const rows=await loadAirportIndex();
@@ -866,7 +898,6 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
           radarMap.once("style.load",addLayers);
           return;
         }
-        if(radarMap.getSource("flight-mini-airports"))return;
         const features=[];
         for(const row of rows){
           const lat=Number(row.latitude_deg),lon=Number(row.longitude_deg);
@@ -877,32 +908,40 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
             geometry:{type:"Point",coordinates:[lon,lat]}
           });
         }
-        radarMap.addSource("flight-mini-airports",{type:"geojson",data:{type:"FeatureCollection",features}});
+        if(!radarMap.getSource("flight-mini-airports")){
+          radarMap.addSource("flight-mini-airports",{type:"geojson",data:{type:"FeatureCollection",features}});
+        }
         const specs=[
           {type:"large_airport",id:"flight-mini-airport-large",label:"flight-mini-airport-large-labels",zoom:1.5,color:"#f2c875",radius:4},
           {type:"medium_airport",id:"flight-mini-airport-medium",label:"flight-mini-airport-medium-labels",zoom:4.2,color:"#72d4e8",radius:3.3},
           {type:"small_airport",id:"flight-mini-airport-small",label:"flight-mini-airport-small-labels",zoom:7.2,color:"#c6d3da",radius:2.7}
         ];
         for(const spec of specs){
-          radarMap.addLayer({
-            id:spec.id,type:"circle",source:"flight-mini-airports",minzoom:spec.zoom,
-            filter:["==",["get","t"],spec.type],
-            paint:{"circle-radius":["interpolate",["linear"],["zoom"],spec.zoom,spec.radius*.75,spec.zoom+4,spec.radius*1.25],
-              "circle-color":spec.color,"circle-stroke-color":"#07131b","circle-stroke-width":1.15,"circle-opacity":.98}
-          });
-          radarMap.addLayer({
-            id:spec.label,type:"symbol",source:"flight-mini-airports",minzoom:spec.zoom,
-            filter:["==",["get","t"],spec.type],
-            layout:{
-              "text-field":["concat",["get","n"]," · ",["get","c"]],
-              "text-font":["Open Sans Semibold","Arial Unicode MS Regular"],
-              "text-size":["interpolate",["linear"],["zoom"],spec.zoom,8,spec.zoom+3,10,spec.zoom+6,12],
-              "text-anchor":"top","text-offset":[0,1],"text-max-width":13,
-              "text-allow-overlap":false,"text-ignore-placement":false,
-              "symbol-sort-key":["match",["get","t"],"large_airport",0,"medium_airport",1,2]
-            },
-            paint:{"text-color":"#e8f0f4","text-halo-color":"#07131b","text-halo-width":1.25,"text-opacity":.96}
-          });
+          if(!radarMap.getLayer(spec.id)){
+            radarMap.addLayer({
+              id:spec.id,type:"circle",source:"flight-mini-airports",minzoom:spec.zoom,
+              filter:["==",["get","t"],spec.type],
+              paint:{"circle-radius":["interpolate",["linear"],["zoom"],spec.zoom,spec.radius*.75,spec.zoom+4,spec.radius*1.25],
+                "circle-color":spec.color,"circle-stroke-color":"#07131b","circle-stroke-width":1.15,"circle-opacity":.98}
+            });
+          }
+          if(!radarMap.getLayer(spec.label)){
+            const labelLayer={
+              id:spec.label,type:"symbol",source:"flight-mini-airports",minzoom:spec.zoom,
+              filter:["==",["get","t"],spec.type],
+              layout:{
+                "text-field":["concat",["get","n"]," · ",["get","c"]],
+                "text-size":["interpolate",["linear"],["zoom"],spec.zoom,8,spec.zoom+3,10,spec.zoom+6,12],
+                "text-anchor":"top","text-offset":[0,1],"text-max-width":13,
+                "text-allow-overlap":false,"text-ignore-placement":false,
+                "symbol-sort-key":["match",["get","t"],"large_airport",0,"medium_airport",1,2]
+              },
+              paint:{"text-color":"#e8f0f4","text-halo-color":"#07131b","text-halo-width":1.25,"text-opacity":.96}
+            };
+            // Avoid a font-stack mismatch with externally hosted glyphs on
+            // the small radar style; MapLibre's default glyph font is enough.
+            radarMap.addLayer(labelLayer);
+          }
         }
         const selectableLayers=[...specs.map(spec=>spec.id),...specs.map(spec=>spec.label)];
         radarMap.on("click",event=>onMapAirportClick(event,radarMap,selectableLayers));
