@@ -143,32 +143,104 @@ async function createModel(){
   {x:0,y:-11.0,z:27.5,radius:1.05}
  ];
 
- const gearDown=nodeByName(model,/^Lndg GR down$/i);
- const gearSemi=nodeByName(model,/^Landing Gr semi$/i);
- const doorsFlight=nodeByName(model,/^Doors Inflight$/i);
- const doorsOpen=nodeByName(model,/^Doors open$/i);
- const doorsSemi=nodeByName(model,/^Doors Semi$/i);
- const gearNodes=[gearDown,gearSemi,doorsFlight,doorsOpen,doorsSemi].filter(Boolean);
- const gearHome=new Map(gearNodes.map(object=>[object,copyTransform(object)]));
- const flapNodes=[nodeByName(model,/^Flaos inflight$/i),nodeByName(model,/^Flaps Lndg$/i)].filter(Boolean);
- const flapHome=new Map(flapNodes.map(object=>[object,copyTransform(object)]));
+ const gearDown=nodeByName(model,/(lndg.*gr.*down|landing.*gear.*down|gear.*down)/i);
+ const gearSemi=nodeByName(model,/(landing.*gr.*semi|gear.*semi)/i);
+ const doorsFlight=nodeByName(model,/doors.*inflight/i);
+ const doorsOpen=nodeByName(model,/doors.*open/i);
+ const doorsSemi=nodeByName(model,/doors.*semi/i);
+ const sourceGearNodes=[gearDown,gearSemi,doorsFlight,doorsOpen,doorsSemi].filter(Boolean);
+ const gearHome=new Map(sourceGearNodes.map(object=>[object,copyTransform(object)]));
+ const sourceFlapNodes=[
+  nodeByName(model,/(flaos|flaps).*inflight/i),
+  nodeByName(model,/flaps.*lndg/i)
+ ].filter(Boolean);
+ const flapHome=new Map(sourceFlapNodes.map(object=>[object,copyTransform(object)]));
  const fanNodes=collectNodes(model,/turbine/i).filter(object=>object.isMesh);
  const fanHome=fanNodes.map(object=>({object,rotation:object.rotation.clone()}));
  const wheelNodes=collectNodes(model,/(wheel|tyre|tire)/i).filter(object=>object.isMesh);
  const wheelHome=wheelNodes.map(object=>({object,rotation:object.rotation.clone()}));
- const animation={
-  gearBlend:1,fanAngle:0,flapBlend:0,wheelAngle:0,
-  gearNodeCount:gearNodes.length,flapNodeCount:flapNodes.length,
-  engineFanCount:fanNodes.length,wheelNodeCount:wheelNodes.length
- };
  // The source has no animation tracks, so add light, metre-scale control
  // surfaces that hinge on the existing wing and tail geometry.
  const controlMaterial=new THREE.MeshStandardMaterial({color:0xc6d0d3,roughness:.48,metalness:.22});
+ const gearMetal=new THREE.MeshStandardMaterial({color:0x86949b,roughness:.38,metalness:.72});
+ const tyreMaterial=new THREE.MeshStandardMaterial({color:0x171d20,roughness:.94,metalness:.02});
+ const fallbackGearAssemblies=[];
+ const fallbackWheelNodes=[];
+ const fallbackWheelHome=[];
+ const fallbackFlapPivots=[];
  function makeControlSurface(parent,name,geometry,position){
   const pivot=new THREE.Group();pivot.name=name;pivot.position.set(...position);parent.add(pivot);
   const mesh=new THREE.Mesh(geometry,controlMaterial);mesh.castShadow=false;mesh.receiveShadow=false;pivot.add(mesh);
   return pivot;
  }
+ function addFallbackWheel(parent,name,x,y,z,radius){
+  const wheel=new THREE.Group();
+  wheel.name=name;
+  wheel.position.set(x,y,z);
+  const tyre=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,radius*.36,16),tyreMaterial);
+  tyre.rotation.z=Math.PI/2;
+  tyre.castShadow=false;tyre.receiveShadow=false;
+  wheel.add(tyre);
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(radius*.48,radius*.48,radius*.39,14),gearMetal);
+  hub.rotation.z=Math.PI/2;
+  wheel.add(hub);
+  parent.add(wheel);
+  fallbackWheelNodes.push(wheel);
+  fallbackWheelHome.push({object:wheel,rotation:wheel.rotation.clone()});
+ }
+ function addFallbackGearAssembly(point,index){
+  const assembly=new THREE.Group();
+  assembly.name="A380 animated landing gear bogie "+(index+1);
+  assembly.position.set(point.x,0,point.z);
+  group.add(assembly);
+  const nose=index===4;
+  const strutLength=nose?4.5:5.8;
+  const strut=new THREE.Mesh(new THREE.CylinderGeometry(nose?.13:.17,nose?.20:.24,strutLength,12),gearMetal);
+  strut.position.y=nose?-8.55:-8.1;
+  strut.castShadow=false;strut.receiveShadow=false;
+  assembly.add(strut);
+  const brace=new THREE.Mesh(new THREE.CylinderGeometry(.075,.075,nose?2.0:2.7,8),gearMetal);
+  brace.position.set(0,nose?-9.45:-9.45,nose?-.55:.65);
+  brace.rotation.x=nose?-.22:.28;
+  assembly.add(brace);
+  if(nose){
+   addFallbackWheel(assembly,"A380 nose tyre left",-.46,-11.27,0,.78);
+   addFallbackWheel(assembly,"A380 nose tyre right",.46,-11.27,0,.78);
+  }else{
+   const across=index===1||index===2?[-.57,.57]:[-.53,.53];
+   const rows=index===1||index===2?[-1.0,0,1.0]:[-.78,.78];
+   for(const lateral of across)for(const row of rows){
+    addFallbackWheel(assembly,"A380 main tyre "+(fallbackWheelNodes.length+1),
+      lateral,-11.0,row,1.05);
+   }
+  }
+  fallbackGearAssemblies.push(assembly);
+ }
+ // Some FBX importers flatten helper groups into meshes and discard their
+ // original node names. Keep the supplied airframe, but author working wheel
+ // bogies and hinged flaps in metre space whenever the source nodes are absent.
+ if(sourceGearNodes.length<2){
+  contactPoints.forEach((point,index)=>addFallbackGearAssembly(point,index));
+ }
+ const gearNodes=[...sourceGearNodes,...fallbackGearAssemblies];
+ const sourceFlapPivots=sourceFlapNodes;
+ if(sourceFlapNodes.length===0){
+  for(const side of [-1,1]){
+   const flap=makeControlSurface(group,"A380 animated flap "+(side<0?"left":"right"),
+    new THREE.BoxGeometry(13.2,.16,2.4),[side*18.6,-.35,-7.1]);
+   flap.children[0].position.z=-1.05;
+   fallbackFlapPivots.push(flap);
+  }
+ }
+ const flapNodes=[...sourceFlapNodes,...fallbackFlapPivots];
+ const flapHome=new Map(flapNodes.map(object=>[object,copyTransform(object)]));
+ const animation={
+  gearBlend:1,fanAngle:0,flapBlend:0,wheelAngle:0,
+  gearNodeCount:gearNodes.length,flapNodeCount:flapNodes.length,
+  fallbackGearCount:fallbackGearAssemblies.length,fallbackFlapCount:fallbackFlapPivots.length,
+  wheelNodeCount:wheelNodes.length+fallbackWheelNodes.length,
+  engineFanCount:fanNodes.length
+ };
  const elevator=makeControlSurface(group,"A380 animated elevator",new THREE.BoxGeometry(27,.11,2.25),[0,2.25,-33.2]);
  elevator.children[0].position.z=-.9;
  const rudder=makeControlSurface(group,"A380 animated rudder",new THREE.BoxGeometry(.13,5.6,2.5),[0,5.25,-34.2]);
@@ -182,6 +254,7 @@ async function createModel(){
   contactCGZ:4.2,modelSource:"optimised supplied A380 FBX→GLB",
   measuredDimensionsMetres:target,sourceDimensions:sourceSize.toArray(),
   textureStatus,animation,engineFans:fanNodes,gearNodes,flapNodes,
+  fallbackGearAssemblies,fallbackWheelNodes,fallbackFlapPivots,
   update(delta,state={}){
    const dt=clamp(Number(delta)||0,0,.06);
    const engine=state.engineRunning===false?0:clamp(Number(state.enginePower)||0,0,1);
@@ -195,6 +268,13 @@ async function createModel(){
     object.rotation.z+=dt*(engine>.01?35+engine*180:0);
    }
    for(const {object,rotation} of wheelHome)object.rotation.copy(rotation).add(new THREE.Euler(animation.wheelAngle,0,0));
+   for(const {object,rotation} of fallbackWheelHome){
+    object.rotation.copy(rotation);
+    object.rotation.x+=animation.wheelAngle;
+   }
+   for(const assembly of fallbackGearAssemblies){
+    assembly.position.y=(1-animation.gearBlend)*6.4;
+   }
    for(const object of [gearDown,gearSemi].filter(Boolean)){
     const base=gearHome.get(object);
     const progress=1-animation.gearBlend;
