@@ -36,7 +36,6 @@ export const aircraftCatalog = {
     inertia: [17.25, 1.3, 18.9], propeller: false
   },
   airbusA380: airbusA380Spec,
-  },
   boeing737: {
     name: "Boeing 737-800",
     role: "Twin-engine airliner",
