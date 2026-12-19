@@ -1194,18 +1194,16 @@ export function installFlightSimulator(map,maplibregl){
 
   function animationLoop(now){
     if(!isRunning)return;
-    raf=requestAnimationFrame(animationLoop);
-    // Preserve simulation time on slower devices. Discarding every frame
-    // interval above 50 ms made throttle, control response and flight physics
-    // run far slower than real time whenever rendering dipped below 20 FPS.
-    // Catch up with bounded fixed steps; a long background-tab pause is still
-    // capped so the browser cannot be trapped in an unbounded physics loop.
+    // Schedule exactly one callback per frame. Scheduling before this branch
+    // and again inside it allowed duplicate loops to survive tab backgrounding.
     if(document.hidden){
       lastFrame=now;
       accumulator=0;
       raf=requestAnimationFrame(animationLoop);
       return;
     }
+    // Preserve simulation time on slower devices with bounded fixed-step
+    // catch-up. A long background pause is capped to avoid an unbounded loop.
     const elapsed=Math.min(.2,Math.max(0,(now-lastFrame)/1000));
     lastFrame=now;
     accumulator+=elapsed;
@@ -1217,12 +1215,11 @@ export function installFlightSimulator(map,maplibregl){
       steps++;
     }
     // Keep fixed-step physics at 60 Hz, but cap forced map redraws to 40 Hz.
-    // Camera/tile interactions still request their own MapLibre repaint.
     if(steps>0 && now-lastMapTriggerAt>=1000/40){
       map.triggerRepaint();
       lastMapTriggerAt=now;
     }
-    // The radar map is created only while its panel is visible.
+    raf=requestAnimationFrame(animationLoop);
   }
 
   // The main map remains the existing MapLibre Earth. This layer draws the
