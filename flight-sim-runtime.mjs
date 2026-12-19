@@ -2,7 +2,7 @@ import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 import { createAircraft, createBackupCessna152, aircraftCatalog } from "./flight-aircraft.mjs";
 import { loadCessna152 } from "./flight-cessna152.mjs";
 import { computeAircraftForces, integrateAircraftState } from "./games/open-world/flight-physics.mjs";
-import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, rotateLandingPoint, reconcileGroundDatum } from "./games/open-world/flight-ground.mjs";
+import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, rotateLandingPoint, reconcileGroundDatum, resolveTerrainPenetration } from "./games/open-world/flight-ground.mjs";
 import { createWorldFollowCameraOptions } from "./games/open-world/camera-rig.mjs";
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
@@ -14,7 +14,8 @@ const $=id=>document.getElementById(id);
 const AIRCRAFT=[
   {id:"cessna152",name:"Cessna 152",role:"Two-seat trainer",detail:"Supplied 3D model · high wing · interactive cockpit"},
   {id:"boeing737",name:"Boeing 737-800",role:"Passenger jet",detail:"Twin-engine · swept wing · retractable landing gear"},
-  {id:"airbusA320",name:"Airbus A320",role:"Passenger jet",detail:"Twin-engine · fly-by-wire · retractable landing gear"}
+  {id:"airbusA320",name:"Airbus A320",role:"Passenger jet",detail:"Twin-engine · fly-by-wire · retractable landing gear"},
+  {id:"airbusA380",name:"Airbus A380",role:"Superjumbo",detail:"Four engines · double deck · multi-bogie landing gear"}
 ];
 
 export function installFlightSimulator(map,maplibregl){
@@ -281,6 +282,16 @@ export function installFlightSimulator(map,maplibregl){
         console.warn("Primary and backup Cessna GLB/legacy model loading failed; using the built-in emergency aircraft.",error);
         nextParts=createBackupCessna152();
       }
+    }else if(state.aircraftType==="airbusA380"){
+      setStatus("Preparing Airbus A380 · loading the optimised supplied FBX model…");
+      try{
+        const {loadA380}=await import("./flight-a380.mjs");
+        nextParts=await loadA380();
+      }catch(error){
+        modelLoaded=false;
+        console.warn("The supplied A380 GLB could not be loaded; switching to the four-engine procedural fallback.",error);
+        nextParts=createAircraft("airbusA380");
+      }
     }else nextParts=createAircraft(state.aircraftType);
     if(state.parts?.group){
       state.scene?.remove(state.parts.group);
@@ -296,7 +307,7 @@ export function installFlightSimulator(map,maplibregl){
       });
     }
     state.parts=nextParts;
-    state.parts.group.traverse(object=>{if(object.isMesh)object.frustumCulled=false;});
+    state.parts.group.traverse(object=>{if(object.isMesh)object.frustumCulled=state.aircraftType==="airbusA380";});
     state.scene?.add(state.parts.group);
     state.parts.group.visible=true;
     const spec=currentSpec();
@@ -321,17 +332,28 @@ export function installFlightSimulator(map,maplibregl){
     state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=0;state.fuelRemaining=100;
     state.parts.update(0,{enginePower:0,engineRunning:false,surfaces:{}});
     drawAircraftCards();updateHUD();
-    setStatus(modelLoaded
-      ?`Cessna 152 ${nextParts.modelSource || "3D"} model loaded · press I to start; W/S throttle, A/D bank, ↑/↓ pitch and ←/→ rudder.`
-      :"Emergency procedural Cessna 152 active · both supplied GLB paths and the legacy model failed to load.");
+    const readyMessage=state.aircraftType==="airbusA380"
+      ?(modelLoaded?"Airbus A380 supplied FBX model loaded · W/S throttle, A/D bank, ↑/↓ pitch, ←/→ rudder.":"A380 procedural fallback active · supplied model could not be loaded.")
+      :state.aircraftType==="cessna152"
+       ?(modelLoaded?`Cessna 152 ${nextParts.modelSource || "3D"} model loaded · press I to start; W/S throttle, A/D bank, ↑/↓ pitch and ←/→ rudder.`:"Emergency procedural Cessna 152 active · both supplied GLB paths and the legacy model failed to load.")
+       :`${currentSpec().name} ready · W/S throttle, A/D bank, ↑/↓ pitch and ←/→ rudder.`;
+    setStatus(readyMessage);
     map.triggerRepaint();
   }
   function aircraftPreviewSvg(id){
-    const cessna=id==="cessna152";
+    const cessna=id==="cessna152",a380=id==="airbusA380";
     const body=cessna
       ? '<path d="M148 8 C153 8 156 16 158 31 L163 91 L155 104 L145 104 L137 91 L142 31 C144 16 145 8 148 8Z"/><path d="M18 49 L124 42 L140 39 L145 45 L141 59 L124 57 L18 56Z"/><path d="M278 49 L172 42 L156 39 L151 45 L155 59 L172 57 L278 56Z"/><path d="M126 88 L145 83 L151 83 L170 88 L174 95 L151 92 L128 95Z"/>'
-      : '<path d="M148 5 C154 5 158 19 160 39 L170 87 L162 101 L134 101 L126 87 L136 39 C138 19 142 5 148 5Z"/><path d="M145 43 L23 76 L16 84 L25 90 L143 63 L153 63 L271 90 L280 84 L273 76 L155 43Z"/><path d="M137 80 L87 99 L83 105 L91 109 L147 94 L153 94 L209 109 L217 105 L213 99 L159 80Z"/>';
-    return '<svg viewBox="0 0 296 116" role="img" aria-label="'+(cessna?'Cessna 152 top view':'Twin-engine jet top view')+'" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="aircraft-metal" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f3f7f8"/><stop offset=".48" stop-color="#91aebd"/><stop offset="1" stop-color="#344d5b"/></linearGradient></defs><g fill="url(#aircraft-metal)" stroke="#d4e3e9" stroke-width="1.4" stroke-linejoin="round">'+body+'</g><g fill="#65d6eb" opacity=".9"><path d="M144 21 L152 21 L151 38 L145 38Z"/><path d="M136 53 L94 62 L81 65 L87 68 L138 60Z"/><path d="M160 53 L202 62 L215 65 L209 68 L158 60Z"/></g><path d="M148 8 L148 104" stroke="#193442" stroke-width="1.2" opacity=".7"/></svg>';
+      : a380
+       ? '<path d="M148 3 C154 3 158 18 160 39 L169 91 L160 107 L136 107 L127 91 L136 39 C138 18 142 3 148 3Z"/><path d="M145 40 L13 69 L9 81 L20 88 L142 62 L154 62 L276 88 L287 81 L283 69 L155 40Z"/><path d="M136 89 L78 103 L73 109 L86 112 L147 101 L153 101 L214 112 L227 109 L222 103 L160 89Z"/>'
+       : '<path d="M148 5 C154 5 158 19 160 39 L170 87 L162 101 L134 101 L126 87 L136 39 C138 19 142 5 148 5Z"/><path d="M145 43 L23 76 L16 84 L25 90 L143 63 L153 63 L271 90 L280 84 L273 76 L155 43Z"/><path d="M137 80 L87 99 L83 105 L91 109 L147 94 L153 94 L209 109 L217 105 L213 99 L159 80Z"/>';
+    const engines=a380
+      ?'<g fill="#344d5b" stroke="#d4e3e9" stroke-width="1"><ellipse cx="91" cy="65" rx="5" ry="9"/><ellipse cx="119" cy="61" rx="5" ry="9"/><ellipse cx="177" cy="61" rx="5" ry="9"/><ellipse cx="205" cy="65" rx="5" ry="9"/></g>'
+      :'';
+    const windows=a380
+      ?'<g fill="#65d6eb" opacity=".8"><path d="M145 18 L151 18 L151 42 L145 42Z"/><path d="M145 46 L151 46 L151 83 L145 83Z"/></g>'
+      :'';
+    return '<svg viewBox="0 0 296 116" role="img" aria-label="'+(cessna?'Cessna 152 top view':a380?'Airbus A380 top view':'Twin-engine jet top view')+'" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="aircraft-metal" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f3f7f8"/><stop offset=".48" stop-color="#91aebd"/><stop offset="1" stop-color="#344d5b"/></linearGradient></defs><g fill="url(#aircraft-metal)" stroke="#d4e3e9" stroke-width="1.4" stroke-linejoin="round">'+body+'</g><g fill="#65d6eb" opacity=".9"><path d="M144 21 L152 21 L151 38 L145 38Z"/><path d="M136 53 L94 62 L81 65 L87 68 L138 60Z"/><path d="M160 53 L202 62 L215 65 L209 68 L158 60Z"/></g>'+windows+engines+'<path d="M148 8 L148 104" stroke="#193442" stroke-width="1.2" opacity=".7"/></svg>';
   }
   function drawAircraftCards(){
     const root=$("aircraftCards");
@@ -431,7 +453,8 @@ export function installFlightSimulator(map,maplibregl){
     const spec=currentSpec(),mass=spec.mass;
     const rawContacts=state.contactPoints.length?state.contactPoints:(state.parts?.contactPoints||[]);
     const contactPoints=rawContacts.map(point=>({...point,y:point.y+state.contactDatumOffset}));
-    if(state.lastTerrainSample<state.time-.15){
+    const terrainSampleInterval=state.onGround?.05:.10;
+    if(state.lastTerrainSample<state.time-terrainSampleInterval){
       const sampled=groundHeight();
       if(Number.isFinite(sampled)){
         // Reconcile the aircraft datum with the exact DEM height used by
@@ -460,7 +483,8 @@ export function installFlightSimulator(map,maplibregl){
       heightAGL:Math.max(0,state.altitude+state.cgHeight-state.groundAltitude),config
     });
     const supportLoad=Math.max(0,mass*9.80665-aeroEstimate.force.y);
-    const ground=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad});
+    const gearConfig={springRate:spec.landingGearSpringRate,damperRate:spec.landingGearDamperRate,maxCompression:spec.landingGearMaxCompression};
+    const ground=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad,...gearConfig});
     const previousGround=state.onGround;
     const integrated=integrateAircraftState({velocity,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,yawRate:state.yawRate},{
       position:{x:0,y:Math.max(0,state.altitude+state.cgHeight),z:0},mass,throttle:state.engineRunning?state.enginePower:0,
@@ -475,7 +499,23 @@ export function installFlightSimulator(map,maplibregl){
     const cosine=Math.max(.12,Math.cos(radians(state.latitude)));
     state.longitude+=state.east*dt/(111320*cosine);state.longitude=((state.longitude+180)%360+360)%360-180;
     const afterSupport=Math.max(0,mass*9.80665-(result?.force.y||0));
-    const afterGround=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad:afterSupport});
+    let afterGround=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad:afterSupport,...gearConfig});
+    // A fast aircraft can cross several metres between DEM samples. If a
+    // wheel is already below the latest real terrain sample while near the
+    // surface, recover only the penetration amount and remove downward speed.
+    const nearTerrain=state.altitude-state.groundAltitude<Math.max(18,spec.cgHeight*2.5);
+    if(nearTerrain&&afterGround.minGap<-.35){
+      const recovery=resolveTerrainPenetration({
+        altitude:state.altitude,groundAltitude:state.groundAltitude,
+        contactPoints,groundAltitudes,pitch:state.pitch,bank:state.bank,heading:state.heading
+      });
+      if(recovery.corrected){
+        state.altitude=recovery.altitude;
+        if(state.up<0)state.up=0;
+        state.terrainPenetrationRecoveryCount=(state.terrainPenetrationRecoveryCount||0)+1;
+        afterGround=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad:afterSupport,...gearConfig});
+      }
+    }
     state.cgAltitude=state.altitude+state.cgHeight;
     state.agl=Math.max(0,state.cgAltitude-state.groundAltitude);
     state.onGround=afterGround.onGround;state.groundContact=afterGround.onGround;state.groundContactForce=afterGround.normalForce;
@@ -489,7 +529,7 @@ export function installFlightSimulator(map,maplibregl){
     else if(previousGround&&!state.onGround)setStatus("Liftoff · tyre contact unloaded as aerodynamic lift exceeded the supported weight.");
     const surfaces={roll:state.rollInput,pitch:state.pitchInput,yaw:state.yawInput,steering:state.onGround?state.yawInput:0,flaps:state.flaps};
     state.wheelRotation+=state.groundSpeed*dt/.35;
-    state.parts?.update(dt,{enginePower:state.enginePower,engineRunning:state.engineRunning,rpm:state.rpm,magnetos:state.magnetos>0,fuelValve:state.fuelValve,doorOpen:state.doorOpen,navLights:state.navLights,beaconLights:state.beaconLights,strobeLights:state.strobeLights,landingLights:state.landingLights,gearDown:state.gearDown,surfaces,wheelsRotation:state.wheelRotation,time:state.time,gearCompression:state.gearCompression,gearStaticCompression:state.gearStaticCompression});
+    state.parts?.update(dt,{enginePower:state.enginePower,engineRunning:state.engineRunning,rpm:state.rpm,magnetos:state.magnetos>0,fuelValve:state.fuelValve,doorOpen:state.doorOpen,navLights:state.navLights,beaconLights:state.beaconLights,strobeLights:state.strobeLights,landingLights:state.landingLights,gearDown:state.gearDown,surfaces,wheelsRotation:state.wheelRotation,time:state.time,groundSpeed:state.groundSpeed,gearCompression:state.gearCompression,gearStaticCompression:state.gearStaticCompression});
     state.parts?.group.rotation.set(-state.pitch,state.heading,-state.bank,"YXZ");
     state.parts?.group.position.set(0,state.contactDatumOffset,0);
   }
@@ -643,7 +683,7 @@ export function installFlightSimulator(map,maplibregl){
         state.cgHeight=Number(state.parts.spec?.cgHeight)||1.08;
         state.parts.group.position.set(0,state.contactDatumOffset,0);
         state.parts.group.name="Player aircraft";
-        state.parts.group.traverse(object=>{if(object.isMesh)object.frustumCulled=false;});
+        state.parts.group.traverse(object=>{if(object.isMesh)object.frustumCulled=state.aircraftType==="airbusA380";});
         state.parts.group.visible=true;
         state.scene.add(state.parts.group);
         state.parts.group.rotation.set(0,state.heading,0);
@@ -1154,18 +1194,16 @@ export function installFlightSimulator(map,maplibregl){
 
   function animationLoop(now){
     if(!isRunning)return;
-    raf=requestAnimationFrame(animationLoop);
-    // Preserve simulation time on slower devices. Discarding every frame
-    // interval above 50 ms made throttle, control response and flight physics
-    // run far slower than real time whenever rendering dipped below 20 FPS.
-    // Catch up with bounded fixed steps; a long background-tab pause is still
-    // capped so the browser cannot be trapped in an unbounded physics loop.
+    // Schedule exactly one callback per frame. Scheduling before this branch
+    // and again inside it allowed duplicate loops to survive tab backgrounding.
     if(document.hidden){
       lastFrame=now;
       accumulator=0;
       raf=requestAnimationFrame(animationLoop);
       return;
     }
+    // Preserve simulation time on slower devices with bounded fixed-step
+    // catch-up. A long background pause is capped to avoid an unbounded loop.
     const elapsed=Math.min(.2,Math.max(0,(now-lastFrame)/1000));
     lastFrame=now;
     accumulator+=elapsed;
@@ -1177,12 +1215,11 @@ export function installFlightSimulator(map,maplibregl){
       steps++;
     }
     // Keep fixed-step physics at 60 Hz, but cap forced map redraws to 40 Hz.
-    // Camera/tile interactions still request their own MapLibre repaint.
     if(steps>0 && now-lastMapTriggerAt>=1000/40){
       map.triggerRepaint();
       lastMapTriggerAt=now;
     }
-    // The radar map is created only while its panel is visible.
+    raf=requestAnimationFrame(animationLoop);
   }
 
   // The main map remains the existing MapLibre Earth. This layer draws the

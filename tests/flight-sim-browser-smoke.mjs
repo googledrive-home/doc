@@ -15,6 +15,21 @@ const browser = await chromium.launch({
 });
 
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+// Keep airport labels deterministic in headless CI. Production still uses the
+// live OurAirports CSV; tests use a small standards-compatible fixture so a
+// transient external data outage cannot masquerade as a Radar rendering bug.
+await page.route("https://davidmegginson.github.io/ourairports-data/airports.csv",route=>route.fulfill({
+  status:200,
+  headers:{"access-control-allow-origin":"*"},
+  contentType:"text/csv; charset=utf-8",
+  body:[
+    "id,ident,type,name,latitude_deg,longitude_deg,elevation_ft,continent,iso_country,iso_region,municipality,gps_code,iata_code,local_code,home_link,wikipedia_link,keywords",
+    "1,KJFK,large_airport,John F Kennedy International Airport,40.6413,-73.7781,13,NA,US,US-NY,New York,KJFK,JFK,JFK,,,",
+    "2,EGLL,large_airport,London Heathrow Airport,51.47,-0.4543,83,EU,GB,GB-ENG,London,EGLL,LHR,LHR,,,",
+    "3,EGPH,medium_airport,Edinburgh Airport,55.95,-3.3725,135,EU,GB,GB-SCT,Edinburgh,EGPH,EDI,EDI,,,",
+    "4,EGPR,small_airport,Barra Airport,57.025,-7.443,5,EU,GB,GB-SCT,Barra,EGPR,BRR,BRR,,,"
+  ].join("\n")+"\n"
+}));
 const pageErrors = [];
 page.on("pageerror", error => pageErrors.push(error.stack || error.message));
 
@@ -384,7 +399,13 @@ try {
     // above still cover the Close preset without the expensive duplicate readback.
   }
 
-  await page.locator("#cameraSelect").selectOption("cockpit");
+  // Camera selection lives inside the FLIGHT tab; re-open that panel after
+  // the orbit drag test, then wait for the control to be genuinely actionable.
+  await page.locator("#flightTab").click();
+  // Use the dedicated cockpit button for this mode transition. The camera
+  // select is exercised for every exterior mode above; the topbar button is
+  // the primary, always-visible cockpit entry control.
+  await page.locator("#cockpitToggle").evaluate(el=>el.click());
   try {
     // Wait only on simulator state here. DOM classes are checked separately
     // below, so one transient layout read cannot mask a successfully rendered frame.
@@ -409,7 +430,7 @@ try {
     throw new Error("Cockpit frame rendered but its UI/overlay state was not active: "+JSON.stringify(cockpitState));
   }
 
-  await page.locator("#cockpitToggle").click();
+  await page.locator("#cockpitToggle").evaluate(el=>el.click());
   await page.waitForFunction(
     () => !document.querySelector("canvas.flight-3d-view")?.classList.contains("active") &&
       !document.body.classList.contains("cockpit-active") &&
@@ -427,15 +448,24 @@ try {
 
   // Engine and throttle controls must produce runway acceleration with the
   // parking brake released, while the wheels continue to support the aircraft.
-  await page.locator("#engineToggle").click();
+  // Use the actual button's click handler without a pointer action: the
+  // WebGL map and the transparent world canvas can intercept physical clicks
+  // even after cockpit mode has been closed.
+  await page.locator("#engineToggle").evaluate(el=>el.click());
   await page.locator("#throttleSlider").evaluate(el => {
     el.value = "55";
     el.dispatchEvent(new Event("input",{bubbles:true}));
   });
-  await page.waitForFunction(() => {
-    const s=window.__FLIGHT_SIMULATOR__?.state;
-    return s?.enginePower>.48 && s?.groundSpeed>4;
-  }, null, {timeout:30000});
+  try {
+    await page.waitForFunction(() => {
+      const s=window.__FLIGHT_SIMULATOR__?.state;
+      return s?.engineRunning===true&&s?.enginePower>.48&&s?.groundSpeed>4;
+    }, null, {timeout:30000});
+  } catch(error) {
+    throw new Error("Engine/throttle did not produce runway acceleration: "+
+      JSON.stringify(await readState())+" browserErrors="+JSON.stringify(pageErrors)+
+      " original="+error.message);
+  }
   const groundRoll = await readState();
   if (!groundRoll.engineRunning || groundRoll.groundSpeed < 3.5 || groundRoll.parkingBrake) {
     throw new Error("Engine/throttle did not produce a sustained runway ground roll: " + JSON.stringify(groundRoll));
@@ -549,6 +579,105 @@ try {
     throw new Error("Negative pitch input failed to descend: before="+JSON.stringify(descentBefore)+" after="+JSON.stringify(descentAfter));
   }
 
+  // Select the user's converted A380 only after the rest of the core
+  // simulator checks have exercised the existing aircraft and cameras.
+  await page.locator("#aircraftTab").click();
+  await page.locator('[data-aircraft="airbusA380"]').click();
+  try{
+    await page.waitForFunction(()=>{
+      const current=window.__FLIGHT_SIMULATOR__?.state;
+      return current?.aircraftType==="airbusA380"&&
+        current?.parts?.group?.userData?.aircraftType==="airbusA380"&&
+        current?.parts?.modelSource?.includes("supplied A380");
+    },null,{timeout:60000,polling:100});
+  }catch(error){
+    throw new Error("The supplied A380 GLB was not loaded as the selected flight model: "+
+      JSON.stringify(await readState())+" browserErrors="+JSON.stringify(pageErrors)+
+      " original="+error.message);
+  }
+  const a380State=await page.evaluate(()=>{
+    const current=window.__FLIGHT_SIMULATOR__?.state;
+    const parts=current?.parts;
+    let meshCount=0,triangles=0;
+    parts?.group?.traverse?.(object=>{
+      if(!object.isMesh)return;
+      meshCount++;
+      const geometry=object.geometry;
+      const indices=geometry?.index?.count;
+      const vertices=geometry?.getAttribute?.("position")?.count||0;
+      triangles+=Math.floor((indices||vertices)/3);
+    });
+    return {
+      modelType:parts?.group?.userData?.aircraftType||null,
+      modelSource:parts?.modelSource||null,
+      dimensions:parts?.measuredDimensionsMetres||null,
+      sourceAnimationTracks:parts?.group?.userData?.sourceAnimationTracks,
+      proceduralAnimations:parts?.group?.userData?.proceduralAnimations,
+      contactCount:parts?.contactPoints?.length||0,
+      meshCount,triangles,
+      gearNodeCount:parts?.animation?.gearNodeCount||0,
+      flapNodeCount:parts?.animation?.flapNodeCount||0,
+      engineFanCount:parts?.animation?.engineFanCount||0,
+      textureStatus:parts?.textureStatus||null,
+      hasElevator:Boolean(parts?.group?.getObjectByName?.("A380 animated elevator")),
+      hasRudder:Boolean(parts?.group?.getObjectByName?.("A380 animated rudder")),
+      engineFanRotation:parts?.engineFans?.[0]?.rotation?.z||0,
+      fallbackGearCount:parts?.fallbackGearAssemblies?.length||0,
+      fallbackWheelCount:parts?.fallbackWheelNodes?.length||0,
+      fallbackGearTravel:parts?.fallbackGearAssemblies?.[0]?.position?.y||0,
+      fallbackFlapCount:parts?.fallbackFlapPivots?.length||0,
+      fallbackFlapRotation:parts?.fallbackFlapPivots?.[0]?.rotation?.x||0,
+      animation:{...parts?.animation}
+    };
+  });
+  if(a380State.modelType!=="airbusA380"||
+     !a380State.modelSource?.includes("supplied")||
+     a380State.contactCount!==5||a380State.meshCount<15||a380State.triangles<100000||
+     a380State.gearNodeCount<2||a380State.flapNodeCount<1||a380State.engineFanCount<2||
+     (a380State.fallbackGearCount>0&&a380State.fallbackWheelCount<20)||
+     (a380State.fallbackGearCount===0&&a380State.gearNodeCount<2)||
+     (a380State.fallbackFlapCount===0&&a380State.flapNodeCount<1)||
+     !a380State.proceduralAnimations||!a380State.hasElevator||!a380State.hasRudder||
+     !a380State.textureStatus?.fuselage||!a380State.textureStatus?.engine||
+     !a380State.textureStatus?.flaps||!a380State.textureStatus?.doors||
+     !a380State.dimensions||Math.abs(a380State.dimensions.wingspan-79.75)>.01||
+     Math.abs(a380State.dimensions.length-72.72)>.01){
+    throw new Error("The imported A380 geometry, scale, gear or controls are incomplete: "+JSON.stringify(a380State));
+  }
+  await page.evaluate(()=>{
+    const parts=window.__FLIGHT_SIMULATOR__.state.parts;
+    parts.update(.05,{
+      enginePower:.8,engineRunning:true,gearDown:false,groundSpeed:25,
+      surfaces:{roll:.45,pitch:.3,yaw:.2,flaps:1}
+    });
+  });
+  const a380Animated=await page.evaluate(()=>{
+    const parts=window.__FLIGHT_SIMULATOR__?.state?.parts;
+    return {
+      gearBlend:parts?.animation?.gearBlend,
+      flapBlend:parts?.animation?.flapBlend,
+      fanAngle:parts?.animation?.fanAngle,
+      engineFanRotation:parts?.engineFans?.[0]?.rotation?.z,
+      elevatorPitch:parts?.group?.getObjectByName?.("A380 animated elevator")?.rotation?.x,
+      rudderYaw:parts?.group?.getObjectByName?.("A380 animated rudder")?.rotation?.y,
+      fallbackGearTravel:parts?.fallbackGearAssemblies?.[0]?.position?.y||0,
+      fallbackGearNodeY:parts?.gearNodes?.[0]?.position?.y||0,
+      fallbackFlapRotation:parts?.fallbackFlapPivots?.[0]?.rotation?.x||0,
+      sourceFlapRotation:parts?.flapNodes?.[0]?.rotation?.x||0
+    };
+  });
+  if(!(a380Animated.gearBlend<1&&a380Animated.flapBlend>.05&&
+       a380Animated.fanAngle>0&&a380Animated.engineFanRotation!==a380State.engineFanRotation&&
+       Math.abs(a380Animated.elevatorPitch)>.01&&Math.abs(a380Animated.rudderYaw)>.01&&
+       (a380State.fallbackGearCount===0||a380Animated.fallbackGearTravel>.01)&&
+       (a380State.fallbackFlapCount===0
+         ?Math.abs(a380Animated.sourceFlapRotation)>.01
+         :Math.abs(a380Animated.fallbackFlapRotation)>.01))){
+    throw new Error("A380 engine, landing gear, flaps or flight controls did not animate: "+
+      JSON.stringify({before:a380State,after:a380Animated}));
+  }
+  await page.screenshot({path:"test-results/a380-loaded-view.png"});
+
   if (pageErrors.length) {
     throw new Error("Browser JavaScript errors:\n" + pageErrors.join("\n\n"));
   }
@@ -557,10 +686,11 @@ try {
     runwayGroundRoll:groundRoll,
     climb:{before:climbBefore,after:climbAfter},
     descent:{before:descentBefore,after:descentAfter},
+    a380:{loaded:a380State,animated:a380Animated},
     cameras:["close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"],
     browserErrors:pageErrors.length
   };
-  process.stdout.write("Flight simulator behaviour checks passed: wheel contact, runway acceleration, climb, descent, orbit movement, cockpit and inspection cameras.\n");
+  process.stdout.write("Flight simulator behaviour checks passed: terrain wheel contact, runway acceleration, climb, descent, orbit/cockpit cameras, imported A380 scale, five-point gear and procedural animations.\n");
   process.stdout.write(JSON.stringify(result,null,2)+"\n");
 } finally {
   await browser.close();

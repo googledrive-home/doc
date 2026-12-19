@@ -67,6 +67,22 @@ export function createTricycleContactPoints(bounds,radius=.10){
 
 function calculateWheelLoadShares(points,cgZ=0){
  const shares=Array(points.length).fill(1/Math.max(1,points.length));
+ // The A380 uses four main bogie load paths and one nose-gear load path.
+ // Distribute the sprung weight between the four main assemblies and nose
+ // gear using the longitudinal CG, rather than assigning an arbitrary 20%
+ // to the nose and creating a parked pitch moment.
+ if(points.length===5){
+  const nose=points.reduce((best,point,index)=>point.z>points[best].z?index:best,0);
+  const mains=points.map((point,index)=>index).filter(index=>index!==nose);
+  const mainZ=mains.reduce((sum,index)=>sum+points[index].z,0)/mains.length;
+  const separation=points[nose].z-mainZ;
+  if(separation>.6){
+   const noseShare=clamp((Number(cgZ)-mainZ)/separation,.05,.30);
+   shares[nose]=noseShare;
+   for(const index of mains)shares[index]=(1-noseShare)/mains.length;
+  }
+  return shares;
+ }
  if(points.length!==3)return shares;
  let pair=null;
  for(let i=0;i<3;i++)for(let j=i+1;j<3;j++){
@@ -139,6 +155,39 @@ export function getContactDatumOffset(contactPoints,pitch=0,bank=0,heading=0){
   lowest=Math.min(lowest,rotated.y-Math.max(0,point.radius));
  }
  return Number.isFinite(lowest)?-lowest:0;
+}
+
+/**
+ * Compute the smallest aircraft-datum altitude that keeps every sampled
+ * landing-gear contact point above its own terrain sample. This is a bounded
+ * collision recovery for missed/late DEM updates, not a flight-altitude snap.
+ */
+export function resolveTerrainPenetration(input){
+ const altitude=Number(input?.altitude);
+ const groundAltitude=Number(input?.groundAltitude);
+ const points=Array.isArray(input?.contactPoints)?input.contactPoints:[];
+ const groundAltitudes=Array.isArray(input?.groundAltitudes)?input.groundAltitudes:[];
+ if(!Number.isFinite(altitude)||!Number.isFinite(groundAltitude)||!points.length){
+  return {altitude:Number.isFinite(altitude)?altitude:0,requiredAltitude:altitude,penetration:0,correction:0,corrected:false};
+ }
+ let requiredAltitude=-Infinity;
+ for(let index=0;index<points.length;index++){
+  const point=points[index];
+  if(!point||![point.x,point.y,point.z,point.radius].every(Number.isFinite))continue;
+  const rotated=rotateLandingPoint(point,input.pitch||0,input.bank||0,input.heading||0);
+  const sampled=Number.isFinite(groundAltitudes[index])?groundAltitudes[index]:groundAltitude;
+  requiredAltitude=Math.max(requiredAltitude,sampled-rotated.y+Math.max(0,point.radius));
+ }
+ if(!Number.isFinite(requiredAltitude)){
+  return {altitude,requiredAltitude:altitude,penetration:0,correction:0,corrected:false};
+ }
+ const tolerance=Math.max(0,Number(input.tolerance)||.04);
+ const penetration=requiredAltitude-altitude;
+ if(penetration<=tolerance){
+  return {altitude,requiredAltitude,penetration:Math.max(0,penetration),correction:0,corrected:false};
+ }
+ const correctedAltitude=requiredAltitude+tolerance;
+ return {altitude:correctedAltitude,requiredAltitude,penetration,correction:correctedAltitude-altitude,corrected:true};
 }
 
 /**

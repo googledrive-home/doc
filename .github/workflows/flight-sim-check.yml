@@ -5,6 +5,9 @@ on:
     paths:
       - "flight-sim.html"
       - "flight-aircraft.mjs"
+      - "flight-aircraft-specs.mjs"
+      - "flight-a380.mjs"
+      - "assets/aircraft/a380/**"
       - "flight-sim-runtime.mjs"
       - "flight-sim-enhancements.mjs"
       - "flight-cessna152.mjs"
@@ -15,7 +18,7 @@ on:
       - "tests/flight-sim-browser-smoke.mjs"
       - ".github/workflows/flight-sim-check.yml"
   push:
-    branches: [main]
+    branches: [main, feature/a380-flight-terrain-performance]
     paths:
       - "flight-sim.html"
       - "flight-aircraft.mjs"
@@ -47,6 +50,8 @@ jobs:
       - name: Check module syntax
         run: |
           node --check flight-aircraft.mjs
+          node --check flight-aircraft-specs.mjs
+          node --check flight-a380.mjs
           node --check flight-sim-runtime.mjs
           node --check flight-sim-enhancements.mjs
           node --check flight-cessna152.mjs
@@ -100,6 +105,8 @@ jobs:
           page = Path("flight-sim.html").read_text(encoding="utf-8")
           runtime = Path("flight-sim-runtime.mjs").read_text(encoding="utf-8")
           aircraft = Path("flight-aircraft.mjs").read_text(encoding="utf-8")
+          a380 = Path("flight-a380.mjs").read_text(encoding="utf-8")
+          a380_spec = Path("flight-aircraft-specs.mjs").read_text(encoding="utf-8")
           cockpit = Path("flight-cessna152.mjs").read_text(encoding="utf-8")
           enhancements = Path("flight-sim-enhancements.mjs").read_text(encoding="utf-8")
 
@@ -175,6 +182,22 @@ jobs:
           missing = [x for x in page_required if x not in page]
           missing += [x for x in runtime_required if x not in runtime]
           missing += [x for x in aircraft_required if x not in aircraft]
+          a380_required = [
+              "GLTFLoader", "MeshoptDecoder", "loadA380",
+              "proceduralAnimations", "A380 animated elevator",
+              "A380 animated rudder", "A380 animated aileron",
+          ]
+          missing += ["A380 module: " + x for x in a380_required if x not in a380]
+          for feature in ["mass: 575000", "wingspan: 79.75", "engineCount: 4", "landingGearSpringRate"]:
+              if feature not in a380_spec:
+                  missing.append("A380 flight specification: " + feature)
+          a380_asset = Path("assets/aircraft/a380/a380.glb")
+          if not a380_asset.is_file() or a380_asset.stat().st_size < 1_000_000:
+              missing.append("Optimized A380 GLB asset missing or unexpectedly small")
+          for filename in ["a380-fuselage.webp", "a380-engine.webp", "a380-flaps.webp", "a380-doors.webp"]:
+              asset = Path("assets/aircraft/a380") / filename
+              if not asset.is_file() or asset.stat().st_size < 10_000:
+                  missing.append("A380 source texture missing or incomplete: " + filename)
           if missing:
               raise SystemExit("Missing Flight Sim feature(s): " + ", ".join(missing))
           if 'buildWorldTexture' in runtime or 'new THREE.SphereGeometry(3' in runtime:
@@ -211,7 +234,7 @@ jobs:
               raise SystemExit("Legacy attitude target animation is still active.")
           ground = Path("games/open-world/flight-ground.mjs").read_text(encoding="utf-8")
           physics = Path("games/open-world/flight-physics.mjs").read_text(encoding="utf-8")
-          for feature in ["solveLandingGearContact", "springRate", "damperRate", "frictionForce"]:
+          for feature in ["solveLandingGearContact", "resolveTerrainPenetration", "springRate", "damperRate", "frictionForce"]:
               if feature not in ground:
                   raise SystemExit("Landing gear solver missing: " + feature)
           for feature in ["integrateAircraftState", "pitchMoment", "rollMoment", "yawMoment", "angleOfAttack", "sideslip"]:

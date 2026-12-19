@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { computeAircraftForces, integrateAircraftState, getAircraftAxes } from "../games/open-world/flight-physics.mjs";
-import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum, createTricycleContactPoints, createCessna152ContactGeometry } from "../games/open-world/flight-ground.mjs";
+import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum, resolveTerrainPenetration, createTricycleContactPoints, createCessna152ContactGeometry } from "../games/open-world/flight-ground.mjs";
 import { createWorldFollowCameraOptions } from "../games/open-world/camera-rig.mjs";
+import { airbusA380Spec } from "../flight-aircraft-specs.mjs";
 
 const config = {
  stallSpeed:22,criticalAoA:.28,wingArea:14.9,aspectRatio:6.9,
@@ -312,6 +313,83 @@ test("static gear moments remain zero at every heading",()=>{
  }
 });
 
+test("terrain penetration recovery raises only a wheel set that is below its sampled ground",()=>{
+ const points=[
+  {x:-2,y:.8,z:-5,radius:.8},
+  {x:2,y:.8,z:-5,radius:.8},
+  {x:0,y:.9,z:8,radius:.9}
+ ];
+ const safe=resolveTerrainPenetration({
+  altitude:500.2,groundAltitude:500,contactPoints:points,
+  groundAltitudes:[500,500,500]
+ });
+ assert.equal(safe.corrected,false);
+ assert.equal(safe.altitude,500.2);
+ const buried=resolveTerrainPenetration({
+  altitude:498.5,groundAltitude:500,contactPoints:points,
+  groundAltitudes:[500,500,500]
+ });
+ assert.equal(buried.corrected,true);
+ assert.ok(Math.abs(buried.altitude-500.04)<1e-9);
+ assert.ok(buried.correction>1.5);
+});
+
+test("terrain penetration recovery respects per-wheel elevations and aircraft attitude",()=>{
+ const points=[
+  {x:-2,y:.8,z:-5,radius:.8},
+  {x:2,y:.8,z:-5,radius:.8},
+  {x:0,y:.9,z:8,radius:.9}
+ ];
+ const recovery=resolveTerrainPenetration({
+  altitude:500,groundAltitude:500,contactPoints:points,
+  groundAltitudes:[499,502,500],pitch:.04,bank:.02,heading:.7
+ });
+ assert.equal(recovery.corrected,true);
+ assert.ok(recovery.requiredAltitude>501.9,
+  "the highest terrain sample beneath any wheel must protect that wheel");
+ assert.ok(recovery.altitude>=recovery.requiredAltitude);
+});
+
+test("Airbus A380 has a superjumbo aerodynamic, mass and four-engine flight model",()=>{
+ const spec=airbusA380Spec;
+ assert.ok(spec);
+ assert.equal(spec.length,72.72);
+ assert.equal(spec.wingspan,79.75);
+ assert.equal(spec.height,24.09);
+ assert.equal(spec.engineCount,4);
+ assert.ok(spec.mass>500000&&spec.wingArea>800&&spec.maxThrust>1200000);
+ assert.ok(spec.stallSpeed<spec.cruiseSpeed&&spec.cruiseSpeed<spec.maxSpeed);
+ assert.ok(spec.landingGearSpringRate>1000000);
+});
+
+test("A380 five-bogie landing gear supports its loaded mass without a pitch bias",()=>{
+ const points=[
+  {x:-14.5,y:-11,z:-5.8,radius:1.05},
+  {x:-3.6,y:-11,z:-5.8,radius:1.05},
+  {x:3.6,y:-11,z:-5.8,radius:1.05},
+  {x:14.5,y:-11,z:-5.8,radius:1.05},
+  {x:0,y:-11,z:27.5,radius:1.05}
+ ];
+ const spec=airbusA380Spec;
+ const offset=getContactDatumOffset(points);
+ // Match buildAircraft(): all wheel points are raised by the mesh datum
+ // offset before being passed to the contact solver.
+ const datumPoints=points.map(point=>({...point,y:point.y+offset}));
+ const contact=solveLandingGearContact({
+  contactPoints:datumPoints,mass:spec.mass,altitude:500,groundAltitude:500,
+  groundAltitudes:[500,500,500,500,500],cgZ:spec.contactCGZ,
+  springRate:spec.landingGearSpringRate,damperRate:spec.landingGearDamperRate,
+  maxCompression:spec.landingGearMaxCompression,dt:1/120
+ });
+ assert.ok(Math.abs(offset-12.05)<1e-9);
+ assert.equal(contact.contactCount,5);
+ assert.ok(Math.abs(contact.normalForce-spec.mass*9.80665)<2,
+  "static suspension preload should support the A380's full aircraft weight");
+ assert.ok(contact.compression.every(value=>value>0&&value<spec.landingGearMaxCompression));
+ assert.ok(Math.abs(contact.moments.pitch)<100000,
+  "symmetric gear spring load shares should not create a parked pitch moment");
+});
+
 test("per-wheel terrain elevations produce independent wheel gaps",()=>{
  const points=[{x:-.82,y:.28,z:-.65,radius:.28},{x:.82,y:.28,z:-.65,radius:.28},{x:0,y:.23,z:3.55,radius:.23}];
  const contact=solveLandingGearContact({
@@ -484,4 +562,22 @@ test("Cessna 152 UV albedo texture set exists and matches the loader material gr
   for (const colour of colours) assert.ok(source.includes(colour), file + " is missing expected palette colour " + colour);
   assert.match(source, /viewBox="0 0 /);
  }
+});
+
+test("browser animation loop schedules only one callback when a tab is hidden",async()=>{
+ const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
+ const match=runtime.match(/function animationLoop\(now\)\{([\s\S]*?)\n  \/\/ The main map remains/);
+ assert.ok(match,"the fixed-step animation loop must exist");
+ assert.equal((match[1].match(/raf=requestAnimationFrame\(animationLoop\)/g)||[]).length,2,
+  "one callback is scheduled in the hidden branch and one at the end of the visible branch");
+ assert.doesNotMatch(match[1],/raf=requestAnimationFrame\(animationLoop\);[\s\S]*?if\(document\.hidden\)/);
+});
+
+test("A380 procedural fallback supplies five retractable bogies, 22 wheels and two flap hinges",async()=>{
+ const model=await readFile(new URL("../flight-a380.mjs",import.meta.url),"utf8");
+ assert.match(model,/contactPoints\.forEach\(\(point,index\)=>addFallbackGearAssembly\(point,index\)\)/);
+ assert.match(model,/fallbackGearCount:fallbackGearAssemblies\.length/);
+ assert.match(model,/fallbackFlapCount:fallbackFlapPivots\.length/);
+ assert.match(model,/fallbackWheelNodes\.push\(wheel\)/);
+ assert.match(model,/animation\.gearBlend\)\*6\.4/);
 });
