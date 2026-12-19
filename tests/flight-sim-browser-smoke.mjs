@@ -402,8 +402,10 @@ try {
   // Camera selection lives inside the FLIGHT tab; re-open that panel after
   // the orbit drag test, then wait for the control to be genuinely actionable.
   await page.locator("#flightTab").click();
-  await page.locator("#cameraSelect").waitFor({state:"visible",timeout:10000});
-  await page.locator("#cameraSelect").selectOption("cockpit");
+  // Use the dedicated cockpit button for this mode transition. The camera
+  // select is exercised for every exterior mode above; the topbar button is
+  // the primary, always-visible cockpit entry control.
+  await page.locator("#cockpitToggle").click();
   try {
     // Wait only on simulator state here. DOM classes are checked separately
     // below, so one transient layout read cannot mask a successfully rendered frame.
