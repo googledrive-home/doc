@@ -615,6 +615,8 @@ try {
      a380State.contactCount!==5||a380State.meshCount<15||a380State.triangles<100000||
      a380State.gearNodeCount<2||a380State.flapNodeCount<1||a380State.engineFanCount<2||
      !a380State.proceduralAnimations||!a380State.hasElevator||!a380State.hasRudder||
+     !a380State.textureStatus?.fuselage||!a380State.textureStatus?.engine||
+     !a380State.textureStatus?.flaps||!a380State.textureStatus?.doors||
      !a380State.dimensions||Math.abs(a380State.dimensions.wingspan-79.75)>.01||
      Math.abs(a380State.dimensions.length-72.72)>.01){
     throw new Error("The imported A380 geometry, scale, gear or controls are incomplete: "+JSON.stringify(a380State));
@@ -643,6 +645,7 @@ try {
     throw new Error("A380 engine, landing gear, flaps or flight controls did not animate: "+
       JSON.stringify({before:a380State,after:a380Animated}));
   }
+  await page.screenshot({path:"test-results/a380-loaded-view.png"});
 
   if (pageErrors.length) {
     throw new Error("Browser JavaScript errors:\n" + pageErrors.join("\n\n"));
