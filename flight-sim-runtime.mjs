@@ -2,7 +2,7 @@ import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 import { createAircraft, createBackupCessna152, aircraftCatalog } from "./flight-aircraft.mjs";
 import { loadCessna152 } from "./flight-cessna152.mjs";
 import { computeAircraftForces, integrateAircraftState } from "./games/open-world/flight-physics.mjs";
-import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, rotateLandingPoint, reconcileGroundDatum } from "./games/open-world/flight-ground.mjs";
+import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, rotateLandingPoint, reconcileGroundDatum, resolveTerrainPenetration } from "./games/open-world/flight-ground.mjs";
 import { createWorldFollowCameraOptions } from "./games/open-world/camera-rig.mjs";
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
@@ -14,7 +14,8 @@ const $=id=>document.getElementById(id);
 const AIRCRAFT=[
   {id:"cessna152",name:"Cessna 152",role:"Two-seat trainer",detail:"Supplied 3D model · high wing · interactive cockpit"},
   {id:"boeing737",name:"Boeing 737-800",role:"Passenger jet",detail:"Twin-engine · swept wing · retractable landing gear"},
-  {id:"airbusA320",name:"Airbus A320",role:"Passenger jet",detail:"Twin-engine · fly-by-wire · retractable landing gear"}
+  {id:"airbusA320",name:"Airbus A320",role:"Passenger jet",detail:"Twin-engine · fly-by-wire · retractable landing gear"},
+  {id:"airbusA380",name:"Airbus A380",role:"Superjumbo",detail:"Four engines · double deck · multi-bogie landing gear"}
 ];
 
 export function installFlightSimulator(map,maplibregl){
@@ -431,7 +432,8 @@ export function installFlightSimulator(map,maplibregl){
     const spec=currentSpec(),mass=spec.mass;
     const rawContacts=state.contactPoints.length?state.contactPoints:(state.parts?.contactPoints||[]);
     const contactPoints=rawContacts.map(point=>({...point,y:point.y+state.contactDatumOffset}));
-    if(state.lastTerrainSample<state.time-.15){
+    const terrainSampleInterval=state.onGround?.05:.10;
+    if(state.lastTerrainSample<state.time-terrainSampleInterval){
       const sampled=groundHeight();
       if(Number.isFinite(sampled)){
         // Reconcile the aircraft datum with the exact DEM height used by
@@ -475,7 +477,23 @@ export function installFlightSimulator(map,maplibregl){
     const cosine=Math.max(.12,Math.cos(radians(state.latitude)));
     state.longitude+=state.east*dt/(111320*cosine);state.longitude=((state.longitude+180)%360+360)%360-180;
     const afterSupport=Math.max(0,mass*9.80665-(result?.force.y||0));
-    const afterGround=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad:afterSupport});
+    let afterGround=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad:afterSupport});
+    // A fast aircraft can cross several metres between DEM samples. If a
+    // wheel is already below the latest real terrain sample while near the
+    // surface, recover only the penetration amount and remove downward speed.
+    const nearTerrain=state.altitude-state.groundAltitude<Math.max(18,spec.cgHeight*2.5);
+    if(nearTerrain&&afterGround.minGap<-.35){
+      const recovery=resolveTerrainPenetration({
+        altitude:state.altitude,groundAltitude:state.groundAltitude,
+        contactPoints,groundAltitudes,pitch:state.pitch,bank:state.bank,heading:state.heading
+      });
+      if(recovery.corrected){
+        state.altitude=recovery.altitude;
+        if(state.up<0)state.up=0;
+        state.terrainPenetrationRecoveryCount=(state.terrainPenetrationRecoveryCount||0)+1;
+        afterGround=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity:{x:state.east,y:state.up,z:state.north},dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad:afterSupport});
+      }
+    }
     state.cgAltitude=state.altitude+state.cgHeight;
     state.agl=Math.max(0,state.cgAltitude-state.groundAltitude);
     state.onGround=afterGround.onGround;state.groundContact=afterGround.onGround;state.groundContactForce=afterGround.normalForce;
