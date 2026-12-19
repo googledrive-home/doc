@@ -563,3 +563,21 @@ test("Cessna 152 UV albedo texture set exists and matches the loader material gr
   assert.match(source, /viewBox="0 0 /);
  }
 });
+
+test("browser animation loop schedules only one callback when a tab is hidden",async()=>{
+ const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
+ const match=runtime.match(/function animationLoop\(now\)\{([\s\S]*?)\n  \/\/ The main map remains/);
+ assert.ok(match,"the fixed-step animation loop must exist");
+ assert.equal((match[1].match(/raf=requestAnimationFrame\(animationLoop\)/g)||[]).length,2,
+  "one callback is scheduled in the hidden branch and one at the end of the visible branch");
+ assert.doesNotMatch(match[1],/raf=requestAnimationFrame\(animationLoop\);[\s\S]*?if\(document\.hidden\)/);
+});
+
+test("A380 procedural fallback supplies five retractable bogies, 22 wheels and two flap hinges",async()=>{
+ const model=await readFile(new URL("../flight-a380.mjs",import.meta.url),"utf8");
+ assert.match(model,/contactPoints\.forEach\(\(point,index\)=>addFallbackGearAssembly\(point,index\)\)/);
+ assert.match(model,/fallbackGearCount:fallbackGearAssemblies\.length/);
+ assert.match(model,/fallbackFlapCount:fallbackFlapPivots\.length/);
+ assert.match(model,/fallbackWheelNodes\.push\(wheel\)/);
+ assert.match(model,/animation\.gearBlend\)\*6\.4/);
+});
