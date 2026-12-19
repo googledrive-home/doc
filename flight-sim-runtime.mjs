@@ -15,7 +15,8 @@ const AIRCRAFT=[
   {id:"cessna152",name:"Cessna 152",role:"Two-seat trainer",detail:"Supplied 3D model · high wing · interactive cockpit"},
   {id:"boeing737",name:"Boeing 737-800",role:"Passenger jet",detail:"Twin-engine · swept wing · retractable landing gear"},
   {id:"airbusA320",name:"Airbus A320",role:"Passenger jet",detail:"Twin-engine · fly-by-wire · retractable landing gear"},
-  {id:"airbusA380",name:"Airbus A380",role:"Superjumbo",detail:"Four engines · double deck · multi-bogie landing gear"}
+  {id:"airbusA380",name:"Airbus A380",role:"Superjumbo",detail:"Four engines · double deck · multi-bogie landing gear"},
+  {id:"f16",name:"F-16 Flight Test",role:"Single-engine jet",detail:"Unarmed flight-test configuration · retractable gear · animated flight controls"}
 ];
 
 export function installFlightSimulator(map,maplibregl){
@@ -37,7 +38,9 @@ export function installFlightSimulator(map,maplibregl){
     mousePitch:0,mouseRoll:0,mouseActive:false,
     time:0,lastTerrainSample:0,lastCameraUpdate:0,
     aircraftType:"cessna152",parts:null,layer:null,renderer:null,scene:null,camera:null,
-    cameraMode:"chase",cameraZoom:20.5,cameraLookYaw:0,cameraLookPitch:0,cameraAltitudeZoom:0,cameraTargetElevation:0,externalCameraRenderer:false,shadowMesh:null,
+    cameraMode:"chase",cameraZoom:20.5,cameraLookYaw:0,cameraLookPitch:0,
+    cameraLookX:0,cameraLookY:0,cameraLookZ:-2,
+    cameraAltitudeZoom:0,cameraTargetElevation:0,externalCameraRenderer:false,shadowMesh:null,
     customLayerRegistered:false,customLayerOnAdd:false,customLayerRenderInvocations:0,
     customLayerRendererReady:false,customLayerLastExitReason:"not-rendered",
     cameraOrbitBearing:0,cameraOrbitPitch:60,cameraMapBearing:0,cameraMapPitch:0,
@@ -473,11 +476,12 @@ export function installFlightSimulator(map,maplibregl){
     const wind={x:base.x+Math.sin(state.time*7.3)*turbulence*2.4,y:base.y+Math.cos(state.time*9.1)*turbulence*1.1,z:base.z+Math.cos(state.time*5.7)*turbulence*2};
     const velocity={x:state.east,y:state.up,z:state.north};
     const config={stallSpeed:spec.stallSpeed,criticalAoA:spec.criticalAoA,stallDropRate:spec.stallDropRate,wingArea:spec.wingArea,aspectRatio:spec.aspectRatio,cl0:spec.cl0,clSlope:spec.clSlope,clMax:spec.clMax,maxThrust:spec.maxThrust,cd0:spec.cd0,propeller:spec.propeller,pitchAcceleration:spec.pitchAcceleration,rollAcceleration:spec.rollAcceleration,yawAcceleration:spec.yawAcceleration,halfX:spec.inertia[0],halfY:spec.inertia[1],halfZ:spec.inertia[2]};
+    const afterburner=state.aircraftType==="f16"&&state.engineRunning&&state.enginePower>=.9;
     const aeroEstimate=computeAircraftForces({
       position:{x:0,y:Math.max(0,state.altitude+state.cgHeight),z:0},
       velocity,forward:{x:forward.x,y:forward.y,z:forward.z},
       right:{x:right.x,y:right.y,z:right.z},up:{x:up.x,y:up.y,z:up.z},
-      mass,throttle:state.engineRunning?state.enginePower:0,
+      mass,throttle:state.engineRunning?state.enginePower:0,afterburner,
       pitchInput:state.pitchInput,rollInput:state.rollInput,yawInput:state.yawInput,
       flaps:state.flaps,wind,onGround:state.onGround,
       heightAGL:Math.max(0,state.altitude+state.cgHeight-state.groundAltitude),config
@@ -487,7 +491,7 @@ export function installFlightSimulator(map,maplibregl){
     const ground=solveLandingGearContact({contactPoints,groundAltitudes,mass,altitude:state.altitude,groundAltitude:state.groundAltitude,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,verticalSpeed:state.up,velocity,dt,parkingBrake:state.parkingBrake,steering:state.yawInput,wheelbase:spec.length*.43,maxSteeringAngle:spec.maxSteeringAngle,steeringAuthority:spec.steeringAuthority,cgZ:Number(state.parts?.contactCGZ)||0,supportLoad,...gearConfig});
     const previousGround=state.onGround;
     const integrated=integrateAircraftState({velocity,pitch:state.pitch,bank:state.bank,heading:state.heading,pitchRate:state.pitchRate,bankRate:state.bankRate,yawRate:state.yawRate},{
-      position:{x:0,y:Math.max(0,state.altitude+state.cgHeight),z:0},mass,throttle:state.engineRunning?state.enginePower:0,
+      position:{x:0,y:Math.max(0,state.altitude+state.cgHeight),z:0},mass,throttle:state.engineRunning?state.enginePower:0,afterburner,
       pitchInput:state.pitchInput,rollInput:state.rollInput,yawInput:state.yawInput,flaps:state.flaps,wind,onGround:ground.onGround,
       heightAGL:Math.max(0,state.altitude+state.cgHeight-state.groundAltitude),config,groundForce:ground.groundForce,groundMoments:ground.moments
     },dt);
@@ -529,7 +533,7 @@ export function installFlightSimulator(map,maplibregl){
     else if(previousGround&&!state.onGround)setStatus("Liftoff · tyre contact unloaded as aerodynamic lift exceeded the supported weight.");
     const surfaces={roll:state.rollInput,pitch:state.pitchInput,yaw:state.yawInput,steering:state.onGround?state.yawInput:0,flaps:state.flaps};
     state.wheelRotation+=state.groundSpeed*dt/.35;
-    state.parts?.update(dt,{enginePower:state.enginePower,engineRunning:state.engineRunning,rpm:state.rpm,magnetos:state.magnetos>0,fuelValve:state.fuelValve,doorOpen:state.doorOpen,navLights:state.navLights,beaconLights:state.beaconLights,strobeLights:state.strobeLights,landingLights:state.landingLights,gearDown:state.gearDown,surfaces,wheelsRotation:state.wheelRotation,time:state.time,groundSpeed:state.groundSpeed,gearCompression:state.gearCompression,gearStaticCompression:state.gearStaticCompression});
+    state.parts?.update(dt,{enginePower:state.enginePower,engineRunning:state.engineRunning,afterburner,rpm:state.rpm,magnetos:state.magnetos>0,fuelValve:state.fuelValve,doorOpen:state.doorOpen,navLights:state.navLights,beaconLights:state.beaconLights,strobeLights:state.strobeLights,landingLights:state.landingLights,gearDown:state.gearDown,surfaces,wheelsRotation:state.wheelRotation,time:state.time,groundSpeed:state.groundSpeed,gearCompression:state.gearCompression,gearStaticCompression:state.gearStaticCompression});
     state.parts?.group.rotation.set(-state.pitch,state.heading,-state.bank,"YXZ");
     state.parts?.group.position.set(0,state.contactDatumOffset,0);
   }
@@ -576,7 +580,7 @@ export function installFlightSimulator(map,maplibregl){
     updateFlightForces(dt);
     if(state.cameraMode!=="map"){
       mapFollowAt+=dt;
-      if(mapFollowAt>.033){
+      if(mapFollowAt>.05){
         mapFollowAt=0;
         // All exterior cameras use the exact same MapLibre world camera as
         // the terrain. The old close/far/wing/tail/nose cameras rendered the
@@ -591,13 +595,13 @@ export function installFlightSimulator(map,maplibregl){
           tail:{bearing:180,pitch:66,zoom:0},
           nose:{bearing:0,pitch:66,zoom:0},
           overhead:{bearing:0,pitch:0,zoom:.1},
-          orbit:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||72,68,78),zoom:0},
-          free:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||72,68,78),zoom:0},
+          orbit:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||60,5,82),zoom:0},
+          free:{bearing:Number(state.cameraOrbitBearing)||0,pitch:clamp(Number(state.cameraOrbitPitch)||60,5,82),zoom:0},
           cockpit:{bearing:0,pitch:22,zoom:0}
         };
         const profile=profiles[state.cameraMode]||profiles.chase;
-        const bearing=degrees(state.heading)+profile.bearing;
-        const pitch=Math.min(map.getMaxPitch(),profile.pitch);
+        const bearing=degrees(state.heading)+profile.bearing+clamp(Number(state.cameraLookX)||0,-180,180);
+        const pitch=clamp(profile.pitch+clamp(Number(state.cameraLookY)||0,-68,20),0,map.getMaxPitch());
         const current=map.getCenter();
         const targetLat=state.latitude,targetLon=state.longitude;
         // Keep the chase camera at a fixed zoom and move its focus point
@@ -605,7 +609,7 @@ export function installFlightSimulator(map,maplibregl){
         // the aircraft climbs, instead of the camera pulling farther back.
         const cameraAGL=Math.max(0,state.altitude-state.groundAltitude);
         state.cameraAltitudeZoom=0;
-        const zoom=clamp(state.cameraZoom+profile.zoom,8.5,map.getMaxZoom());
+        const zoom=clamp(state.cameraZoom+profile.zoom+clamp(Number(state.cameraLookZ)||0,-10,3),8.5,map.getMaxZoom());
         // Keep the camera centre on the aircraft rather than trailing it.
         const lon=targetLon;
         const lat=targetLat;
@@ -625,10 +629,16 @@ export function installFlightSimulator(map,maplibregl){
         });
         const elevationDelta=Number.isFinite(state.cameraTargetElevation)
           ?Math.abs(state.cameraTargetElevation-cameraOptions.elevation):Infinity;
-        if(Math.abs(lon-current.lng)>1e-7||Math.abs(lat-current.lat)>1e-7||
-           Math.abs(bearingDelta)>.12||Math.abs(map.getZoom()-zoom)>.01||
-           Math.abs(map.getPitch()-pitch)>.15||elevationDelta>.1){
-          map.jumpTo(cameraOptions);
+        const centreDeltaMetres=Math.hypot(
+          (lon-current.lng)*111320*Math.max(.12,Math.cos(radians(lat))),
+          (lat-current.lat)*111320
+        );
+        if(centreDeltaMetres>.55||Math.abs(bearingDelta)>.3||
+           Math.abs(map.getZoom()-zoom)>.025||Math.abs(map.getPitch()-pitch)>.3||
+           elevationDelta>.35){
+          // A short eased follow avoids hard camera snaps while keeping each
+          // update bounded to 20 Hz instead of reconfiguring the map at 30 Hz.
+          map.easeTo({...cameraOptions,duration:48,essential:true,easing:t=>t});
         }
         state.cameraTargetElevation=cameraOptions.elevation;
         state.cameraMapPitch=map.getPitch();
@@ -1215,7 +1225,7 @@ export function installFlightSimulator(map,maplibregl){
       steps++;
     }
     // Keep fixed-step physics at 60 Hz, but cap forced map redraws to 40 Hz.
-    if(steps>0 && now-lastMapTriggerAt>=1000/40){
+    if(steps>0 && now-lastMapTriggerAt>=1000/30){
       map.triggerRepaint();
       lastMapTriggerAt=now;
     }
