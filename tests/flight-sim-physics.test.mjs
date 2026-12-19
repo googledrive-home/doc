@@ -370,7 +370,7 @@ test("A380 five-bogie landing gear supports its loaded mass without a pitch bias
   {x:14.5,y:-11,z:-5.8,radius:1.05},
   {x:0,y:-11,z:27.5,radius:1.05}
  ];
- const spec=aircraftCatalog.airbusA380;
+ const spec=airbusA380Spec;
  const offset=getContactDatumOffset(points);
  const contact=solveLandingGearContact({
   contactPoints:points,mass:spec.mass,altitude:500,groundAltitude:500,
