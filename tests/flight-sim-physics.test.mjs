@@ -372,9 +372,12 @@ test("A380 five-bogie landing gear supports its loaded mass without a pitch bias
  ];
  const spec=airbusA380Spec;
  const offset=getContactDatumOffset(points);
+ // Match buildAircraft(): all wheel points are raised by the mesh datum
+ // offset before being passed to the contact solver.
+ const datumPoints=points.map(point=>({...point,y:point.y+offset}));
  const contact=solveLandingGearContact({
-  contactPoints:points,mass:spec.mass,altitude:500,groundAltitude:500,
-  groundAltitudes:[500,500,500,500,500],cgZ:1,
+  contactPoints:datumPoints,mass:spec.mass,altitude:500,groundAltitude:500,
+  groundAltitudes:[500,500,500,500,500],cgZ:spec.contactCGZ,
   springRate:spec.landingGearSpringRate,damperRate:spec.landingGearDamperRate,
   maxCompression:spec.landingGearMaxCompression,dt:1/120
  });
