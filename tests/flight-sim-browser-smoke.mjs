@@ -20,6 +20,7 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 // transient external data outage cannot masquerade as a Radar rendering bug.
 await page.route("https://davidmegginson.github.io/ourairports-data/airports.csv",route=>route.fulfill({
   status:200,
+  headers:{"access-control-allow-origin":"*"},
   contentType:"text/csv; charset=utf-8",
   body:[
     "id,ident,type,name,latitude_deg,longitude_deg,elevation_ft,continent,iso_country,iso_region,municipality,gps_code,iata_code,local_code,home_link,wikipedia_link,keywords",
