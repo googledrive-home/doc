@@ -244,7 +244,7 @@ async function createModel(){
  elevator.children[0].position.z=-.9;
  const rudder=makeControlSurface(group,"A380 animated rudder",new THREE.BoxGeometry(.13,5.6,2.5),[0,5.25,-34.2]);
  const ailerons=[-1,1].map(side=>{
-  const pivot=makeControlSurface(group,"A380 "+(side<0?"left":"right")+" aileron",new THREE.BoxGeometry(8,.11,1.9),[side*29.5,.2,-7.3]);
+  const pivot=makeControlSurface(group,"A380 animated aileron "+(side<0?"left":"right"),new THREE.BoxGeometry(8,.11,1.9),[side*29.5,.2,-7.3]);
   pivot.children[0].position.z=-.72;
   return {pivot,side};
  });
