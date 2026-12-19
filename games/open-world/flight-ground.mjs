@@ -67,6 +67,22 @@ export function createTricycleContactPoints(bounds,radius=.10){
 
 function calculateWheelLoadShares(points,cgZ=0){
  const shares=Array(points.length).fill(1/Math.max(1,points.length));
+ // The A380 uses four main bogie load paths and one nose-gear load path.
+ // Distribute the sprung weight between the four main assemblies and nose
+ // gear using the longitudinal CG, rather than assigning an arbitrary 20%
+ // to the nose and creating a parked pitch moment.
+ if(points.length===5){
+  const nose=points.reduce((best,point,index)=>point.z>points[best].z?index:best,0);
+  const mains=points.map((point,index)=>index).filter(index=>index!==nose);
+  const mainZ=mains.reduce((sum,index)=>sum+points[index].z,0)/mains.length;
+  const separation=points[nose].z-mainZ;
+  if(separation>.6){
+   const noseShare=clamp((Number(cgZ)-mainZ)/separation,.05,.30);
+   shares[nose]=noseShare;
+   for(const index of mains)shares[index]=(1-noseShare)/mains.length;
+  }
+  return shares;
+ }
  if(points.length!==3)return shares;
  let pair=null;
  for(let i=0;i<3;i++)for(let j=i+1;j<3;j++){
