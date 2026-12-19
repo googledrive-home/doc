@@ -432,6 +432,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   function setCameraMode(mode,persist=true){
     const valid=["chase","close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"];
     state.cameraMode=valid.includes(mode)?mode:"chase";
+    simulator.updateCamera?.();
     if(state.cameraMode==="cockpit"&&!renderer)createOverlay();
     if(state.cameraMode==="cockpit"&&!renderer){
       state.cameraMode="chase";
@@ -1409,8 +1410,9 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       const output=$(axis.output);
       if(output)output.textContent=value.toFixed(axis.digits)+axis.unit;
       saveSettings();
-      // Camera pose is applied by the fixed-rate follow loop; trigger a paint
-      // so sliders feel responsive even while the aircraft is parked.
+      // Apply immediately instead of waiting for a flight-physics tick; the
+      // controls must still work while parked with the simulation paused.
+      simulator.updateCamera?.();
       map.triggerRepaint();
     });
   }
@@ -1423,6 +1425,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     settings.cameraMode=state.cameraMode;
     syncCameraAxisControls();
     saveSettings();
+    simulator.updateCamera?.();
     map.triggerRepaint();
     notify("Camera view reset · use X to look around, Y to tilt and Z to change distance.");
   });
