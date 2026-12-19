@@ -537,9 +537,9 @@
     const PRESETS = {
       // The aircraft is a real ~10 m model. At the old SAVER zoom cap (16)
       // it occupies only a few pixels over the airport imagery.
-      saver:    { label: "SAVER",    maxZoom: 10, imageryMaxZoom: 19, demMaxZoom: 15, mapMaxZoom: 21, lodLevels: 1.8, tileRatio: 1.45, maxPitch: 78, exaggeration: 1.15, fade: 0 },
-      balanced: { label: "BALANCED", maxZoom: 12, imageryMaxZoom: 19, demMaxZoom: 16, mapMaxZoom: 21, lodLevels: 2.5, tileRatio: 1.8, maxPitch: 78, exaggeration: 1.3, fade: 0 },
-      high:     { label: "HIGH",     maxZoom: 13, imageryMaxZoom: 20, demMaxZoom: 17, mapMaxZoom: 22, lodLevels: 3.5, tileRatio: 2.5, maxPitch: 78, exaggeration: 1.3, fade: 0 }
+      saver:    { label: "SAVER",    maxZoom: 10, imageryMaxZoom: 19, demMaxZoom: 15, mapMaxZoom: 21, maxPitch: 78, exaggeration: 1.15, fade: 0 },
+      balanced: { label: "BALANCED", maxZoom: 12, imageryMaxZoom: 19, demMaxZoom: 16, mapMaxZoom: 21, maxPitch: 78, exaggeration: 1.3, fade: 0 },
+      high:     { label: "HIGH",     maxZoom: 13, imageryMaxZoom: 20, demMaxZoom: 17, mapMaxZoom: 22, maxPitch: 78, exaggeration: 1.3, fade: 0 }
     };
 
     const $ = (id) => document.getElementById(id);
@@ -662,7 +662,9 @@
         source: "satellite",
         paint: { "raster-opacity": 1, "raster-fade-duration": profile.fade }
       });
-      map.setSourceTileLodParams(profile.lodLevels, profile.tileRatio, "satellite");
+      // Native raster tile selection keeps adjacent imagery at consistent LOD
+      // while the map is pitched and rotating. Forced LOD ratios caused
+      // stale parent tiles and visible stretched bands at fast camera pans.
 
     }
 
