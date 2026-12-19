@@ -570,6 +570,13 @@
     let terrainEpoch = 0;
     let centreDemPromises = new Map();
     let flatDemTiles = new Map();
+    // Bounded caches prevent camera-follow source rebuilds from re-downloading
+    // the same DEM PNGs and regenerating identical proximity tiles.
+    let demTileCache = new Map();
+    let flattenedDemTileCache = new Map();
+    let terrainSnapshots = new Map();
+    let lastGoodElevationByZoom = new Map();
+    let lastDemFallbackNotice = 0;
     let airportsLoaded = false;
     let airportsLoading = null;
     let airportCount = 0;
@@ -756,8 +763,31 @@
       data[offset + 3] = 255;
     }
 
+    function rememberBounded(cache, key, value, limit) {
+      if (cache.has(key)) cache.delete(key);
+      cache.set(key, value);
+      while (cache.size > limit) cache.delete(cache.keys().next().value);
+      return value;
+    }
+
+    function readLru(cache, key) {
+      if (!cache.has(key)) return null;
+      const value = cache.get(key);
+      cache.delete(key);
+      cache.set(key, value);
+      return value;
+    }
+
+    function captureTerrainSnapshot() {
+      return Object.freeze({
+        epoch: terrainEpoch,
+        anchor: Object.freeze([terrainAnchor[0], terrainAnchor[1]]),
+        radiusKm: Number(settings.detailRadiusKm) || 1.5
+      });
+    }
+
     async function makeFlatDemTile(elevation) {
-      const cacheKey = Math.round(elevation);
+      const cacheKey = Math.round(Number.isFinite(elevation) ? elevation : 0);
       if (flatDemTiles.has(cacheKey)) return flatDemTiles.get(cacheKey);
       const canvas = makeCanvas(256, 256);
       const context = canvas.getContext("2d", { willReadFrequently: true });
@@ -772,18 +802,19 @@
       return bytes;
     }
 
-    function tileIntersectsDetailRadius(z, x, y) {
+    function tileIntersectsDetailRadius(z, x, y, snapshot) {
       const count = 2 ** z;
-      if (!Number.isFinite(x) || !Number.isFinite(y) || z < 0 || z > 20 || y < 0 || y >= count) return false;
+      if (!Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y) ||
+          z < 0 || z > 20 || y < 0 || y >= count) return false;
       const tileX = ((x % count) + count) % count;
       const size = WORLD_METRES / count;
       const left = -WORLD_METRES / 2 + tileX * size;
       const right = left + size;
       const top = WORLD_METRES / 2 - y * size;
       const bottom = top - size;
-      const centre = mercatorXY(terrainAnchor[0], terrainAnchor[1]);
-      const latScale = Math.max(0.02, Math.cos(terrainAnchor[1] * Math.PI / 180));
-      const radius = settings.detailRadiusKm * 1000 / latScale;
+      const centre = mercatorXY(snapshot.anchor[0], snapshot.anchor[1]);
+      const latScale = Math.max(0.02, Math.cos(snapshot.anchor[1] * Math.PI / 180));
+      const radius = snapshot.radiusKm * 1000 / latScale;
       let nearestSquared = Infinity;
       for (const wrap of [-WORLD_METRES, 0, WORLD_METRES]) {
         const cx = centre.x + wrap;
@@ -796,42 +827,54 @@
       return nearestSquared <= radius * radius;
     }
 
-    async function fetchDemTile(z, x, y) {
-      const response = await fetch("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + z + "/" + x + "/" + y + ".png", {
+    async function fetchDemTile(z, x, y, signal) {
+      const count = 2 ** z;
+      const normalizedX = ((x % count) + count) % count;
+      const key = z + "/" + normalizedX + "/" + y;
+      const cached = readLru(demTileCache, key);
+      if (cached) return cached.slice(0);
+      const response = await fetch("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + z + "/" + normalizedX + "/" + y + ".png", {
         mode: "cors",
-        cache: "force-cache"
+        cache: "force-cache",
+        signal
       });
       if (!response.ok) throw new Error("Elevation tile request failed (" + response.status + ").");
-      return await response.arrayBuffer();
+      const bytes = await response.arrayBuffer();
+      rememberBounded(demTileCache, key, bytes.slice(0), 72);
+      return bytes;
     }
 
-    async function getCentreDemRecord(z) {
-      const tile = tileForPoint(terrainAnchor, z);
-      const key = terrainEpoch + ":" + z + ":" + tile.x + ":" + tile.y;
+    async function getCentreDemRecord(z, snapshot) {
+      const tile = tileForPoint(snapshot.anchor, z);
+      const key = snapshot.epoch + ":" + z + ":" + tile.x + ":" + tile.y;
       if (centreDemPromises.has(key)) return centreDemPromises.get(key);
       const promise = (async () => {
+        // Centre samples are shared by many visible tiles, so let this small
+        // request finish even if one requesting tile is discarded.
         const bytes = await fetchDemTile(z, tile.x, tile.y);
         const decoded = await decodePngTile(bytes);
         const offset = (tile.py * decoded.canvas.width + tile.px) * 4;
-        return { bytes, elevation: decodeTerrariumPixel(decoded.image.data, offset), tile };
+        const elevation = decodeTerrariumPixel(decoded.image.data, offset);
+        lastGoodElevationByZoom.set(z, elevation);
+        return { bytes, elevation, tile };
       })();
       centreDemPromises.set(key, promise);
       try { return await promise; }
       catch (error) { centreDemPromises.delete(key); throw error; }
     }
 
-    async function flattenDemTile(bytes, z, x, y, baseElevation) {
+    async function flattenDemTile(bytes, z, x, y, baseElevation, snapshot) {
       const decoded = await decodePngTile(bytes);
       const width = decoded.canvas.width;
       const height = decoded.canvas.height;
       const data = decoded.image.data;
       const count = 2 ** z;
-      const centreLat = terrainAnchor[1];
-      const centreLon = terrainAnchor[0];
+      const centreLat = snapshot.anchor[1];
+      const centreLon = snapshot.anchor[0];
       const centreMercator = mercatorXY(centreLon, centreLat);
       const latScale = Math.cos(centreLat * Math.PI / 180);
       const worldPixels = count * 256;
-      const radius = settings.detailRadiusKm * 1000;
+      const radius = snapshot.radiusKm * 1000;
       const fadeStart = radius * 0.72;
       const xDistances = new Float64Array(width);
       const yDistances = new Float64Array(height);
@@ -866,28 +909,68 @@
       return await canvasToBytes(decoded.canvas);
     }
 
+    function fallbackTerrainElevation(snapshot, zoom) {
+      const recent = lastGoodElevationByZoom.get(zoom);
+      if (Number.isFinite(recent)) return recent;
+      try {
+        const sampled = map?.queryTerrainElevation?.(snapshot.anchor, { exaggerated: false });
+        if (Number.isFinite(sampled)) return sampled;
+      } catch (_) {}
+      const runway = window.__FLIGHT_SIMULATOR__?.state?.groundAltitude;
+      return Number.isFinite(runway) ? runway : 0;
+    }
+
+    function throwIfDemAborted(signal) {
+      if (!signal?.aborted) return;
+      const error = new Error("Terrain tile request was aborted.");
+      error.name = "AbortError";
+      throw error;
+    }
+
     maplibregl.addProtocol("proximity-dem", async (params, abortController) => {
-      const parts = params.url.slice("proximity-dem://".length).split("/");
+      const [pathPart, queryPart = ""] = String(params.url).split("?");
+      const parts = pathPart.slice("proximity-dem://".length).split("/");
       const z = Number(parts[0]);
       const x = Number(parts[1]);
       const y = Number(String(parts[2] || "").replace(/\.png.*$/, ""));
-      if (!Number.isInteger(z) || !Number.isFinite(x) || !Number.isFinite(y) || z < 0 || z > 20) {
-        return { data: (await makeFlatDemTile(0)).slice(0) };
+      const query = new URLSearchParams(queryPart);
+      const requestedEpoch = Number(query.get("e"));
+      const snapshot = terrainSnapshots.get(requestedEpoch) || terrainSnapshots.get(terrainEpoch) || captureTerrainSnapshot();
+      const signal = abortController?.signal;
+      if (!Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y) ||
+          z < 0 || z > 20 || y < 0 || y >= 2 ** z) {
+        return { data: (await makeFlatDemTile(fallbackTerrainElevation(snapshot, Math.max(0,z)))).slice(0) };
       }
+      const normalizedX = ((x % (2 ** z)) + (2 ** z)) % (2 ** z);
       try {
-        const centreRecord = await getCentreDemRecord(z);
-        if (!tileIntersectsDetailRadius(z, x, y)) {
+        throwIfDemAborted(signal);
+        const centreRecord = await getCentreDemRecord(z, snapshot);
+        throwIfDemAborted(signal);
+        if (!tileIntersectsDetailRadius(z, normalizedX, y, snapshot)) {
           return { data: (await makeFlatDemTile(centreRecord.elevation)).slice(0) };
         }
-        const normalizedX = ((x % (2 ** z)) + (2 ** z)) % (2 ** z);
-        const bytes = normalizedX === centreRecord.tile.x && y === centreRecord.tile.y
-          ? centreRecord.bytes.slice(0)
-          : await fetchDemTile(z, normalizedX, y);
-        return { data: await flattenDemTile(bytes, z, normalizedX, y, centreRecord.elevation) };
+        if (normalizedX === centreRecord.tile.x && y === centreRecord.tile.y) {
+          return { data: centreRecord.bytes.slice(0) };
+        }
+        const processedKey = snapshot.epoch + "/" + z + "/" + normalizedX + "/" + y +
+          "/" + Math.round(centreRecord.elevation) + "/" + snapshot.radiusKm;
+        const cachedProcessed = readLru(flattenedDemTileCache, processedKey);
+        if (cachedProcessed) return { data: cachedProcessed.slice(0) };
+        const bytes = await fetchDemTile(z, normalizedX, y, signal);
+        throwIfDemAborted(signal);
+        const result = await flattenDemTile(bytes, z, normalizedX, y, centreRecord.elevation, snapshot);
+        throwIfDemAborted(signal);
+        rememberBounded(flattenedDemTileCache, processedKey, result.slice(0), 48);
+        return { data: result };
       } catch (error) {
         if (error && error.name === "AbortError") throw error;
-        setStatus("A local elevation tile was unavailable; nearby terrain is using a flat fallback.", true);
-        return { data: (await makeFlatDemTile(0)).slice(0) };
+        if (Date.now() - lastDemFallbackNotice > 8000) {
+          lastDemFallbackNotice = Date.now();
+          setStatus("A terrain tile was unavailable; a nearby measured elevation is being used to avoid a sudden terrain drop.", true);
+        }
+        // Never substitute zero metres for a failed tile: that can create an
+        // artificial cliff/pit below sea level under an otherwise valid DEM.
+        return { data: (await makeFlatDemTile(fallbackTerrainElevation(snapshot, z))).slice(0) };
       }
     });
 
@@ -901,9 +984,13 @@
     function addElevationSource() {
       if (!map || !map.isStyleLoaded() || map.getSource("elevation")) return;
       const profile = PRESETS[settings.quality];
+      const epoch = terrainEpoch;
+      const snapshot = captureTerrainSnapshot();
+      terrainSnapshots.set(epoch, snapshot);
+      while (terrainSnapshots.size > 8) terrainSnapshots.delete(terrainSnapshots.keys().next().value);
       map.addSource("elevation", {
         type: "raster-dem",
-        tiles: ["proximity-dem://{z}/{x}/{y}.png"],
+        tiles: ["proximity-dem://{z}/{x}/{y}.png?e=" + epoch],
         tileSize: 256,
         minzoom: 4,
         maxzoom: profile.demMaxZoom,
@@ -1334,7 +1421,7 @@
           attributionControl: { compact: true },
           fadeDuration: PRESETS[settings.quality].fade,
           pixelRatio: Math.min(window.devicePixelRatio || 1, settings.quality === "saver" ? 0.9 : settings.quality === "balanced" ? 1 : 1.15),
-          maxTileCacheSize: settings.quality === "saver" ? 64 : settings.quality === "balanced" ? 120 : 180,
+          maxTileCacheSize: settings.quality === "saver" ? 96 : settings.quality === "balanced" ? 180 : 260,
           refreshExpiredTiles: false,
           antialias: false,
           canvasContextAttributes: { antialias: false, preserveDrawingBuffer: false, powerPreference: "high-performance" },
