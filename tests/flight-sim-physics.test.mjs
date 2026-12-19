@@ -587,7 +587,7 @@ test("F-16 flight-test aircraft has a calibrated jet model, retractable gear and
  const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
  assert.match(aircraft,/f16:\s*\{[\s\S]*?name:\s*"F-16 Flight Test"[\s\S]*?maxThrust:\s*76000[\s\S]*?retractableGear:\s*true/);
  assert.match(aircraft,/function makeF16\(\)/);
- assert.match(aircraft,/No stores or weapon systems are fitted/);
+ assert.match(aircraft,/no stores or weapon systems are fitted/i);
  assert.match(aircraft,/gearRetractGroup:landingGear/);
  assert.match(aircraft,/afterburner/);
  assert.match(runtime,/id:"f16",name:"F-16 Flight Test"/);
