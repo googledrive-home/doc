@@ -57,6 +57,10 @@ test("A380 aircraft uses four engines, a double-deck mesh and retractable gear",
  assert.match(aircraft,/gearRetractDistance:6\.4/);
  assert.match(runtime,/id:"a380",name:"Airbus A380-800"/);
  assert.match(runtime,/const contactSpringRate=spec\.retractableGear/);
+ const loop=runtime.match(/function animationLoop\(now\)\{([\s\S]*?)\n  \/\/ The main map remains/);
+ assert.ok(loop,"the simulator animation loop must remain present");
+ assert.equal((loop[1].match(/raf=requestAnimationFrame\(animationLoop\)/g)||[]).length,2,
+  "the visible and hidden-tab paths each schedule only one next frame");
 });
 
 test("A380 suspension can support its static weight without bottoming out",()=>{
