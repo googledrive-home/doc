@@ -683,7 +683,7 @@ export function installFlightSimulator(map,maplibregl){
         state.cgHeight=Number(state.parts.spec?.cgHeight)||1.08;
         state.parts.group.position.set(0,state.contactDatumOffset,0);
         state.parts.group.name="Player aircraft";
-        state.parts.group.traverse(object=>{if(object.isMesh)object.frustumCulled=false;});
+        state.parts.group.traverse(object=>{if(object.isMesh)object.frustumCulled=state.aircraftType==="airbusA380";});
         state.parts.group.visible=true;
         state.scene.add(state.parts.group);
         state.parts.group.rotation.set(0,state.heading,0);
