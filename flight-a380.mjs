@@ -159,6 +159,22 @@ async function createModel(){
   gearNodeCount:gearNodes.length,flapNodeCount:flapNodes.length,
   engineFanCount:fanNodes.length,wheelNodeCount:wheelNodes.length
  };
+ // The source has no animation tracks, so add light, metre-scale control
+ // surfaces that hinge on the existing wing and tail geometry.
+ const controlMaterial=new THREE.MeshStandardMaterial({color:0xc6d0d3,roughness:.48,metalness:.22});
+ function makeControlSurface(parent,name,geometry,position){
+  const pivot=new THREE.Group();pivot.name=name;pivot.position.set(...position);parent.add(pivot);
+  const mesh=new THREE.Mesh(geometry,controlMaterial);mesh.castShadow=false;mesh.receiveShadow=false;pivot.add(mesh);
+  return pivot;
+ }
+ const elevator=makeControlSurface(group,"A380 animated elevator",new THREE.BoxGeometry(27,.11,2.25),[0,2.25,-33.2]);
+ elevator.children[0].position.z=-.9;
+ const rudder=makeControlSurface(group,"A380 animated rudder",new THREE.BoxGeometry(.13,5.6,2.5),[0,5.25,-34.2]);
+ const ailerons=[-1,1].map(side=>{
+  const pivot=makeControlSurface(group,"A380 "+(side<0?"left":"right")+" aileron",new THREE.BoxGeometry(8,.11,1.9),[side*29.5,.2,-7.3]);
+  pivot.children[0].position.z=-.72;
+  return {pivot,side};
+ });
  const parts={
   group,contactPoints,spec:null,type:"airbusA380",
   contactCGZ:4.2,modelSource:"optimised supplied A380 FBX→GLB",
@@ -180,7 +196,7 @@ async function createModel(){
    for(const object of [gearDown,gearSemi].filter(Boolean)){
     const base=gearHome.get(object);
     const progress=1-animation.gearBlend;
-    animateTransform(object,base,progress,{y:.62,rotationX:.48,rotationZ:0});
+    animateTransform(object,base,progress,{y:.62/scale.y,rotationX:.48,rotationZ:0});
    }
    if(doorsFlight&&gearHome.has(doorsFlight)){
     const base=gearHome.get(doorsFlight);
@@ -199,6 +215,9 @@ async function createModel(){
     const base=flapHome.get(object);
     animateTransform(object,base,animation.flapBlend,{y:0,rotationX:-.42,rotationZ:0});
    }
+   for(const item of ailerons)item.pivot.rotation.z=-item.side*(Number(state.surfaces?.roll)||0)*.3;
+   elevator.rotation.x=-(Number(state.surfaces?.pitch)||0)*.26;
+   rudder.rotation.y=(Number(state.surfaces?.yaw)||0)*.22;
    // The FBX has no baked animation channels. These named engine, gear and
    // flap parts are animated procedurally by the same fixed-step flight state.
   }
@@ -207,6 +226,7 @@ async function createModel(){
  group.userData.sourceFormat="FBX";
  group.userData.runtimeFormat="GLB + KHR_meshopt_compression";
  group.userData.sourceAnimationTracks=0;
+ group.userData.proceduralAnimations=true;
  group.userData.sourceVertexCount=1769128;
  group.userData.measuredDimensionsMetres=target;
  return parts;
