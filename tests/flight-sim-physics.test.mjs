@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { computeAircraftForces, integrateAircraftState, getAircraftAxes } from "../games/open-world/flight-physics.mjs";
 import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum, resolveTerrainPenetration, createTricycleContactPoints, createCessna152ContactGeometry } from "../games/open-world/flight-ground.mjs";
 import { createWorldFollowCameraOptions } from "../games/open-world/camera-rig.mjs";
-import { aircraftCatalog } from "../flight-aircraft.mjs";
+import { airbusA380Spec } from "../flight-aircraft-specs.mjs";
 
 const config = {
  stallSpeed:22,criticalAoA:.28,wingArea:14.9,aspectRatio:6.9,
@@ -351,7 +351,7 @@ test("terrain penetration recovery respects per-wheel elevations and aircraft at
 });
 
 test("Airbus A380 has a superjumbo aerodynamic, mass and four-engine flight model",()=>{
- const spec=aircraftCatalog.airbusA380;
+ const spec=airbusA380Spec;
  assert.ok(spec);
  assert.equal(spec.length,72.72);
  assert.equal(spec.wingspan,79.75);
