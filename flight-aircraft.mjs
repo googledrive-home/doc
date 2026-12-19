@@ -44,6 +44,17 @@ export const aircraftCatalog = {
     cd0: 0.024, pitchAcceleration: 0.16, rollAcceleration: 0.12, yawAcceleration: 0.06,
     inertia: [17.8, 1.35, 19.5], propeller: false
   },
+  a380: {
+    name: "Airbus A380-800",
+    role: "Four-engine superjumbo",
+    length: 72.72, wingspan: 79.75, height: 24.09, groundClearance: 0, cgHeight: 10.8,
+    mass: 575000, stallSpeed: 70, cruiseSpeed: 250, maxSpeed: 270,
+    maxThrust: 1220000, wingArea: 845, aspectRatio: 7.53, retractableGear: true,
+    cl0: 0.25, clSlope: 5.0, clMax: 1.9, criticalAoA: 0.22, stallDropRate: 2.8,
+    cd0: 0.022, pitchAcceleration: 0.045, rollAcceleration: 0.035, yawAcceleration: 0.024,
+    maxSteeringAngle: 0.45, steeringAuthority: 0.16, noseWheelMaxAngle: 0.22,
+    inertia: [38.5, 7.0, 36.4], propeller: false
+  },
 };
 
 const paintConfigs = {
@@ -496,11 +507,173 @@ function makeAirliner(type = "boeing737") {
   return { group: plane, propeller: null, engineFans, wheels, noseWheels, flaps, ailerons, elevator, rudder, gearParts };
 }
 
+
+function makeA380() {
+  const plane = new THREE.Group();
+  const body = material("#e9edf0", .38, .22);
+  const upperDeck = material("#f2f3f0", .4, .18);
+  const wing = material("#dce2e4", .46, .2);
+  const trim = material("#174b70", .4, .28);
+  const engineCase = material("#9ba8ae", .34, .62);
+  const dark = material("#202b31", .76, .16);
+  const rubber = material("#111719", .94, .02);
+  const metal = material("#b9c2c5", .28, .72);
+  const glass = new THREE.MeshPhysicalMaterial({
+    color: 0x83b6ce, metalness: .2, roughness: .09, transparent: true,
+    opacity: .48, clearcoat: 1, depthWrite: false, side: THREE.DoubleSide
+  });
+
+  // Two continuous passenger decks and the full-length wide-body fuselage.
+  const fuselageRings = [
+    [-36.36,.12,.16,12.5],[-34.5,.78,1.05,12.5],[-31,1.8,2.25,12.5],
+    [-25,2.65,2.9,12.5],[-16,3.15,3.12,12.5],[0,3.28,3.2,12.5],
+    [15,3.2,3.1,12.5],[25,2.75,2.88,12.5],[32,2.0,2.1,12.5],
+    [35.3,.85,.95,12.5],[36.36,.1,.12,12.5]
+  ];
+  plane.add(new THREE.Mesh(makeFuselageGeometry(fuselageRings,40),body));
+  const upperDeckRings = [
+    [-23,.08,.12,14.7],[-21,.9,.65,14.7],[-17,1.55,1.05,14.7],
+    [-7,1.72,1.18,14.7],[8,1.7,1.16,14.7],[20,1.25,.88,14.7],
+    [25,.08,.1,14.7]
+  ];
+  plane.add(new THREE.Mesh(makeFuselageGeometry(upperDeckRings,32),upperDeck));
+
+  // Swept 79.75 m wing with separate flap and aileron control surfaces.
+  addPlanform(plane,[
+    [-39.875,-8.8],[-38.4,1.1],[-12,10],[12,10],[38.4,1.1],
+    [39.875,-8.8],[39.6,-10.2],[11,-4.6],[-11,-4.6],[-39.6,-10.2]
+  ],.64,9.25,wing);
+  const flaps=[],ailerons=[];
+  for(const side of [-1,1]){
+    const flap=new THREE.Group();
+    flap.position.set(side*17.5,9.45,-4.3);
+    plane.add(flap);
+    addBox(flap,trim,13.2,.12,1.8,0,0,-.45);
+    flaps.push(flap);
+    const aileron=new THREE.Group();
+    aileron.position.set(side*32.5,9.48,-7.2);
+    plane.add(aileron);
+    addBox(aileron,trim,5.4,.12,1.25,0,0,-.25);
+    ailerons.push({pivot:aileron,side});
+    const winglet=addBox(plane,trim,.3,2,2,side*39.2,10.4,-8.2);
+    winglet.rotation.z=-side*.12;
+    const navLight=new THREE.Mesh(new THREE.SphereGeometry(.16,12,8),
+      new THREE.MeshBasicMaterial({color:side<0?0xff3434:0x32e77f}));
+    navLight.position.set(side*39.75,10.2,-8.4);
+    plane.add(navLight);
+  }
+
+  // Four independently animated high-bypass turbofan assemblies.
+  const engineFans=[];
+  for(const side of [-1,1]){
+    for(const span of [12.8,26.2]){
+      const x=side*span,y=6.95,z=1.45;
+      addCylinder(plane,1.72,1.62,8.5,32,engineCase,x,y,z);
+      const inlet=new THREE.Mesh(new THREE.TorusGeometry(1.48,.15,12,36),metal);
+      inlet.position.set(x,y,z+4.1);
+      plane.add(inlet);
+      const fan=new THREE.Group();
+      fan.position.set(x,y,z+4.12);
+      for(let blade=0;blade<18;blade++){
+        const angle=blade*Math.PI/9;
+        const item=addBox(fan,metal,.22,.13,1.25,
+          Math.cos(angle)*.63,Math.sin(angle)*.63,0);
+        item.rotation.z=angle;
+      }
+      addCylinder(fan,.31,.31,.42,20,dark,0,0,0);
+      plane.add(fan);
+      engineFans.push(fan);
+      addCylinder(plane,1.15,1.08,1,28,dark,x,y,z-4.1);
+    }
+  }
+
+  // Tailplane, vertical fin, rudder and elevators.
+  addPlanform(plane,[[-15.7,-31.6],[-14.8,-27],[14.8,-27],[15.7,-31.6],
+    [15.7,-34],[-15.7,-34]],.42,14.3,wing);
+  addBox(plane,body,.72,9.6,10,0,18.3,-30.5);
+  const rudder=new THREE.Group();
+  rudder.position.set(0,19.4,-34.4);
+  plane.add(rudder);
+  addBox(rudder,trim,.12,6.2,2.5,0,0,0);
+  const elevator=new THREE.Group();
+  elevator.position.set(0,14.4,-29.2);
+  plane.add(elevator);
+  addBox(elevator,trim,24,.14,1.7,0,0,-.25);
+
+  // Distinctive cockpit glazing and four instanced passenger-window rows.
+  const cockpit=new THREE.Mesh(new THREE.SphereGeometry(1,20,14),glass);
+  cockpit.scale.set(1.55,1.15,2.15);
+  cockpit.position.set(0,14.1,33.1);
+  plane.add(cockpit);
+  const windowGeometry=new THREE.BoxGeometry(.1,.18,.42);
+  for(const side of [-1,1]){
+    for(const deckY of [12.45,14.85]){
+      const windows=new THREE.InstancedMesh(windowGeometry,glass,46);
+      const dummy=new THREE.Object3D();
+      for(let i=0;i<46;i++){
+        dummy.position.set(side*3.08,deckY,-27+i*1.12);
+        dummy.rotation.y=side*Math.PI/2;
+        dummy.updateMatrix();
+        windows.setMatrixAt(i,dummy.matrix);
+      }
+      windows.instanceMatrix.needsUpdate=true;
+      plane.add(windows);
+    }
+  }
+  addBox(plane,trim,5.8,.055,.1,0,15.8,23.5);
+
+  // Twenty main wheels and a twin-wheel nose gear share a retractable assembly.
+  const landingGear=new THREE.Group();
+  plane.add(landingGear);
+  const wheels=[];
+  function addA380Wheel(x,y,z,radius){
+    const wheel=new THREE.Group();
+    wheel.position.set(x,y,z);
+    wheel.userData.contactRadius=radius;
+    const tyre=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,radius*.38,16),rubber);
+    tyre.rotation.z=Math.PI/2;
+    wheel.add(tyre);
+    const hub=new THREE.Mesh(new THREE.CylinderGeometry(radius*.43,radius*.43,radius*.42,14),metal);
+    hub.rotation.z=Math.PI/2;
+    wheel.add(hub);
+    landingGear.add(wheel);
+    wheels.push(wheel);
+  }
+  for(const side of [-1,1]){
+    const bodyX=side*5.2,bodyZ=-7.5;
+    addCylinder(landingGear,.16,.22,5.2,10,metal,bodyX,3,bodyZ,"y");
+    for(const row of [-1,0,1])for(const axleSide of [-1,1]){
+      addA380Wheel(bodyX+axleSide*.62,.98,bodyZ+row*1.35,.58);
+    }
+    const wingX=side*16.4,wingZ=-8.8;
+    addCylinder(landingGear,.14,.2,4.8,10,metal,wingX,2.8,wingZ,"y");
+    for(const row of [-1,1])for(const axleSide of [-1,1]){
+      addA380Wheel(wingX+axleSide*.58,.98,wingZ+row*.9,.58);
+    }
+  }
+  addCylinder(landingGear,.13,.17,7.4,10,metal,0,4.2,29.1,"y");
+  for(const side of [-1,1])addA380Wheel(side*.38,.8,29.1,.4);
+
+  // Upper and lower anti-collision beacons plus a dorsal aerial.
+  for(const y of [12.2,17.5]){
+    const beacon=new THREE.Mesh(new THREE.SphereGeometry(.22,12,8),
+      new THREE.MeshBasicMaterial({color:0xff3434}));
+    beacon.position.set(0,y,0);
+    plane.add(beacon);
+  }
+  addCylinder(plane,.035,.035,1.2,8,metal,0,17.5,-13,"y");
+  return {
+    group:plane,propeller:null,engineFans,wheels,flaps,ailerons,elevator,rudder,
+    gearParts:[],gearRetractGroup:landingGear,gearRetractDistance:6.4
+  };
+}
+
 export function createAircraft(type = "cessna172") {
   const key = aircraftCatalog[type] ? type : "cessna172";
   let parts;
   if (key === "cessna172" || key === "cessna152") parts = makeCessna();
   else if (key === "boeing737" || key === "airbusA320") parts = makeAirliner(key);
+  else if (key === "a380") parts = makeA380();
   else parts = makeAirliner("boeing737");
 
   parts.group.name = key;
@@ -523,10 +696,14 @@ export function createAircraft(type = "cessna172") {
     if (parts.spec.retractableGear) {
       const gearTarget = state.gearDown === false ? 0 : 1;
       parts.gearBlend += (gearTarget - parts.gearBlend) * (1 - Math.exp(-dt * 2.4));
-      (parts.wheels || []).forEach((wheel,index) => {
-        const homeY = parts.gearHomeY[index] ?? wheel.position.y;
-        wheel.position.y = homeY + (1 - parts.gearBlend) * 1.25;
-      });
+      if(parts.gearRetractGroup){
+        parts.gearRetractGroup.position.y=(1-parts.gearBlend)*(parts.gearRetractDistance||4.5);
+      }else{
+        (parts.wheels || []).forEach((wheel,index) => {
+          const homeY = parts.gearHomeY[index] ?? wheel.position.y;
+          wheel.position.y = homeY + (1 - parts.gearBlend) * 1.25;
+        });
+      }
     }
     if (parts.afterburner) {
       const active = Boolean(state.afterburner && state.enginePower > .35);
