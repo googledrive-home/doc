@@ -858,16 +858,19 @@ try {
   }
 
 
-  // Parts 16-19: confirm the OPS panel, local simulated traffic, radio feed,
-  // route-guidance area and recorder/track review are available in the browser.
+  // Parts 16-23: verify radar-local traffic, OPS feedback, avionics controls,
+  // checklist, runway approach placeholder and local quick-flight slots.
+  const radarVisible=await page.evaluate(()=>!document.querySelector("#miniMapPanel")?.hidden);
+  if(!radarVisible)await page.locator("#miniMapTab").click();
+  await page.waitForFunction(()=>!document.querySelector("#miniMapPanel")?.hidden,null,{timeout:10000});
   await page.locator("#flightOpsTab").click();
   await page.waitForFunction(() => {
     const panel=document.querySelector("#flightOpsPanel");
     const traffic=document.querySelector("#flightOpsTraffic")?.textContent||"";
-    const map=window.__FLIGHT_SIM_MAP__;
+    const radar=window.__FLIGHT_SIMULATOR__?.getMiniMap?.();
     const radio=document.querySelector("#flightOpsRadio")?.textContent||"";
     return Boolean(panel&&!panel.hidden&&traffic.includes("4 nearby")&&
-      map?.getSource?.("flight-sim-traffic")&&radio.includes("SIM ATC"));
+      radar?.getSource?.("flight-sim-traffic")&&radio.includes("SIM ATC"));
   },null,{timeout:15000,polling:150});
   await page.locator("#flightOpsTrack").click();
   await page.waitForFunction(() => {
@@ -875,8 +878,17 @@ try {
     return Boolean(map?.getSource?.("flight-recorder-track")&&
       map?.getLayer?.("flight-recorder-track-line"));
   },null,{timeout:10000,polling:150});
-  const flightOpsState=await page.evaluate(()=>{
+  await page.locator("#flightOpsApHeading").click();
+  const apArmed=await page.evaluate(()=>({
+    enabled:window.__FLIGHT_SIMULATOR__?.state?.autopilot?.enabled,
+    headingHold:window.__FLIGHT_SIMULATOR__?.state?.autopilot?.headingHold
+  }));
+  if(!apArmed.enabled||!apArmed.headingHold)throw new Error("Heading-hold control did not arm the simulated autopilot.");
+  await page.locator("#flightOpsApMaster").click();
+  await page.locator("#flightOpsSave").click();
+  const avionicsState=await page.evaluate(()=>{
     const slider=document.querySelector("#flightOpsReplay");
+    const stored=JSON.parse(localStorage.getItem("flightSimSavedSessions")||"[]");
     return {
       traffic:document.querySelector("#flightOpsTraffic")?.textContent||"",
       navigation:document.querySelector("#flightOpsNavigation")?.textContent||"",
@@ -884,16 +896,20 @@ try {
       recorder:document.querySelector("#flightOpsRecorderStatus")?.textContent||"",
       replayEnabled:Boolean(slider&&!slider.disabled),
       replayMax:Number(slider?.max||0),
-      trackLayer:Boolean(window.__FLIGHT_SIM_MAP__?.getLayer?.("flight-recorder-track-line"))
+      trackLayer:Boolean(window.__FLIGHT_SIM_MAP__?.getLayer?.("flight-recorder-track-line")),
+      checklistCount:document.querySelectorAll("#flightOpsChecklist li").length,
+      approachPanel:Boolean(document.querySelector("#flightOpsApproach")),
+      autopilotDisabled:window.__FLIGHT_SIMULATOR__?.state?.autopilot?.enabled===false,
+      savedSlot:Boolean(stored[0]&&stored[0].schemaVersion===1)
     };
   });
-  if(!flightOpsState.traffic.includes("4 nearby")||
-     !flightOpsState.radio.includes("SIM ATC")||
-     !flightOpsState.recorder.includes("RECORDING")||
-     !flightOpsState.replayEnabled||flightOpsState.replayMax<1||
-     !flightOpsState.trackLayer){
-    throw new Error("Flight operations panel, traffic or recorder did not initialise: "+
-      JSON.stringify(flightOpsState));
+  if(!avionicsState.traffic.includes("4 nearby")||
+     !avionicsState.radio.includes("SIM ATC")||
+     !avionicsState.recorder.includes("RECORDING")||
+     !avionicsState.replayEnabled||avionicsState.replayMax<1||
+     !avionicsState.trackLayer||avionicsState.checklistCount<8||
+     !avionicsState.approachPanel||!avionicsState.autopilotDisabled||!avionicsState.savedSlot){
+    throw new Error("Flight operations or avionics UI did not initialise: "+JSON.stringify(avionicsState));
   }
 
   if (pageErrors.length) {
@@ -909,7 +925,7 @@ try {
     cameras:["close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"],
     browserErrors:pageErrors.length
   };
-  process.stdout.write("Flight simulator checks passed: terrain, flight dynamics, cameras, aircraft models, local AI traffic, simulated ATC and flight recorder.\n");
+  process.stdout.write("Flight simulator checks passed: terrain, flight dynamics, cameras, aircraft models, local AI traffic, simulated ATC, flight recorder, autopilot, checklist and runway guidance.\n");
   process.stdout.write(JSON.stringify(result,null,2)+"\n");
 } finally {
   await browser.close();
