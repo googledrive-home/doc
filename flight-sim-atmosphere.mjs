@@ -118,7 +118,7 @@ export function calculateFogState(environment = {}, options = {}) {
   };
 }
 
-const PROFILE_PALETTES = {
+export const SOLAR_LIGHTING_PROFILES = Object.freeze({
   "clear-golden-sunrise": { sun: "#ffe0a3", sky: "#597c9a", horizon: "#e9a875" },
   "pink-purple-sunrise": { sun: "#ffd1b5", sky: "#53617f", horizon: "#d58ca9" },
   "soft-peach-sunrise": { sun: "#ffdbb2", sky: "#6e8196", horizon: "#e8b294" },
@@ -160,7 +160,7 @@ export function calculateSolarLighting(environment = {}) {
     else if (humidity > 72) profile = "soft-peach-sunrise";
     else profile = "deep-orange-sunset";
   }
-  const palette = PROFILE_PALETTES[profile] || PROFILE_PALETTES["clear-golden-sunrise"];
+  const palette = SOLAR_LIGHTING_PROFILES[profile] || SOLAR_LIGHTING_PROFILES["clear-golden-sunrise"];
   const sunIntensity = clamp(dayFactor * (1.12 - cloud * 0.42) + twilightFactor * 0.22, 0, 1.25);
   const hemisphereIntensity = clamp(0.12 + dayFactor * 1.28 + twilightFactor * 0.18, 0.08, 1.6);
   const moonFactor = clamp(Number(environment.moon?.illumination) || 0, 0, 1) *
