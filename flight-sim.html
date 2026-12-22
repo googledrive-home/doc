@@ -522,7 +522,7 @@
       </div>
       <div class="toggle-line"><label for="terrainToggle">Enable 3D terrain near the map centre</label><input id="terrainToggle" type="checkbox" checked></div>
       <div class="toggle-line"><label for="cloudToggle">Show atmospheric cloud layer</label><input id="cloudToggle" type="checkbox" checked></div>
-      <p class="guard-note"><strong>Streaming terrain:</strong> elevation uses native cached Terrarium DEM tiles, with MapLibre parent-tile fallback while sharper tiles arrive. Terrain detail is requested only for the visible region; airport locations load separately after you zoom into a continent.</p>
+      <p class="guard-note"><strong>Global-to-local terrain:</strong> a coarse Terrarium DEM provides globe relief; MapLibre streams sharper cached elevation tiles as you zoom in. The same terrain source stays active through projection changes, while detailed buildings and airport layouts load near the aircraft.</p>
 
       <div class="launch-actions">
         <button class="secondary" id="cancelSettings" hidden>BACK TO MAP</button>
@@ -650,12 +650,14 @@
         map.easeTo({ pitch: Math.min(54, PRESETS[settings.quality].maxPitch), duration: 650 });
       } else if (localMode && zoom <= LOCAL_ZOOM_OFF) {
         localMode = false;
-        removeElevationSource();
         map.setProjection({ type: "globe" });
+        // Keep the same raster-dem source/cache attached through the
+        // projection transition. MapLibre 6.22 supports terrain on the globe.
+        applyTerrain();
         $("projectionBadge").textContent = "GLOBE";
-        $("terrainReadout").textContent = "READY ON ZOOM";
+        $("terrainReadout").textContent = settings.terrain ? "GLOBAL 3D" : "OFF";
         map.easeTo({ pitch: 0, duration: 650 });
-        setStatus("Global view: elevation mesh paused. Only visible satellite tiles are being requested.", false);
+        setStatus("Global view: coarse 3D elevation remains active; terrain refines as you zoom in.", false);
       }
       updateReadouts();
       updateAtmosphere();
@@ -704,7 +706,9 @@
         // terrain RTT tile selection and can create severe frame spikes.
         tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
         tileSize: 256,
-        minzoom: 4,
+        // Low-zoom parent tiles provide broad global relief. MapLibre
+        // streams child DEM tiles as zoom increases for regional detail.
+        minzoom: 0,
         maxzoom: profile.demMaxZoom,
         encoding: "terrarium",
         attribution: 'Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles (Terrarium)</a>'
@@ -716,9 +720,9 @@
     // elevation source or flush the visible terrain cache.
 
     function applyTerrain() {
-      if (!map || !map.isStyleLoaded() || !localMode || !settings.terrain) {
+      if (!map || !map.isStyleLoaded() || !settings.terrain) {
         if (map && map.isStyleLoaded()) removeElevationSource();
-        $("terrainReadout").textContent = settings.terrain ? "READY ON ZOOM" : "OFF";
+        $("terrainReadout").textContent = settings.terrain ? "WAITING FOR TERRAIN" : "OFF";
         return;
       }
       addElevationSource();
@@ -736,7 +740,7 @@
           }
         });
       }
-      $("terrainReadout").textContent = "3D ACTIVE";
+      $("terrainReadout").textContent = localMode ? "REGIONAL 3D" : "GLOBAL 3D";
     }
 
     function rebuildSourcesForQuality() {
@@ -746,7 +750,7 @@
       if (map.getSource("satellite")) map.removeSource("satellite");
       addWorldSources();
       map.setMaxZoom(PRESETS[settings.quality].mapMaxZoom);
-      if (localMode) applyTerrain();
+      if (settings.terrain) applyTerrain();
     }
 
     function updateAtmosphere() {
@@ -1054,7 +1058,7 @@
       map.on("render", () => {
         if(!localMode&&map.getZoom()>=LOCAL_ZOOM_ON&&map.getStyle?.()){
           setProjectionAndTerrain();
-        } else if(localMode&&settings.terrain&&map.isStyleLoaded()&&!map.getSource("elevation")){
+        } else if(settings.terrain&&map.isStyleLoaded()&&!map.getSource("elevation")){
           // Defer DEM source mutation until the style is fully ready; the
           // projection change above does not need the DEM source to render.
           applyTerrain();
@@ -1128,7 +1132,8 @@
           addWorldSources();
           localMode = false;
           $("projectionBadge").textContent = "GLOBE";
-          $("terrainReadout").textContent = settings.terrain ? "READY ON ZOOM" : "OFF";
+          applyTerrain();
+          $("terrainReadout").textContent = settings.terrain ? "GLOBAL 3D" : "OFF";
           marker = new maplibregl.Marker({ color: "#39c8eb", scale: 0.55 }).setLngLat([START.lon, START.lat])
             .setPopup(new maplibregl.Popup({ offset: 18 }).setText("Aircraft start · Seattle airport region"));
           marker.addTo(map);

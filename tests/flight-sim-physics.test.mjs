@@ -7,7 +7,24 @@ import { createWorldFollowCameraOptions } from "../games/open-world/camera-rig.m
 import { createFlightEnvironment } from "../flight-sim-environment.mjs";
 import { getWindAtAltitude, calculateCloudExposure, stepPrecipitationParticle } from "../flight-sim-weather-renderer.mjs";
 import { calculateStormEffects, calculateFogState, calculateSolarLighting, calculateThunderDelay, SOLAR_LIGHTING_PROFILES } from "../flight-sim-atmosphere.mjs";
+import { parseOsmBuildingElements, parseOsmAirportElements, parseOsmServiceRoads, parseOsmWaterElements, createAirportVehicleFleet, stepAirportVehicles, shouldRetainTerrainSampleDuringProjectionHandoff } from "../flight-sim-world-scenery.mjs";
 import { airbusA380Spec } from "../flight-aircraft-specs.mjs";
+import {
+ createSimulationTrafficFleet, stepSimulationTrafficFleet, createSimulationTrafficGeoJson,
+ buildFlightNavigationSolution, deriveFlightPhase, createSimAtcMessage,
+ createFlightRecorder, recordFlightTelemetry, addFlightRecorderEvent,
+ buildFlightRecorderCsv, buildFlightRecorderTrackGeoJson
+} from "../flight-sim-air-ops.mjs";
+import {
+  shortestHeadingError,
+  calculateAutopilotTargets,
+  buildAircraftChecklist,
+  calculateRunwayApproachGuidance,
+  createFlightSessionSnapshot,
+  validateFlightSessionSnapshot,
+  writeFlightSessionSlot,
+  readFlightSessionSlot
+} from "../flight-sim-avionics.mjs";
 
 const config = {
  stallSpeed:22,criticalAoA:.28,wingArea:14.9,aspectRatio:6.9,
@@ -855,4 +872,298 @@ test("Parts 5–9 are integrated into the existing flight simulation rather than
  assert.match(atmosphere,/Low-cost night stars/);
  assert.match(atmosphere,/Reusable lightning bolt/);
  assert.match(atmosphere,/playThunder/);
+});
+
+
+test("terrain handoff guard ignores zero tiles and abrupt DEM jumps only near a recent projection change",()=>{
+ const base={previousHeight:116,sampledHeight:0,distanceMetres:3,now:1000,graceUntil:5500};
+ assert.equal(shouldRetainTerrainSampleDuringProjectionHandoff(base),true);
+ assert.equal(shouldRetainTerrainSampleDuringProjectionHandoff({...base,sampledHeight:87.8}),true);
+ assert.equal(shouldRetainTerrainSampleDuringProjectionHandoff({...base,sampledHeight:104}),false);
+ assert.equal(shouldRetainTerrainSampleDuringProjectionHandoff({...base,sampledHeight:87.8,now:6000}),false);
+ assert.equal(shouldRetainTerrainSampleDuringProjectionHandoff({...base,sampledHeight:87.8,distanceMetres:700}),false);
+ assert.equal(shouldRetainTerrainSampleDuringProjectionHandoff({...base,previousHeight:0}),false);
+});
+
+test("OSM building parsing extracts heights, levels, categories and bounded nearby footprints",()=>{
+ const elements=[
+  {type:"way",id:101,tags:{building:"apartments",height:"45 ft","building:levels":"5","roof:shape":"gabled","roof:material":"tile"},geometry:[
+   {lon:0,lat:0},{lon:.001,lat:0},{lon:.001,lat:.001},{lon:0,lat:.001},{lon:0,lat:0}
+  ]},
+  {type:"way",id:102,tags:{building:"industrial",height:"12"},geometry:[
+   {lon:.003,lat:0},{lon:.004,lat:0},{lon:.004,lat:.001},{lon:.003,lat:.001},{lon:.003,lat:0}
+  ]},
+  {type:"way",id:103,tags:{building:"house"},geometry:[
+   {lon:1,lat:1},{lon:1.001,lat:1},{lon:1.001,lat:1.001},{lon:1,lat:1.001},{lon:1,lat:1}
+  ]}
+ ];
+ const result=parseOsmBuildingElements(elements,{centreLat:0,centreLon:0,radiusMetres:1000,maxFeatures:10});
+ assert.equal(result.features.length,2);
+ const apartments=result.features.find(feature=>feature.properties.id==="101");
+ assert.equal(apartments.properties.kind,"apartments");
+ assert.ok(Math.abs(apartments.properties.height-13.716)<.01);
+ assert.equal(apartments.properties.levels,5);
+ assert.equal(apartments.properties.roofShape,"gabled");
+ assert.equal(result.features.find(feature=>feature.properties.id==="102").properties.kind,"industrial");
+ assert.equal(parseOsmBuildingElements(elements,{centreLat:0,centreLon:0,radiusMetres:1000,maxFeatures:1}).features.length,1);
+});
+
+test("OSM airport parsing keeps actual surfaces, gates, parking stands, thresholds and terminals",()=>{
+ const ring=(west,south,east,north)=>[
+  {lon:west,lat:south},{lon:east,lat:south},{lon:east,lat:north},
+  {lon:west,lat:north},{lon:west,lat:south}
+ ];
+ const elements=[
+  {type:"way",id:201,tags:{aeroway:"runway",ref:"09/27",surface:"concrete",width:"45"},geometry:[{lon:0,lat:0},{lon:.02,lat:0}]},
+  {type:"way",id:202,tags:{aeroway:"taxiway",surface:"asphalt"},geometry:[{lon:.001,lat:.001},{lon:.008,lat:.001}]},
+  {type:"way",id:203,tags:{aeroway:"apron",surface:"concrete"},geometry:ring(.002,.002,.005,.004)},
+  {type:"way",id:204,tags:{aeroway:"helipad",surface:"concrete"},geometry:ring(.006,.002,.007,.003)},
+  {type:"way",id:205,tags:{aeroway:"jet_bridge"},geometry:[{lon:.004,lat:.003},{lon:.0045,lat:.0035}]},
+  {type:"way",id:206,tags:{building:"terminal",height:"13 m"},geometry:ring(.003,.003,.005,.005)},
+  {type:"way",id:207,tags:{aeroway:"control_tower",building:"yes",height:"35 m"},geometry:ring(.008,.003,.009,.004)},
+  {type:"node",id:208,lat:.003,lon:.005,tags:{aeroway:"parking_position",ref:"P4"}},
+  {type:"node",id:209,lat:.0035,lon:.0055,tags:{aeroway:"gate",ref:"A12"}},
+  {type:"node",id:210,lat:.002,lon:.004,tags:{aeroway:"holding_position",ref:"H1"}}
+ ];
+ const result=parseOsmAirportElements(elements,{centreLat:0,centreLon:0,radiusMetres:5200,maxFeatures:100});
+ assert.ok(result.surfaces.features.some(feature=>feature.properties.kind==="runway"&&feature.properties.surface==="concrete"));
+ assert.ok(result.surfaces.features.some(feature=>feature.properties.kind==="apron"));
+ assert.ok(result.centres.features.some(feature=>feature.properties.kind==="runway"));
+ assert.equal(result.thresholds.features.length,2);
+ assert.ok(result.stands.features.some(feature=>feature.properties.ref==="P4"));
+ assert.ok(result.stands.features.some(feature=>feature.properties.ref==="A12"));
+ assert.equal(result.holding.features.length,1);
+ assert.equal(result.bridges.features.length,1);
+ assert.ok(result.buildings.features.some(feature=>feature.properties.kind==="terminal"));
+ assert.ok(result.buildings.features.some(feature=>feature.properties.kind==="tower"));
+});
+
+test("OSM water, beaches and airport service roads remain geographic features",()=>{
+ const elements=[
+  {type:"way",id:301,tags:{natural:"water",water:"lake"},geometry:[
+   {lon:0,lat:0},{lon:.01,lat:0},{lon:.01,lat:.01},{lon:0,lat:.01},{lon:0,lat:0}
+  ]},
+  {type:"way",id:302,tags:{natural:"beach"},geometry:[
+   {lon:.02,lat:0},{lon:.021,lat:0},{lon:.021,lat:.001},{lon:.02,lat:.001},{lon:.02,lat:0}
+  ]},
+  {type:"way",id:303,tags:{waterway:"river"},geometry:[{lon:0,lat:.02},{lon:.01,lat:.02}]},
+  {type:"way",id:306,tags:{natural:"coastline"},geometry:[{lon:0,lat:.025},{lon:.01,lat:.025},{lon:.015,lat:.026}]},
+  {type:"way",id:307,tags:{natural:"cliff"},geometry:[{lon:0,lat:.026},{lon:.01,lat:.026}]},
+  {type:"way",id:304,tags:{highway:"service",service:"airport"},geometry:[{lon:0,lat:.03},{lon:.02,lat:.03}]},
+  {type:"way",id:305,tags:{aeroway:"service_road"},geometry:[{lon:0,lat:.04},{lon:.02,lat:.04}]}
+ ];
+ const water=parseOsmWaterElements(elements,{centreLat:0,centreLon:0,radiusMetres:6000});
+ const roads=parseOsmServiceRoads(elements,{centreLat:0,centreLon:0,radiusMetres:6000,maxFeatures:8});
+ assert.equal(water.water.features.length,1);
+ assert.equal(water.beaches.features.length,1);
+ assert.equal(water.rivers.features.length,1);
+ assert.equal(water.coastlines.features.length,1);
+ assert.equal(water.cliffs.features.length,1);
+ assert.equal(roads.features.length,2);
+ assert.ok(roads.features.every(feature=>feature.geometry.type==="LineString"));
+});
+
+test("airport service vehicles move only along mapped service-road geometry",()=>{
+ const roads={
+  type:"FeatureCollection",
+  features:[{
+   type:"Feature",properties:{id:"service-1"},
+   geometry:{type:"LineString",coordinates:[[0,0],[.02,0]]}
+  }]
+ };
+ const fleet=createAirportVehicleFleet(roads,3);
+ assert.equal(fleet.length,1);
+ const first=stepAirportVehicles(fleet,.5);
+ const second=stepAirportVehicles(fleet,.5);
+ assert.equal(first.features.length,1);
+ assert.equal(second.features.length,1);
+ assert.notDeepEqual(first.features[0].geometry.coordinates,second.features[0].geometry.coordinates);
+ assert.ok(second.features[0].properties.bearing>=0&&second.features[0].properties.bearing<360);
+});
+
+test("Parts 10–15 retain globe terrain and add bounded nearby OSM scenery",async()=>{
+ const html=await readFile(new URL("../flight-sim.html",import.meta.url),"utf8");
+ const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
+ const scenery=await readFile(new URL("../flight-sim-world-scenery.mjs",import.meta.url),"utf8");
+ const enhancements=await readFile(new URL("../flight-sim-enhancements.mjs",import.meta.url),"utf8");
+ assert.match(html,/minzoom: 0/);
+ assert.match(html,/Global view: coarse 3D elevation remains active/);
+ assert.match(html,/map\.setProjection\(\{ type: "globe" \}\);[\s\S]{0,140}applyTerrain\(\);/);
+ assert.match(runtime,/parseOsmBuildingElements/);
+ assert.match(runtime,/parseOsmAirportElements/);
+ assert.match(runtime,/parseOsmWaterElements/);
+ assert.match(runtime,/createAirportVehicleFleet/);
+ assert.match(runtime,/stepAirportVehicles/);
+ assert.match(runtime,/world-building-extrusions/);
+ assert.match(runtime,/terrain-snow-cover-polygons/);
+ assert.match(runtime,/world-coastline-lines/);
+ assert.match(runtime,/world-cliff-lines/);
+ assert.match(runtime,/aerodrome-aircraft-stands/);
+ assert.match(runtime,/aerodrome-runway-thresholds/);
+ assert.match(runtime,/airport-service-vehicle-icons/);
+ assert.match(runtime,/setSceneryOptions/);
+ assert.match(runtime,/terrainProjectionGraceUntil/);
+ assert.match(runtime,/lastValidTerrainElevation/);
+ assert.match(runtime,/terrainZeroFallbackCount/);
+ assert.match(runtime,/terrainDiscontinuityFallbackCount/);
+ assert.match(runtime,/shouldRetainTerrainSampleDuringProjectionHandoff/);
+ assert.match(runtime,/\[out:json\]\[timeout:20\]\[maxsize:16000000\]/);
+ assert.match(scenery,/maxFeatures/);
+ assert.match(scenery,/stepAirportVehicles/);
+ assert.match(scenery,/parseOsmBuildingElements/);
+ assert.match(enhancements,/Nearby 3D city buildings/);
+ assert.match(enhancements,/AbortSignal\.timeout\(8000\)/);
+ assert.match(enhancements,/Using the built-in airport index fallback/);
+});
+
+
+test("mapped skyscrapers receive office classification and tall defaults when height is absent",()=>{
+ const feature=parseOsmBuildingElements([{
+  type:"way",id:401,tags:{building:"skyscraper"},geometry:[
+   {lon:0,lat:0},{lon:.001,lat:0},{lon:.001,lat:.001},{lon:0,lat:.001},{lon:0,lat:0}
+  ]
+ }],{centreLat:0,centreLon:0,radiusMetres:1000,maxFeatures:1}).features[0];
+ assert.equal(feature.properties.kind,"office");
+ assert.equal(feature.properties.height,84);
+});
+
+
+
+test("Parts 16-19 generate a small deterministic local traffic fleet without external data",()=>{
+ const options={latitude:51.5,longitude:-.12,groundAltitudeM:45,count:4,seed:4815};
+ const first=createSimulationTrafficFleet(options);
+ const repeat=createSimulationTrafficFleet(options);
+ assert.equal(first.length,4);
+ assert.deepEqual(first,repeat);
+ assert.ok(first.every(item=>Number.isFinite(item.latitude)&&Number.isFinite(item.longitude)&&
+  Number.isFinite(item.headingDeg)&&Number.isFinite(item.altitudeM)&&item.speedKnots>0));
+ const before=first.map(item=>[item.latitude,item.longitude]);
+ stepSimulationTrafficFleet(first,2);
+ assert.ok(first.some((item,index)=>item.latitude!==before[index][0]||item.longitude!==before[index][1]));
+ const geo=createSimulationTrafficGeoJson(first);
+ assert.equal(geo.type,"FeatureCollection");
+ assert.equal(geo.features.length,4);
+ assert.ok(geo.features.every(feature=>feature.properties.callsign.startsWith("SIM")));
+});
+
+test("direct-route navigation reports bearing, remaining distance and cross-track error",()=>{
+ const departure={latitude:0,longitude:0};
+ const destination={latitude:0,longitude:1};
+ const onRoute=buildFlightNavigationSolution({
+  current:{latitude:0,longitude:.5},departure,destination,groundSpeedKnots:120
+ });
+ assert.ok(Math.abs(onRoute.routeBearingDeg-90)<.01);
+ assert.ok(Math.abs(onRoute.bearingToDestinationDeg-90)<.01);
+ assert.ok(Math.abs(onRoute.remainingNm-30)<.2);
+ assert.ok(Math.abs(onRoute.crossTrackNm)<.05);
+ assert.ok(onRoute.etaMinutes>0);
+ const displaced=buildFlightNavigationSolution({
+  current:{latitude:.1,longitude:.5},departure,destination,groundSpeedKnots:0
+ });
+ assert.ok(Math.abs(displaced.crossTrackNm)>5);
+ assert.equal(displaced.etaMinutes,null);
+ assert.equal(buildFlightNavigationSolution({current:departure,departure}),null);
+});
+
+test("simulated ATC callouts are clearly identified and sanitize airport identifiers",()=>{
+ assert.match(createSimAtcMessage("TAKEOFF","KSEA"),/^SIM ATC · KSEA/);
+ assert.match(createSimAtcMessage("LANDING","<script>"),/^SIM ATC · SCRIPT/);
+ assert.match(createSimAtcMessage("PARKED",""),/LOCAL/);
+ assert.equal(deriveFlightPhase({onGround:true,groundSpeed:0}),"PARKED");
+ assert.equal(deriveFlightPhase({onGround:true,groundSpeed:3}),"TAXI");
+ assert.equal(deriveFlightPhase({onGround:false,groundSpeed:0}),"AIRBORNE");
+});
+
+test("flight recorder samples at a bounded rate, trims history and exports CSV",()=>{
+ const recorder=createFlightRecorder({maxSamples:60,maxEvents:10});
+ const state={
+  latitude:51.5,longitude:-.1,altitude:1000,agl:950,airspeed:45,groundSpeed:43,
+  heading:Math.PI/2,verticalSpeed:2.5,rpm:2200,fuelRemaining:82,throttle:.65,onGround:false
+ };
+ assert.equal(recordFlightTelemetry(recorder,state,1000),true);
+ assert.equal(recordFlightTelemetry(recorder,state,1500),false);
+ assert.equal(recordFlightTelemetry(recorder,state,2000),true);
+ for(let i=3;i<=65;i++)recordFlightTelemetry(recorder,{...state,altitude:1000+i},i*1000);
+ assert.equal(recorder.samples.length,60);
+ assert.equal(recorder.samples.at(-1).timestamp,65000);
+ assert.equal(recorder.samples.at(-1).phase,"AIRBORNE");
+ assert.ok(Math.abs(recorder.samples.at(-1).headingDeg-90)<1e-8);
+ addFlightRecorderEvent(recorder,"SIM ATC · Test event",65000);
+ assert.equal(recorder.events.length,1);
+ const csv=buildFlightRecorderCsv(recorder);
+ assert.match(csv,/timestamp_utc/);
+ assert.match(csv,/altitude_msl_m/);
+ assert.match(csv,/AIRBORNE/);
+ assert.equal(csv.split("\n").length,61);
+ const track=buildFlightRecorderTrackGeoJson(recorder,20);
+ assert.equal(track.features.length,1);
+ assert.equal(track.features[0].geometry.type,"LineString");
+ assert.ok(track.features[0].geometry.coordinates.length<=21);
+});
+
+
+
+test("Parts 20-23 calculate bounded autopilot heading and altitude hold targets",()=>{
+ assert.equal(shortestHeadingError(10,350),20);
+ assert.equal(shortestHeadingError(350,10),-20);
+ const airborne=calculateAutopilotTargets({
+  onGround:false,heading:350*Math.PI/180,altitude:1200,verticalSpeed:0,bank:0
+ },{enabled:true,headingHold:true,altitudeHold:true,headingTargetDeg:10,altitudeTargetM:1400});
+ assert.equal(airborne.active,true);
+ assert.ok(airborne.targetRoll>0&&airborne.targetRoll<=.28);
+ assert.ok(airborne.targetPitch>0&&airborne.targetPitch<=.18);
+ assert.equal(airborne.headingErrorDeg,20);
+ assert.equal(airborne.altitudeErrorM,200);
+ const parked=calculateAutopilotTargets({onGround:true,heading:0,altitude:100},{enabled:true,headingHold:true,altitudeHold:true,headingTargetDeg:90,altitudeTargetM:500});
+ assert.equal(parked.active,false);
+ assert.equal(parked.targetRoll,null);
+});
+
+test("aircraft checklist reflects current switch and system state",()=>{
+ const checklist=buildAircraftChecklist({
+  onGround:true,parkingBrake:true,gearDown:true,flaps:0,fuelRemaining:80,
+  fuelValve:true,batteryOn:true,masterOn:true,magnetos:2,engineRunning:false,navLights:false
+ });
+ assert.ok(checklist.every(item=>["complete","review","optional"].includes(item.status)));
+ assert.equal(checklist.find(item=>item.id==="parking-brake").checked,true);
+ assert.equal(checklist.find(item=>item.id==="fuel").checked,true);
+ assert.equal(checklist.find(item=>item.id==="battery").checked,true);
+ assert.equal(checklist.find(item=>item.id==="engine").checked,false);
+});
+
+test("runway approach guidance derives centreline, threshold distance and PAPI state",()=>{
+ const runway={latitude:0,longitude:0,headingDeg:0,elevationM:0};
+ const onCentreline=calculateRunwayApproachGuidance({latitude:-.02,longitude:0},runway,116.3);
+ assert.ok(Math.abs(onCentreline.distanceToThresholdNm-1.2)<.04);
+ assert.ok(Math.abs(onCentreline.crossTrackNm)<.01);
+ assert.equal(onCentreline.onExtendedCentreline,true);
+ assert.equal(onCentreline.status,"APPROACH");
+ assert.equal(onCentreline.papi,"2 WHITE / 2 RED · ON PATH");
+ const rightOfCentreline=calculateRunwayApproachGuidance({latitude:-.02,longitude:.03},runway,116.3);
+ assert.ok(rightOfCentreline.crossTrackNm>0);
+ assert.equal(rightOfCentreline.status,"ALIGN WITH RUNWAY");
+ const past=calculateRunwayApproachGuidance({latitude:.01,longitude:0},runway,0);
+ assert.equal(past.status,"PAST THRESHOLD");
+});
+
+test("flight quick slots validate and safely round-trip three local setups",()=>{
+ const state={
+  aircraftType:"cessna152",latitude:51.5,longitude:-.1,altitude:950,heading:Math.PI/2,
+  fuelRemaining:82,gearDown:true,flaps:.5,parkingBrake:true,
+  navLights:true,beaconLights:true,strobeLights:false,landingLights:false
+ };
+ const snapshot=createFlightSessionSnapshot(state,{airportIdent:"EGLL",timestamp:Date.UTC(2026,11,22)});
+ assert.equal(validateFlightSessionSnapshot(snapshot),true);
+ assert.equal(snapshot.airportIdent,"EGLL");
+ assert.equal(snapshot.position.headingDeg,90);
+ assert.equal(validateFlightSessionSnapshot({...snapshot,position:{latitude:99,longitude:0,altitudeM:0,headingDeg:0}}),false);
+ const values=new Map();
+ const storage={
+  getItem:key=>values.has(key)?values.get(key):null,
+  setItem:(key,value)=>values.set(key,String(value))
+ };
+ assert.equal(writeFlightSessionSlot(storage,2,snapshot),true);
+ assert.equal(readFlightSessionSlot(storage,2).aircraftType,"cessna152");
+ assert.equal(readFlightSessionSlot(storage,1),null);
+ assert.equal(writeFlightSessionSlot(storage,4,snapshot),false);
 });

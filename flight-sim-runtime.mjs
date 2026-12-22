@@ -6,7 +6,13 @@ import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, 
 import { createWorldFollowCameraOptions } from "./games/open-world/camera-rig.mjs";
 import { createFlightEnvironment } from "./flight-sim-environment.mjs";
 import { createFlightWeatherRenderer } from "./flight-sim-weather-renderer.mjs";
+import { calculateAutopilotTargets } from "./flight-sim-avionics.mjs";
 import { calculateStormEffects, calculateFogState, calculateSolarLighting, createFlightSkyEffects } from "./flight-sim-atmosphere.mjs";
+import {
+  parseOsmBuildingElements, parseOsmAirportElements, parseOsmServiceRoads,
+  parseOsmWaterElements, createAirportVehicleFleet, stepAirportVehicles,
+  shouldRetainTerrainSampleDuringProjectionHandoff
+} from "./flight-sim-world-scenery.mjs";
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const radians=degrees=>degrees*Math.PI/180;
@@ -38,6 +44,7 @@ export function installFlightSimulator(map,maplibregl){
     airspeed:0,rpm:0,verticalSpeed:0,fuelRemaining:100,wind:{x:0,y:0,z:0},turbulence:0,flightAssist:false,stallAssist:false,
     pitchInput:0,rollInput:0,yawInput:0,
     targetPitch:0,targetRoll:0,targetYaw:0,
+    autopilot:{enabled:false,headingHold:false,altitudeHold:false,headingTargetDeg:160,altitudeTargetM:500},
     mousePitch:0,mouseRoll:0,mouseActive:false,
     time:0,lastTerrainSample:0,lastCameraUpdate:0,
     aircraftType:"cessna152",parts:null,layer:null,renderer:null,scene:null,camera:null,
@@ -53,6 +60,12 @@ export function installFlightSimulator(map,maplibregl){
     skyEffects:null,skyEffectsReady:false,hemisphereLight:null,sunLight:null,
     solarLighting:null,stormEffects:null,fogState:null,terrainTrap:0,
     lastAppliedFogAmount:-1,lastAppliedFogRange:-1,lastAppliedNightLighting:-1,
+    worldBuildingCount:0,airportServiceRoadCount:0,airportVehicleCount:0,
+    airportBuildingsLoaded:false,terrainSnowlineM:Infinity,terrainSnowCellCount:0,
+    snowAccumulationM:0,airportVehicles:[],sceneryOptions:{buildingsEnabled:true},
+    lastTerrainProjection:null,terrainProjectionGraceUntil:0,
+    lastValidTerrainElevation:null,lastValidTerrainLocation:null,
+    terrainZeroFallbackCount:0,terrainDiscontinuityFallbackCount:0,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const environment = createFlightEnvironment({
@@ -86,6 +99,10 @@ export function installFlightSimulator(map,maplibregl){
   let airportSurfaceLoading=false;
   let airportSurfaceAttemptAt=-Infinity;
   let airportSurfaceCentre=[state.latitude-1,state.longitude-1];
+  let worldBuildingsCache={type:"FeatureCollection",features:[]};
+  const nearbySceneryCache=new Map();
+  let lastAirportVehicleUpdateAt=0;
+  let lastTerrainSnowUpdateAt=0;
   let isRunning=false;
   let raf=0;
 
@@ -108,9 +125,41 @@ export function installFlightSimulator(map,maplibregl){
     return sampleRunwayElevation(runway,east,north);
   }
   function groundHeightAt(lon,lat){
+    const projection=map.getProjection?.()?.type||"mercator";
+    const now=performance.now();
+    if(projection!==state.lastTerrainProjection){
+      state.lastTerrainProjection=projection;
+      // MapLibre can briefly report a zero-height parent tile while swapping
+      // DEM coverage between Globe and Mercator. Preserve the last valid
+      // aircraft-area elevation for a short handoff window at the same place.
+      state.terrainProjectionGraceUntil=now+4500;
+    }
     try{
       const height=map.queryTerrainElevation([lon,lat],{exaggerated:true});
-      if(Number.isFinite(height))return height;
+      if(Number.isFinite(height)){
+        const previous=state.lastValidTerrainLocation;
+        if(Number.isFinite(Number(state.lastValidTerrainElevation))&&previous){
+          const north=(lat-previous.latitude)*111320;
+          const east=(lon-previous.longitude)*111320*Math.max(.12,Math.cos(radians(lat)));
+          const distanceMetres=Math.hypot(east,north);
+          const retained=shouldRetainTerrainSampleDuringProjectionHandoff({
+            sampledHeight:height,
+            previousHeight:state.lastValidTerrainElevation,
+            distanceMetres,
+            now,
+            graceUntil:state.terrainProjectionGraceUntil,
+            discontinuityThresholdM:18
+          });
+          if(retained){
+            if(height<=.01&&Number(state.lastValidTerrainElevation)>10)state.terrainZeroFallbackCount++;
+            if(Math.abs(height-state.lastValidTerrainElevation)>18)state.terrainDiscontinuityFallbackCount++;
+            return NaN;
+          }
+        }
+        state.lastValidTerrainElevation=height;
+        state.lastValidTerrainLocation={longitude:lon,latitude:lat};
+        return height;
+      }
     }catch(_){}
     return NaN;
   }
@@ -146,15 +195,55 @@ export function installFlightSimulator(map,maplibregl){
   }
 
 
+  function ensureAirportVehicleIcons(){
+    const definitions={
+      baggage:{body:"#d4b46c",width:8,height:15},
+      bus:{body:"#e4bf55",width:15,height:26},
+      fuel:{body:"#d59a4e",width:13,height:24},
+      tug:{body:"#c9d3d8",width:11,height:18},
+      maintenance:{body:"#79a58e",width:12,height:21},
+      follow_me:{body:"#e98a55",width:12,height:20}
+    };
+    for(const [kind,definition] of Object.entries(definitions)){
+      const id="airport-vehicle-"+kind;
+      if(map.hasImage?.(id))continue;
+      const canvas=document.createElement("canvas");
+      canvas.width=24;canvas.height=32;
+      const ctx=canvas.getContext("2d");
+      if(!ctx)continue;
+      const x=(24-definition.width)/2,y=(32-definition.height)/2;
+      ctx.fillStyle="#17232b";
+      ctx.fillRect(x-1,y-1,definition.width+2,definition.height+2);
+      ctx.fillStyle=definition.body;
+      ctx.fillRect(x,y,definition.width,definition.height);
+      ctx.fillStyle="#253944";
+      ctx.fillRect(x+2,y+3,Math.max(3,definition.width-4),4);
+      ctx.fillStyle="#e8f2f2";
+      ctx.fillRect(x+2,y+4,Math.max(3,definition.width-4),2);
+      ctx.fillStyle="#202c32";
+      ctx.fillRect(x+1,y+definition.height-5,Math.max(3,definition.width-2),3);
+      ctx.fillStyle="#f2df9e";
+      ctx.fillRect(x+2,y+1,3,2);
+      ctx.fillRect(x+definition.width-5,y+1,3,2);
+      try{map.addImage(id,ctx.getImageData(0,0,24,32),{pixelRatio:2});}catch(_){}
+    }
+  }
+
   function ensureAirportSurfaceLayers(){
     if(!map.isStyleLoaded())return;
+    ensureAirportVehicleIcons();
     if(!map.getSource("aerodrome-surfaces")){
       map.addSource("aerodrome-surfaces",{type:"geojson",data:{type:"FeatureCollection",features:[]}});
       map.addLayer({
         id:"aerodrome-ground-surfaces",type:"fill",source:"aerodrome-surfaces",
         filter:["in",["get","kind"],["literal",["runway","taxiway","apron","helipad"]]],
-        paint:{"fill-color":["match",["get","kind"],"runway","#34393d","taxiway","#44494d","apron","#686d70","helipad","#35584a","#44494d"],
-          "fill-opacity":.98,"fill-outline-color":["match",["get","kind"],"runway","#b5b9b6","taxiway","#838984","#4e5556"]}
+        paint:{"fill-color":["case",
+          ["==",["get","kind"],"runway"],"#30383d",
+          ["==",["get","kind"],"taxiway"],"#444b50",
+          ["==",["get","kind"],"helipad"],"#35584a",
+          ["match",["get","surface"],"concrete","#777a79","cement","#777a79","grass","#526a43","gravel","#716d62","dirt","#786c56","asphalt","#55595b","#62676a"]],
+          "fill-opacity":.98,
+          "fill-outline-color":["match",["get","kind"],"runway","#b5b9b6","taxiway","#a2a69f","#4e5556"]}
       });
       map.addLayer({
         id:"aerodrome-runway-markings",type:"line",source:"aerodrome-surfaces",
@@ -175,6 +264,11 @@ export function installFlightSimulator(map,maplibregl){
         paint:{"line-color":"#f7f6eb","line-width":1.1,"line-dasharray":[2.2,3.2],"line-opacity":.92}
       });
       map.addLayer({
+        id:"aerodrome-taxiway-centreline",type:"line",source:"aerodrome-centres",
+        filter:["==",["get","kind"],"taxiway"],
+        paint:{"line-color":"#e7c85f","line-width":.75,"line-dasharray":[1.8,2.4],"line-opacity":.86}
+      });
+      map.addLayer({
         id:"aerodrome-runway-identifiers",type:"symbol",source:"aerodrome-centres",
         filter:["all",["==",["get","kind"],"runway"],["!=",["get","ref"],""]],
         layout:{"symbol-placement":"line-center","text-field":["get","ref"],"text-size":10,"text-font":["Open Sans Semibold","Arial Unicode MS Regular"],"text-allow-overlap":false},
@@ -185,10 +279,186 @@ export function installFlightSimulator(map,maplibregl){
       map.addSource("aerodrome-buildings",{type:"geojson",data:{type:"FeatureCollection",features:[]}});
       map.addLayer({
         id:"aerodrome-building-massing",type:"fill-extrusion",source:"aerodrome-buildings",
-        paint:{"fill-extrusion-color":["match",["get","kind"],"terminal","#aab6b4","hangar","#697984","#899394"],
-          "fill-extrusion-height":["get","height"],"fill-extrusion-base":0,"fill-extrusion-opacity":.94}
+        paint:{"fill-extrusion-color":["match",["get","kind"],
+          "terminal","#aeb9bc","hangar","#687b88","tower","#bac3c5",
+          "cargo","#818b8e","fire_station","#a35f4e","operations","#9b9c90","#899394"],
+          "fill-extrusion-height":["get","height"],"fill-extrusion-base":["coalesce",["get","minHeight"],0],"fill-extrusion-opacity":.96}
       });
     }
+    // Local OSM scenery sources are populated only when the aircraft enters
+    // a new geographical chunk. GeoJSON is bounded before it reaches MapLibre.
+    const ensureGeoJsonSource=(id,extra={})=>{
+      if(!map.getSource(id))map.addSource(id,{type:"geojson",data:{type:"FeatureCollection",features:[]},...extra});
+    };
+    ensureGeoJsonSource("world-buildings",{buffer:0,tolerance:1.5,maxzoom:15});
+    if(!map.getLayer("world-building-footprints")){
+      map.addLayer({
+        id:"world-building-footprints",type:"fill",source:"world-buildings",minzoom:9.5,maxzoom:11.7,
+        paint:{
+          "fill-color":["match",["get","kind"],
+            "residential","#9c9b8d","apartments","#9eaaac","office","#8b9fae",
+            "commercial","#9c9c91","retail","#a9a18b","industrial","#777f80",
+            "hotel","#a89c9e","civic","#a6a79a","landmark","#b5a27f","#9c9b8d"],
+          "fill-opacity":.72,"fill-outline-color":"#333e45"
+        }
+      });
+    }
+    if(!map.getLayer("world-building-extrusions")){
+      map.addLayer({
+        id:"world-building-extrusions",type:"fill-extrusion",source:"world-buildings",minzoom:11.6,
+        paint:{
+          "fill-extrusion-color":["case",
+            ["==",["get","kind"],"industrial"],
+              ["match",["get","colourVariant"],0,"#687980",1,"#7b8889",2,"#5f727b",3,"#808786",4,"#68757b","#6d7a7e"],
+            ["==",["get","kind"],"office"],
+              ["match",["get","colourVariant"],0,"#6f8da1",1,"#7898a9",2,"#748a9a",3,"#627f93",4,"#879eaa","#6e8999"],
+            ["==",["get","kind"],"landmark"],
+              ["match",["get","roofMaterial"],"metal","#8e9999","copper","#9d8068","tile","#a8765e","#b29a76"],
+            ["match",["get","colourVariant"],0,"#a8a18e",1,"#9eabb1",2,"#b5a98e",3,"#9d9a87",4,"#ad9b9a","#969b9a"]],
+          "fill-extrusion-height":["+",["get","height"],
+            ["case",["in",["get","roofShape"],["literal",["gabled","hipped","pyramidal"]]],2,0]],
+          "fill-extrusion-base":["get","minHeight"],
+          "fill-extrusion-opacity":.94,
+          "fill-extrusion-vertical-gradient":true
+        }
+      });
+    }
+    if(!map.getLayer("world-landmark-labels")){
+      map.addLayer({
+        id:"world-landmark-labels",type:"symbol",source:"world-buildings",minzoom:12.7,
+        filter:["==",["get","kind"],"landmark"],
+        layout:{
+          "text-field":["coalesce",["get","name"],"LANDMARK"],
+          "text-size":["interpolate",["linear"],["zoom"],12.7,8,17,12],
+          "text-max-width":11,"text-offset":[0,.2],
+          "text-font":["Open Sans Semibold","Arial Unicode MS Regular"],
+          "text-allow-overlap":false
+        },
+        paint:{"text-color":"#f4dfae","text-halo-color":"#27333a","text-halo-width":1.3}
+      });
+    }
+    ensureGeoJsonSource("world-water");
+    if(!map.getLayer("world-water-polygons")){
+      map.addLayer({
+        id:"world-water-polygons",type:"fill",source:"world-water",minzoom:7,
+        paint:{"fill-color":["match",["get","kind"],"lake","#4d8497","reservoir","#407e94","#528ba0"],
+          "fill-opacity":.78,"fill-outline-color":"#82b4c4"}
+      });
+    }
+    ensureGeoJsonSource("world-rivers");
+    if(!map.getLayer("world-river-lines")){
+      map.addLayer({
+        id:"world-river-lines",type:"line",source:"world-rivers",minzoom:7,
+        paint:{"line-color":"#65a4ba","line-width":["interpolate",["linear"],["zoom"],7,.6,13,2.2,17,4],
+          "line-opacity":.8}
+      });
+    }
+    ensureGeoJsonSource("world-coastlines");
+    if(!map.getLayer("world-coastline-lines")){
+      map.addLayer({
+        id:"world-coastline-lines",type:"line",source:"world-coastlines",minzoom:5,
+        paint:{"line-color":"#c5d4c0","line-width":["interpolate",["linear"],["zoom"],5,.55,10,1.3,15,2.3],
+          "line-opacity":.86,"line-blur":.2}
+      });
+    }
+    ensureGeoJsonSource("world-cliffs");
+    if(!map.getLayer("world-cliff-lines")){
+      map.addLayer({
+        id:"world-cliff-lines",type:"line",source:"world-cliffs",minzoom:9,
+        paint:{"line-color":"#a58d72","line-width":["interpolate",["linear"],["zoom"],9,.7,15,2],
+          "line-dasharray":[1.2,1.3],"line-opacity":.82}
+      });
+    }
+    ensureGeoJsonSource("world-beaches");
+    if(!map.getLayer("world-beach-polygons")){
+      map.addLayer({
+        id:"world-beach-polygons",type:"fill",source:"world-beaches",minzoom:10,
+        paint:{"fill-color":"#d9c69a","fill-opacity":.64,"fill-outline-color":"#c4b18a"}
+      });
+    }
+    ensureGeoJsonSource("terrain-snow-cover");
+    if(!map.getLayer("terrain-snow-cover-polygons")){
+      map.addLayer({
+        id:"terrain-snow-cover-polygons",type:"fill",source:"terrain-snow-cover",minzoom:3,
+        paint:{"fill-color":["match",["get","kind"],"snow","#eff5f4","#eff5f4"],
+          "fill-opacity":["interpolate",["linear"],["zoom"],3,.24,12,.48,17,.62],
+          "fill-outline-color":"#d4e4e7"}
+      });
+    }
+    ensureGeoJsonSource("aerodrome-stands");
+    if(!map.getLayer("aerodrome-aircraft-stands")){
+      map.addLayer({
+        id:"aerodrome-aircraft-stands",type:"symbol",source:"aerodrome-stands",minzoom:14,
+        layout:{"text-field":["coalesce",["get","ref"],"GATE"],"text-size":9,
+          "text-font":["Open Sans Semibold","Arial Unicode MS Regular"],"text-allow-overlap":false},
+        paint:{"text-color":"#f2d88c","text-halo-color":"#27343a","text-halo-width":1.1}
+      });
+    }
+    ensureGeoJsonSource("aerodrome-thresholds");
+    if(!map.getLayer("aerodrome-runway-thresholds")){
+      map.addLayer({
+        id:"aerodrome-runway-thresholds",type:"symbol",source:"aerodrome-thresholds",minzoom:13,
+        layout:{"text-field":["coalesce",["get","ref"],"THR"],"text-size":10,
+          "text-font":["Open Sans Semibold","Arial Unicode MS Regular"],"text-allow-overlap":false},
+        paint:{"text-color":"#f6f4e8","text-halo-color":"#202a30","text-halo-width":1.3}
+      });
+    }
+    ensureGeoJsonSource("aerodrome-holding-positions");
+    if(!map.getLayer("aerodrome-holding-positions-points")){
+      map.addLayer({
+        id:"aerodrome-holding-positions-points",type:"circle",source:"aerodrome-holding-positions",minzoom:14,
+        paint:{"circle-radius":3.5,"circle-color":"#f3d36f","circle-stroke-color":"#26343b","circle-stroke-width":1}
+      });
+    }
+    ensureGeoJsonSource("aerodrome-jet-bridges");
+    if(!map.getLayer("aerodrome-jet-bridge-lines")){
+      map.addLayer({
+        id:"aerodrome-jet-bridge-lines",type:"line",source:"aerodrome-jet-bridges",minzoom:14,
+        paint:{"line-color":"#aebbc0","line-width":["interpolate",["linear"],["zoom"],14,1,19,3],"line-opacity":.95}
+      });
+    }
+    ensureGeoJsonSource("airport-service-roads");
+    if(!map.getLayer("airport-service-road-lines")){
+      map.addLayer({
+        id:"airport-service-road-lines",type:"line",source:"airport-service-roads",minzoom:14,
+        paint:{"line-color":"#d4a96b","line-width":["interpolate",["linear"],["zoom"],14,.6,19,1.8],
+          "line-dasharray":[2,2],"line-opacity":.72}
+      });
+    }
+    ensureGeoJsonSource("airport-service-vehicles");
+    if(!map.getLayer("airport-service-vehicle-points")){
+      map.addLayer({
+        id:"airport-service-vehicle-points",type:"circle",source:"airport-service-vehicles",minzoom:14,
+        paint:{"circle-radius":["interpolate",["linear"],["zoom"],14,2.2,19,4.5],
+          "circle-color":["match",["get","kind"],"bus","#f2d66e","fuel","#d69f52","tug","#d5dce0",
+            "baggage","#d4b46c","maintenance","#8eb7a0","follow_me","#ef9a5e","#d4dce0"],
+          "circle-stroke-color":"#1b2830","circle-stroke-width":1}
+      });
+    }
+    if(!map.getLayer("airport-service-vehicle-labels")){
+      map.addLayer({
+        id:"airport-service-vehicle-labels",type:"symbol",source:"airport-service-vehicles",minzoom:16,
+        layout:{"text-field":["get","label"],"text-size":8,"text-offset":[0,1.1],
+          "text-font":["Open Sans Semibold","Arial Unicode MS Regular"],"text-allow-overlap":false},
+        paint:{"text-color":"#f4e6bd","text-halo-color":"#27353b","text-halo-width":1}
+      });
+    }
+    if(!map.getLayer("airport-service-vehicle-icons")){
+      map.addLayer({
+        id:"airport-service-vehicle-icons",type:"symbol",source:"airport-service-vehicles",minzoom:14,
+        layout:{
+          "icon-image":["match",["get","kind"],
+            "baggage","airport-vehicle-baggage","bus","airport-vehicle-bus",
+            "fuel","airport-vehicle-fuel","tug","airport-vehicle-tug",
+            "maintenance","airport-vehicle-maintenance","follow_me","airport-vehicle-follow_me",
+            "airport-vehicle-baggage"],
+          "icon-size":["interpolate",["linear"],["zoom"],14,.58,19,.92],
+          "icon-rotate":["get","bearing"],"icon-rotation-alignment":"map",
+          "icon-allow-overlap":true,"icon-ignore-placement":true
+        }
+      });
+    }
+
     // Night layers reuse the airport's real mapped runway, taxiway and building features.
     if(map.getSource("aerodrome-surfaces")&&!map.getLayer("aerodrome-night-runway-edge")){
       map.addLayer({
@@ -256,37 +526,137 @@ export function installFlightSimulator(map,maplibregl){
       .map(([x,y])=>[x/lonScale,y/latScale]);
   }
 
-  function parseAirportSurfaceElements(elements,centreLat){
-    const surfaces=[],centres=[],buildings=[];
-    for(const element of elements||[]){
-      if(element.type!=="way"||!Array.isArray(element.geometry)||element.geometry.length<2)continue;
-      const tags=element.tags||{},coords=element.geometry.map(point=>[Number(point.lon),Number(point.lat)]);
-      if(coords.some(point=>!Number.isFinite(point[0])||!Number.isFinite(point[1])))continue;
-      const aeroway=tags.aeroway||"";
-      if(["runway","taxiway","apron","helipad"].includes(aeroway)){
-        const widthRaw=parseFloat(String(tags.width||"").replace(/[^0-9.]/g,""));
-        const defaultWidth=aeroway==="runway"?42:aeroway==="taxiway"?18:0;
-        const width=Math.max(aeroway==="runway"?18:6,Math.min(100,widthRaw||defaultWidth));
-        const closed=coords.length>3&&coords[0][0]===coords[coords.length-1][0]&&coords[0][1]===coords[coords.length-1][1];
-        let ring=null,centreCoords=null;
-        if(aeroway==="runway"||aeroway==="taxiway"){
-          if(closed){ring=coords;centreCoords=centrelineFromArea(coords,centreLat);}
-          else{ring=offsetRunwayPolygon(coords,width,centreLat);centreCoords=coords;}
-        }else if(closed)ring=coords;
-        if(ring)surfaces.push({type:"Feature",properties:{id:element.id,kind:aeroway,ref:tags.ref||"",surface:tags.surface||"asphalt",width},
-          geometry:{type:"Polygon",coordinates:[ring]}});
-        if(centreCoords)centres.push({type:"Feature",properties:{id:element.id,kind:aeroway,ref:tags.ref||""},
-          geometry:{type:"LineString",coordinates:centreCoords}});
-      }
-      const buildingKind=tags.building==="hangar"?"hangar":tags.building==="terminal"||tags.amenity==="terminal"?"terminal":null;
-      if(buildingKind&&coords.length>3&&coords[0][0]===coords[coords.length-1][0]&&coords[0][1]===coords[coords.length-1][1]){
-        const height=parseFloat(String(tags.height||"").replace(/[^0-9.]/g,""));
-        const levels=Number(tags["building:levels"])||1;
-        buildings.push({type:"Feature",properties:{id:element.id,kind:buildingKind,height:Math.max(4,Math.min(40,height||levels*4.2))},
-          geometry:{type:"Polygon",coordinates:[coords]}});
+  function parseAirportSurfaceElements(elements,centreLat,centreLon,quality){
+    const caps={saver:260,balanced:440,high:700};
+    const maxFeatures=caps[quality]||caps.saver;
+    const result=parseOsmAirportElements(elements,{
+      centreLat,centreLon,radiusMetres:5200,maxFeatures
+    });
+    return {
+      surfaces:result.surfaces.features,
+      centres:result.centres.features,
+      buildings:result.buildings.features,
+      stands:result.stands.features,
+      thresholds:result.thresholds.features,
+      holding:result.holding.features,
+      bridges:result.bridges.features
+    };
+  }
+
+  function updateTerrainSnowCover(now=performance.now()){
+    if(!map.isStyleLoaded()||!map.getSource("terrain-snow-cover"))return;
+    if(now-lastTerrainSnowUpdateAt<30000)return;
+    const delta=lastTerrainSnowUpdateAt?clamp((now-lastTerrainSnowUpdateAt)/1000,0,120):30;
+    lastTerrainSnowUpdateAt=now;
+    const world=state.environment||environment.getCurrentEnvironment();
+    const temperature=Number.isFinite(Number(world.temperatureC))?Number(world.temperatureC):12;
+    const snowing=world.precipitation==="snow"&&Number(world.weatherIntensity)>.04;
+    if(snowing&&temperature<=1){
+      state.snowAccumulationM=clamp(state.snowAccumulationM+delta*(Number(world.weatherIntensity)||0)*.000012,0,1.2);
+    }else if(temperature>1){
+      state.snowAccumulationM=Math.max(0,state.snowAccumulationM-delta*(temperature-1)*.0000015);
+    }
+    if(map.getZoom()<4.6){
+      state.terrainSnowCellCount=0;
+      state.terrainSnowlineM=Infinity;
+      map.getSource("terrain-snow-cover")?.setData({type:"FeatureCollection",features:[]});
+      return;
+    }
+    const season=String(world.season||"spring").toLowerCase();
+    const seasonOffset=season==="winter"?-1050:season==="spring"?-350:season==="autumn"?-180:520;
+    const latitudeFactor=Math.min(1200,Math.abs(state.latitude)*16);
+    const snowline=clamp(3800-latitudeFactor-temperature*48+seasonOffset-state.snowAccumulationM*260,150,7000);
+    state.terrainSnowlineM=snowline;
+    const features=[];
+    const spacing=850,half=310;
+    const cosine=Math.max(.15,Math.cos(radians(state.latitude)));
+    const latStep=spacing/111320;
+    const lonStep=spacing/(111320*cosine);
+    const latHalf=half/111320;
+    const lonHalf=half/(111320*cosine);
+    const seasonCoverage=season==="winter"?1:season==="spring"?.68:season==="autumn"?.48:.25;
+    for(let row=-3;row<=3;row++){
+      for(let col=-3;col<=3;col++){
+        const latitude=clamp(state.latitude+row*latStep,-89.8,89.8);
+        const longitude=((state.longitude+col*lonStep+540)%360)-180;
+        let elevation=NaN;
+        try{elevation=map.queryTerrainElevation([longitude,latitude],{exaggerated:false});}catch(_){}
+        if(!Number.isFinite(elevation)||elevation<snowline)continue;
+        const coverage=clamp(seasonCoverage*(.36+(elevation-snowline)/1800*.56+state.snowAccumulationM*.25),0,1);
+        const noise=(Math.sin((row+31)*127.1+(col+19)*311.7)*43758.5453)%1;
+        if(Math.abs(noise)>coverage)continue;
+        const west=longitude-lonHalf,east=longitude+lonHalf;
+        const south=latitude-latHalf,north=latitude+latHalf;
+        features.push({
+          type:"Feature",
+          properties:{kind:"snow",elevationM:Math.round(elevation),snowlineM:Math.round(snowline)},
+          geometry:{type:"Polygon",coordinates:[[[west,south],[east,south],[east,north],[west,north],[west,south]]]}
+        });
       }
     }
-    return {surfaces,centres,buildings};
+    state.terrainSnowCellCount=features.length;
+    map.getSource("terrain-snow-cover")?.setData({type:"FeatureCollection",features});
+  }
+
+  function applyNearbySceneryBundle(bundle,lat,lon,quality){
+    const caps={saver:220,balanced:390,high:620};
+    const surfaceCaps={saver:260,balanced:440,high:700};
+    const vehicleCaps={saver:3,balanced:6,high:9};
+    const buildingCap=caps[quality]||caps.saver;
+    const surfaceCap=surfaceCaps[quality]||surfaceCaps.saver;
+    const result=bundle.airport;
+    const worldBuildings=bundle.buildings;
+    const water=bundle.water;
+    const serviceRoads=bundle.serviceRoads;
+    worldBuildingsCache=worldBuildings;
+    state.worldBuildingCount=worldBuildings.features.length;
+    state.airportBuildingsLoaded=result.buildings.length>0;
+    state.airportVehicles=createAirportVehicleFleet(serviceRoads,vehicleCaps[quality]||vehicleCaps.saver);
+    state.airportServiceRoadCount=serviceRoads.features.length;
+    state.airportVehicleCount=state.airportVehicles.length;
+    map.getSource("aerodrome-surfaces")?.setData({
+      type:"FeatureCollection",features:result.surfaces.slice(0,surfaceCap)
+    });
+    map.getSource("aerodrome-centres")?.setData({
+      type:"FeatureCollection",features:result.centres.slice(0,surfaceCap)
+    });
+    map.getSource("aerodrome-buildings")?.setData({
+      type:"FeatureCollection",features:result.buildings.slice(0,Math.max(32,Math.round(surfaceCap*.5)))
+    });
+    map.getSource("aerodrome-stands")?.setData({
+      type:"FeatureCollection",features:result.stands.slice(0,surfaceCap)
+    });
+    map.getSource("aerodrome-thresholds")?.setData({
+      type:"FeatureCollection",features:result.thresholds.slice(0,surfaceCap)
+    });
+    map.getSource("aerodrome-holding-positions")?.setData({
+      type:"FeatureCollection",features:result.holding.slice(0,surfaceCap)
+    });
+    map.getSource("aerodrome-jet-bridges")?.setData({
+      type:"FeatureCollection",features:result.bridges.slice(0,surfaceCap)
+    });
+    map.getSource("world-buildings")?.setData({
+      type:"FeatureCollection",
+      features:state.sceneryOptions.buildingsEnabled?worldBuildings.features.slice(0,buildingCap):[]
+    });
+    map.getSource("world-water")?.setData(water.water);
+    map.getSource("world-rivers")?.setData(water.rivers);
+    map.getSource("world-coastlines")?.setData(water.coastlines);
+    map.getSource("world-cliffs")?.setData(water.cliffs);
+    map.getSource("world-beaches")?.setData(water.beaches);
+    map.getSource("airport-service-roads")?.setData(serviceRoads);
+    map.getSource("airport-service-vehicles")?.setData(stepAirportVehicles(state.airportVehicles,0));
+    airportSurfaceCentre=[lat,lon];
+    lastAirportVehicleUpdateAt=performance.now();
+    const visibleBuildings=state.sceneryOptions.buildingsEnabled
+      ?Math.min(buildingCap,worldBuildings.features.length):0;
+    if(result.surfaces.length||visibleBuildings){
+      setStatus(
+        "Nearby scenery loaded · "+visibleBuildings+" OSM buildings · "+
+        result.surfaces.length+" airport surfaces · "+result.stands.length+" stands/gates · "+
+        state.airportVehicleCount+" service vehicles."
+      );
+    }
   }
 
   async function loadNearbyAirportSurfaces(force=false){
@@ -297,8 +667,25 @@ export function installFlightSimulator(map,maplibregl){
     if(!force&&Math.hypot(dx,dy)<1800)return;
     if(!force&&state.time-airportSurfaceAttemptAt<20)return;
     airportSurfaceAttemptAt=state.time;
+    const quality=document.querySelector('input[name="quality"]:checked')?.value||"saver";
+    const chunkKey=Math.floor((lat+90)/.045)+":"+Math.floor((lon+180)/.045);
+    if(!force&&nearbySceneryCache.has(chunkKey)){
+      const cached=nearbySceneryCache.get(chunkKey);
+      nearbySceneryCache.delete(chunkKey);
+      nearbySceneryCache.set(chunkKey,cached);
+      applyNearbySceneryBundle(cached,lat,lon,quality);
+      return;
+    }
     airportSurfaceLoading=true;
-    const query='[out:json][timeout:22];(way(around:5200,'+lat+','+lon+')["aeroway"~"^(runway|taxiway|apron|helipad)$"];way(around:5200,'+lat+','+lon+')["building"~"^(hangar|terminal)$"];way(around:5200,'+lat+','+lon+')["amenity"="terminal"];);out body geom;';
+    const query='[out:json][timeout:20][maxsize:16000000];('+
+      'way(around:5200,'+lat+','+lon+')["aeroway"~"^(runway|taxiway|apron|helipad|jet_bridge|service_road)$"];'+
+      'way(around:5200,'+lat+','+lon+')["building"~"^(hangar|terminal|control_tower|industrial|warehouse|cargo|fire_station|service)$"];'+
+      'way(around:2800,'+lat+','+lon+')["building"];'+
+      'way(around:4800,'+lat+','+lon+')["natural"~"^(water|beach|coastline|cliff)$"];'+
+      'way(around:4800,'+lat+','+lon+')["waterway"~"^(river|canal|stream|ditch)$"];'+
+      'way(around:5200,'+lat+','+lon+')["highway"="service"]["service"~"^(airport|parking_aisle|airport_service)$"];'+
+      'node(around:5200,'+lat+','+lon+')["aeroway"~"^(parking_position|aircraft_stand|gate|holding_position)$"];'+
+      ');out body geom;';
     try{
       let response=null;
       for(const endpoint of ["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"]){
@@ -308,12 +695,28 @@ export function installFlightSimulator(map,maplibregl){
         }catch(_){}
       }
       if(!response||!response.ok)throw new Error("OpenStreetMap aerodrome data unavailable.");
-      const data=await response.json(),result=parseAirportSurfaceElements(data.elements,lat);
-      map.getSource("aerodrome-surfaces")?.setData({type:"FeatureCollection",features:result.surfaces});
-      map.getSource("aerodrome-centres")?.setData({type:"FeatureCollection",features:result.centres});
-      map.getSource("aerodrome-buildings")?.setData({type:"FeatureCollection",features:result.buildings});
-      airportSurfaceCentre=[lat,lon];
-      if(result.surfaces.length)setStatus("3D airport surface detail loaded · "+result.surfaces.length+" mapped runway, taxiway and apron features.");
+      const data=await response.json();
+      const airport=parseAirportSurfaceElements(data.elements,lat,lon,"high");
+      const buildingElements=(data.elements||[]).filter(element=>{
+        const tags=element.tags||{};
+        return tags.building&&!tags.aeroway&&tags.amenity!=="terminal";
+      });
+      const buildings=parseOsmBuildingElements(buildingElements,{
+        centreLat:lat,centreLon:lon,radiusMetres:2800,maxFeatures:620
+      });
+      const water=parseOsmWaterElements(data.elements,{
+        centreLat:lat,centreLon:lon,radiusMetres:4800
+      });
+      const serviceRoads=parseOsmServiceRoads(data.elements,{
+        centreLat:lat,centreLon:lon,radiusMetres:5200,maxFeatures:48
+      });
+      const bundle={airport,buildings,water,serviceRoads};
+      nearbySceneryCache.set(chunkKey,bundle);
+      while(nearbySceneryCache.size>3){
+        const oldest=nearbySceneryCache.keys().next().value;
+        nearbySceneryCache.delete(oldest);
+      }
+      applyNearbySceneryBundle(bundle,lat,lon,quality);
     }catch(error){
       console.warn("Nearby airport surfaces could not be loaded.",error);
       if(force)setStatus("No detailed runway mapping is available here yet; satellite and 3D terrain remain on.");
@@ -379,6 +782,7 @@ export function installFlightSimulator(map,maplibregl){
     state.parkingBrake=true;state.gearDown=true;state.flaps=0;state.onGround=true;
     state.altitude=state.groundAltitude;state.cgAltitude=state.altitude+state.cgHeight;state.agl=state.cgHeight;
     state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=0;state.fuelRemaining=100;
+    state.autopilot={enabled:false,headingHold:false,altitudeHold:false,headingTargetDeg:160,altitudeTargetM:500};
     state.parts.update(0,{enginePower:0,engineRunning:false,surfaces:{}});
     drawAircraftCards();updateHUD();
     const readyMessage=state.aircraftType==="airbusA380"
@@ -612,6 +1016,15 @@ export function installFlightSimulator(map,maplibregl){
       state.targetPitch=clamp(state.yokePitch+(keys.has("ArrowUp")?1:0)-(keys.has("ArrowDown")?1:0),-1,1);
     }
     state.targetYaw=(keys.has("ArrowRight")?1:0)-(keys.has("ArrowLeft")?1:0);
+    // The game autopilot controls only heading/altitude axes selected by the
+    // player. It does not operate on the ground and never controls throttle,
+    // gear, flaps or landing; pilot inputs remain available when it is off.
+    const autopilotTargets=calculateAutopilotTargets(state,state.autopilot);
+    if(autopilotTargets.active){
+      if(autopilotTargets.targetRoll!==null)state.targetRoll=autopilotTargets.targetRoll;
+      if(autopilotTargets.targetPitch!==null)state.targetPitch=autopilotTargets.targetPitch;
+      state.targetYaw=0;
+    }
     if(state.flightAssist){
       // Keep keyboard and yoke deflections proportional rather than allowing
       // a full key press to command an abrupt trainer-aircraft manoeuvre.
@@ -1412,6 +1825,16 @@ export function installFlightSimulator(map,maplibregl){
       }
       lastWeatherUpdateAt=now;
     }
+    if(now-lastAirportVehicleUpdateAt>=500){
+      const deltaSeconds=lastAirportVehicleUpdateAt?Math.min(1,(now-lastAirportVehicleUpdateAt)/1000):.5;
+      if(state.airportVehicles.length){
+        map.getSource("airport-service-vehicles")?.setData(
+          stepAirportVehicles(state.airportVehicles,deltaSeconds)
+        );
+      }
+      lastAirportVehicleUpdateAt=now;
+    }
+    updateTerrainSnowCover(now);
     // Keep fixed-step physics at 60 Hz, but cap forced map redraws to 40 Hz.
     if(steps>0 && now-lastMapTriggerAt>=1000/30){
       map.triggerRepaint();
@@ -1446,6 +1869,20 @@ export function installFlightSimulator(map,maplibregl){
     getEnvironment:()=>environment.getCurrentEnvironment(),
     setWeatherOptions:options=>{
       state.weatherRenderer?.setOptions(options);
+      map.triggerRepaint();
+    },
+    setSceneryOptions:options=>{
+      const previous=state.sceneryOptions.buildingsEnabled;
+      Object.assign(state.sceneryOptions,options||{});
+      const enabled=state.sceneryOptions.buildingsEnabled!==false;
+      if(previous===enabled)return;
+      state.sceneryOptions.buildingsEnabled=enabled;
+      const visibility=enabled?"visible":"none";
+      if(map.getLayer("world-building-footprints"))map.setLayoutProperty("world-building-footprints","visibility",visibility);
+      if(map.getLayer("world-building-extrusions"))map.setLayoutProperty("world-building-extrusions","visibility",visibility);
+      map.getSource("world-buildings")?.setData(
+        enabled?worldBuildingsCache:{type:"FeatureCollection",features:[]}
+      );
       map.triggerRepaint();
     },
     setWorldTime:patch=>{
