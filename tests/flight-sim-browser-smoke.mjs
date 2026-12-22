@@ -281,6 +281,76 @@ try {
   console.log("Aircraft world-render diagnostics:",JSON.stringify(await readState()));
   await page.screenshot({ path: "test-results/default-aircraft-view.png" });
 
+  // Part 10: keep the same DEM source and aircraft ground datum while the map
+  // crosses from the regional Mercator view to the elevated global globe.
+  const terrainBefore = await page.evaluate(() => {
+    const map=window.__FLIGHT_SIM_MAP__;
+    const simulator=window.__FLIGHT_SIMULATOR__;
+    const source=map?.getSource?.("elevation");
+    if(source)window.__PART10_TERRAIN_SOURCE__=source;
+    window.__PART10_GROUND_DATUM__={
+      altitude:simulator?.state?.altitude,
+      groundAltitude:simulator?.state?.groundAltitude
+    };
+    simulator?.setCameraMode?.("map");
+    map?.jumpTo({zoom:3.2,pitch:0});
+    return {hasSource:Boolean(source),projection:map?.getProjection?.()?.type||null};
+  });
+  if(!terrainBefore.hasSource)throw new Error("The regional view did not start with an active elevation source.");
+  await page.waitForFunction(()=>{
+    const map=window.__FLIGHT_SIM_MAP__;
+    return Boolean(map?.getProjection?.()?.type==="globe"&&
+      map.getSource?.("elevation")===window.__PART10_TERRAIN_SOURCE__);
+  },null,{timeout:20000,polling:100});
+  await page.waitForFunction(()=>{
+    const map=window.__FLIGHT_SIM_MAP__;
+    const centre=map?.getCenter?.();
+    return Boolean(centre&&Number.isFinite(map.queryTerrainElevation?.([centre.lng,centre.lat])));
+  },null,{timeout:20000,polling:200});
+  const globalTerrain=await page.evaluate(()=>{
+    const map=window.__FLIGHT_SIM_MAP__;
+    const state=window.__FLIGHT_SIMULATOR__?.state;
+    const centre=map.getCenter();
+    return {
+      projection:map.getProjection?.()?.type||null,
+      sameSource:map.getSource("elevation")===window.__PART10_TERRAIN_SOURCE__,
+      elevation:map.queryTerrainElevation([centre.lng,centre.lat]),
+      altitude:state?.altitude,groundAltitude:state?.groundAltitude
+    };
+  });
+  if(globalTerrain.projection!=="globe"||!globalTerrain.sameSource||
+     !Number.isFinite(globalTerrain.elevation)){
+    throw new Error("Global Globe view lost its DEM terrain source: "+JSON.stringify(globalTerrain));
+  }
+  await page.evaluate(()=>window.__FLIGHT_SIM_MAP__?.jumpTo({zoom:18.5,pitch:68}));
+  await page.waitForFunction(()=>{
+    const map=window.__FLIGHT_SIM_MAP__;
+    return Boolean(map?.getProjection?.()?.type==="mercator"&&
+      map.getSource?.("elevation")===window.__PART10_TERRAIN_SOURCE__);
+  },null,{timeout:20000,polling:100});
+  const regionalTerrain=await page.evaluate(()=>{
+    const map=window.__FLIGHT_SIM_MAP__;
+    const simulator=window.__FLIGHT_SIMULATOR__;
+    const state=simulator?.state;
+    const centre=map.getCenter();
+    simulator?.setCameraMode?.("chase");
+    simulator?.updateCamera?.();
+    return {
+      projection:map.getProjection?.()?.type||null,
+      sameSource:map.getSource("elevation")===window.__PART10_TERRAIN_SOURCE__,
+      elevation:map.queryTerrainElevation([centre.lng,centre.lat]),
+      altitude:state?.altitude,groundAltitude:state?.groundAltitude,
+      startAltitude:window.__PART10_GROUND_DATUM__?.altitude,
+      startGroundAltitude:window.__PART10_GROUND_DATUM__?.groundAltitude
+    };
+  });
+  if(regionalTerrain.projection!=="mercator"||!regionalTerrain.sameSource||
+     !Number.isFinite(regionalTerrain.elevation)||
+     Math.abs(regionalTerrain.altitude-regionalTerrain.startAltitude)>2||
+     Math.abs(regionalTerrain.groundAltitude-regionalTerrain.startGroundAltitude)>2){
+    throw new Error("Regional terrain reattachment changed the aircraft ground datum: "+JSON.stringify(regionalTerrain));
+  }
+
   // Check actual wheel contact and vertical datum, not just that the renderer exists.
   const groundStart = await readState();
   if (!groundStart || !groundStart.onGround || groundStart.wheelContactCount !== 3 ||
