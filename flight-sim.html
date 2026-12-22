@@ -788,6 +788,14 @@
       const oldQuality = settings.quality;
       settings = next;
       saveSettings();
+      if (flightSimulator?.environment) {
+        flightSimulator.environment.updateWeather({ cloudCoveragePct: settings.clouds });
+        flightSimulator.setWeatherOptions?.({
+          quality: settings.quality,
+          cloudsEnabled: settings.cloudLayer,
+          precipitationEnabled: true
+        });
+      }
       if (map && map.isStyleLoaded()) {
         map.setMaxPitch(PRESETS[settings.quality].maxPitch);
         map.setMaxZoom(PRESETS[settings.quality].mapMaxZoom);
