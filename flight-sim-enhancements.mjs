@@ -1049,7 +1049,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.06;
-      camera = new THREE.PerspectiveCamera(settings.cameraFov, window.innerWidth / window.innerHeight, .04, 1000);
+      camera = new THREE.PerspectiveCamera(settings.cameraFov, window.innerWidth / window.innerHeight, .04, 16000);
       overlay.addEventListener("webglcontextlost", event => {
         event.preventDefault();
         state.externalCameraRenderer = false;
