@@ -9,6 +9,12 @@ import { getWindAtAltitude, calculateCloudExposure, stepPrecipitationParticle } 
 import { calculateStormEffects, calculateFogState, calculateSolarLighting, calculateThunderDelay, SOLAR_LIGHTING_PROFILES } from "../flight-sim-atmosphere.mjs";
 import { parseOsmBuildingElements, parseOsmAirportElements, parseOsmServiceRoads, parseOsmWaterElements, createAirportVehicleFleet, stepAirportVehicles, shouldRetainTerrainSampleDuringProjectionHandoff } from "../flight-sim-world-scenery.mjs";
 import { airbusA380Spec } from "../flight-aircraft-specs.mjs";
+import {
+ createSimulationTrafficFleet, stepSimulationTrafficFleet, createSimulationTrafficGeoJson,
+ buildFlightNavigationSolution, deriveFlightPhase, createSimAtcMessage,
+ createFlightRecorder, recordFlightTelemetry, addFlightRecorderEvent,
+ buildFlightRecorderCsv, buildFlightRecorderTrackGeoJson
+} from "../flight-sim-air-ops.mjs";
 
 const config = {
  stallSpeed:22,criticalAoA:.28,wingArea:14.9,aspectRatio:6.9,
@@ -1009,4 +1015,78 @@ test("mapped skyscrapers receive office classification and tall defaults when he
  }],{centreLat:0,centreLon:0,radiusMetres:1000,maxFeatures:1}).features[0];
  assert.equal(feature.properties.kind,"office");
  assert.equal(feature.properties.height,84);
+});
+
+
+
+test("Parts 16-19 generate a small deterministic local traffic fleet without external data",()=>{
+ const options={latitude:51.5,longitude:-.12,groundAltitudeM:45,count:4,seed:4815};
+ const first=createSimulationTrafficFleet(options);
+ const repeat=createSimulationTrafficFleet(options);
+ assert.equal(first.length,4);
+ assert.deepEqual(first,repeat);
+ assert.ok(first.every(item=>Number.isFinite(item.latitude)&&Number.isFinite(item.longitude)&&
+  Number.isFinite(item.headingDeg)&&Number.isFinite(item.altitudeM)&&item.speedKnots>0));
+ const before=first.map(item=>[item.latitude,item.longitude]);
+ stepSimulationTrafficFleet(first,2);
+ assert.ok(first.some((item,index)=>item.latitude!==before[index][0]||item.longitude!==before[index][1]));
+ const geo=createSimulationTrafficGeoJson(first);
+ assert.equal(geo.type,"FeatureCollection");
+ assert.equal(geo.features.length,4);
+ assert.ok(geo.features.every(feature=>feature.properties.callsign.startsWith("SIM")));
+});
+
+test("direct-route navigation reports bearing, remaining distance and cross-track error",()=>{
+ const departure={latitude:0,longitude:0};
+ const destination={latitude:0,longitude:1};
+ const onRoute=buildFlightNavigationSolution({
+  current:{latitude:0,longitude:.5},departure,destination,groundSpeedKnots:120
+ });
+ assert.ok(Math.abs(onRoute.routeBearingDeg-90)<.01);
+ assert.ok(Math.abs(onRoute.bearingToDestinationDeg-90)<.01);
+ assert.ok(Math.abs(onRoute.remainingNm-30)<.2);
+ assert.ok(Math.abs(onRoute.crossTrackNm)<.05);
+ assert.ok(onRoute.etaMinutes>0);
+ const displaced=buildFlightNavigationSolution({
+  current:{latitude:.1,longitude:.5},departure,destination,groundSpeedKnots:0
+ });
+ assert.ok(Math.abs(displaced.crossTrackNm)>5);
+ assert.equal(displaced.etaMinutes,null);
+ assert.equal(buildFlightNavigationSolution({current:departure,departure}),null);
+});
+
+test("simulated ATC callouts are clearly identified and sanitize airport identifiers",()=>{
+ assert.match(createSimAtcMessage("TAKEOFF","KSEA"),/^SIM ATC · KSEA/);
+ assert.match(createSimAtcMessage("LANDING","<script>"),/^SIM ATC · SCRIPT/);
+ assert.match(createSimAtcMessage("PARKED",""),/LOCAL/);
+ assert.equal(deriveFlightPhase({onGround:true,groundSpeed:0}),"PARKED");
+ assert.equal(deriveFlightPhase({onGround:true,groundSpeed:3}),"TAXI");
+ assert.equal(deriveFlightPhase({onGround:false,groundSpeed:0}),"AIRBORNE");
+});
+
+test("flight recorder samples at a bounded rate, trims history and exports CSV",()=>{
+ const recorder=createFlightRecorder({maxSamples:60,maxEvents:10});
+ const state={
+  latitude:51.5,longitude:-.1,altitude:1000,agl:950,airspeed:45,groundSpeed:43,
+  heading:Math.PI/2,verticalSpeed:2.5,rpm:2200,fuelRemaining:82,throttle:.65,onGround:false
+ };
+ assert.equal(recordFlightTelemetry(recorder,state,1000),true);
+ assert.equal(recordFlightTelemetry(recorder,state,1500),false);
+ assert.equal(recordFlightTelemetry(recorder,state,2000),true);
+ for(let i=3;i<=65;i++)recordFlightTelemetry(recorder,{...state,altitude:1000+i},i*1000);
+ assert.equal(recorder.samples.length,60);
+ assert.equal(recorder.samples.at(-1).timestamp,65000);
+ assert.equal(recorder.samples.at(-1).phase,"AIRBORNE");
+ assert.ok(Math.abs(recorder.samples.at(-1).headingDeg-90)<1e-8);
+ addFlightRecorderEvent(recorder,"SIM ATC · Test event",65000);
+ assert.equal(recorder.events.length,1);
+ const csv=buildFlightRecorderCsv(recorder);
+ assert.match(csv,/timestamp_utc/);
+ assert.match(csv,/altitude_msl_m/);
+ assert.match(csv,/AIRBORNE/);
+ assert.equal(csv.split("\n").length,61);
+ const track=buildFlightRecorderTrackGeoJson(recorder,20);
+ assert.equal(track.features.length,1);
+ assert.equal(track.features[0].geometry.type,"LineString");
+ assert.ok(track.features[0].geometry.coordinates.length<=21);
 });
