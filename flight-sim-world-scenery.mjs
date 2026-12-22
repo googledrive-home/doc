@@ -344,11 +344,11 @@ export function parseOsmAirportElements(elements, options = {}) {
 
     const buildingTag = String(tags.building || "").toLowerCase();
     const amenity = String(tags.amenity || "").toLowerCase();
-    const kind = buildingTag === "hangar" ? "hangar"
-      : buildingTag === "terminal" || amenity === "terminal" ? "terminal"
+    const kind = buildingTag === "hangar" || tags.aeroway === "hangar" ? "hangar"
+      : buildingTag === "terminal" || amenity === "terminal" || tags.aeroway === "terminal" ? "terminal"
       : buildingTag === "control_tower" || tags.aeroway === "control_tower" ? "tower"
-      : tags.aeroway === "fire_station" || amenity === "fire_station" ? "fire_station"
-      : ["cargo", "warehouse", "industrial"].includes(buildingTag) ? "cargo"
+      : buildingTag === "fire_station" || tags.aeroway === "fire_station" || amenity === "fire_station" ? "fire_station"
+      : ["cargo", "warehouse", "industrial"].includes(buildingTag) || tags.aeroway === "cargo" ? "cargo"
       : ["operations", "service"].includes(buildingTag) || amenity === "administrative" ? "operations"
       : null;
     if (kind && isClosedRing(coords)) {
