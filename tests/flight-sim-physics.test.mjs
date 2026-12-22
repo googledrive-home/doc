@@ -5,6 +5,7 @@ import { computeAircraftForces, integrateAircraftState, getAircraftAxes } from "
 import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum, resolveTerrainPenetration, createTricycleContactPoints, createCessna152ContactGeometry } from "../games/open-world/flight-ground.mjs";
 import { createWorldFollowCameraOptions } from "../games/open-world/camera-rig.mjs";
 import { createFlightEnvironment } from "../flight-sim-environment.mjs";
+import { getWindAtAltitude, calculateCloudExposure, stepPrecipitationParticle } from "../flight-sim-weather-renderer.mjs";
 import { airbusA380Spec } from "../flight-aircraft-specs.mjs";
 
 const config = {
@@ -681,4 +682,62 @@ test("environment snapshots cannot mutate the authoritative internal state",()=>
  assert.notEqual(fresh.windVector.x,999);
  assert.notEqual(fresh.sun.altitude,999);
  assert.notEqual(fresh.windAltitudeProfile[0].speedMps,999);
+});
+
+
+test("weather renderer interpolates altitude wind with directional shear",()=>{
+ const profile=[
+  {altitudeM:0,speedMps:4,directionDeg:350},
+  {altitudeM:3000,speedMps:12,directionDeg:10}
+ ];
+ const low=getWindAtAltitude(profile,0);
+ const middle=getWindAtAltitude(profile,1500);
+ const high=getWindAtAltitude(profile,6000);
+ assert.ok(Math.abs(low.x)<1e-8);
+ assert.ok(low.z>3.9);
+ assert.ok(middle.x>0,"the interpolated wind turns smoothly through north");
+ assert.ok(middle.z>0);
+ assert.ok(high.x>0);
+ assert.ok(high.z>11);
+});
+
+test("cloud immersion is local to the cloud volume and responds to altitude",()=>{
+ const cloud={latitude:50,longitude:-1,baseM:1800,topM:4200,radiusM:1000};
+ assert.ok(calculateCloudExposure([cloud],50,-1,2600)>.95);
+ assert.equal(calculateCloudExposure([cloud],50,-1,9000),0);
+ assert.equal(calculateCloudExposure([cloud],50.2,-1,2600),0);
+ const nearEdge=calculateCloudExposure([cloud],50,-0.99,2600);
+ assert.ok(nearEdge>=0 && nearEdge<1);
+});
+
+test("rain and snow particles fall at different rates and receive wind drift",()=>{
+ const rain={x:0,y:120,z:0,fallSpeed:55,phase:0};
+ const snow={x:0,y:120,z:0,fallSpeed:4,phase:0};
+ stepPrecipitationParticle(rain,.1,{x:10,z:0},"rain",.4);
+ stepPrecipitationParticle(snow,.1,{x:10,z:0},"snow",.4);
+ assert.equal(rain.y,114.5);
+ assert.equal(snow.y,119.6);
+ assert.equal(rain.x,1);
+ assert.equal(snow.x,1 + Math.sin(-119.6 * .012) * 1.8 * .1);
+});
+
+test("precipitation particles recycle inside a bounded local volume",()=>{
+ const particle={x:0,y:2,z:0,fallSpeed:55,phase:0};
+ const result=stepPrecipitationParticle(particle,.1,{x:0,z:0},"rain",.5);
+ assert.equal(result.respawned,true);
+ assert.ok(particle.y>=160 && particle.y<=340);
+ assert.ok(Math.abs(particle.x)<=850);
+ assert.ok(Math.abs(particle.z)<=850);
+});
+
+test("cloud and precipitation features reuse one renderer and instanced geometry",async()=>{
+ const renderer=await readFile(new URL("../flight-sim-weather-renderer.mjs",import.meta.url),"utf8");
+ const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
+ assert.match(renderer,/new THREE\.InstancedMesh/);
+ assert.match(renderer,/Instanced geographical cloud volumes/);
+ assert.match(renderer,/Instanced rain streaks/);
+ assert.match(renderer,/Instanced snow particles/);
+ assert.doesNotMatch(renderer,/new THREE\.WebGLRenderer/);
+ assert.match(runtime,/createFlightWeatherRenderer\(THREE/);
+ assert.match(runtime,/lastWeatherUpdateAt>=90/);
 });
