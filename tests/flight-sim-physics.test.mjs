@@ -976,3 +976,14 @@ test("Parts 10–15 retain globe terrain and add bounded nearby OSM scenery",asy
  assert.match(scenery,/parseOsmBuildingElements/);
  assert.match(enhancements,/Nearby 3D city buildings/);
 });
+
+
+test("mapped skyscrapers receive office classification and tall defaults when height is absent",()=>{
+ const feature=parseOsmBuildingElements([{
+  type:"way",id:401,tags:{building:"skyscraper"},geometry:[
+   {lon:0,lat:0},{lon:.001,lat:0},{lon:.001,lat:.001},{lon:0,lat:.001},{lon:0,lat:0}
+  ]
+ }],{centreLat:0,centreLon:0,radiusMetres:1000,maxFeatures:1}).features[0];
+ assert.equal(feature.properties.kind,"office");
+ assert.equal(feature.properties.height,84);
+});
