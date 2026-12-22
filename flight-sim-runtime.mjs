@@ -1339,6 +1339,14 @@ export function installFlightSimulator(map,maplibregl){
           "atmosphere-blend":.38+lighting.dayFactor*.48
         });
       }catch(_){}
+      const airportLighting=Math.max(
+        lighting.airportLightOpacity,
+        (Number(state.fogState?.amount)||0)*.58
+      );
+      if(Math.abs(airportLighting-state.lastAppliedNightLighting)>.025){
+        setAirportNightLighting(airportLighting);
+        state.lastAppliedNightLighting=airportLighting;
+      }
       // Sample only already-loaded DEM heights. No terrain requests are made here.
       try{
         const centre=map.queryTerrainElevation([state.longitude,state.latitude],{exaggerated:true});
@@ -1377,15 +1385,6 @@ export function installFlightSimulator(map,maplibregl){
         terrainTrap:state.terrainTrap,
         cloudExposure:state.cloudExposure
       });
-      // Runway/taxiway/terminal lights also come up gently in dense fog.
-      const airportLighting=Math.max(
-        Number(state.solarLighting?.airportLightOpacity)||0,
-        state.fogState.amount*.58
-      );
-      if(Math.abs(airportLighting-state.lastAppliedNightLighting)>.025){
-        setAirportNightLighting(airportLighting);
-        state.lastAppliedNightLighting=airportLighting;
-      }
       const immersion=$("weatherImmersion");
       if(immersion)immersion.style.opacity=String(state.cloudExposure*.34);
       if(state.skyEffects){
