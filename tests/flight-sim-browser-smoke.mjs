@@ -383,35 +383,42 @@ try {
   if (!groundStart.flightAssist || !groundStart.stallAssist) {
     throw new Error("New sessions must start with flight and stall assistance enabled.");
   }
-  await page.evaluate(() => {
-    document.activeElement?.blur();
-    window.focus();
-    const canvas=document.querySelector("#map canvas");
-    if(canvas){
-      if(!canvas.hasAttribute("tabindex"))canvas.tabIndex=0;
-      canvas.focus({preventScroll:true});
-    }
-  });
-  await page.keyboard.down("KeyD");
-  await page.waitForFunction(() => {
-    const s=window.__FLIGHT_SIMULATOR__?.state;
-    return Boolean(s&&s.targetRoll>.4&&s.rollInput>.05);
-  }, null, {timeout:10000});
-  await page.keyboard.up("KeyD");
-  await page.evaluate(() => document.querySelector("#map canvas")?.focus({preventScroll:true}));
+  // Focus the actual map canvas with Playwright's locator before every key.
+  // Using key names (for example "d") ensures Chromium emits code "KeyD",
+  // which is what the simulator listens for.
+  const flightCanvas=page.locator("#map canvas").first();
+  await flightCanvas.evaluate(canvas=>{if(!canvas.hasAttribute("tabindex"))canvas.tabIndex=0;});
+  await page.bringToFront();
+  await flightCanvas.focus();
+  await page.keyboard.down("d");
+  try{
+    await page.waitForFunction(() => {
+      const s=window.__FLIGHT_SIMULATOR__?.state;
+      return Boolean(s&&s.targetRoll>.4&&s.rollInput>.05);
+    }, null, {timeout:10000});
+  }finally{
+    await page.keyboard.up("d");
+  }
+  await flightCanvas.focus();
   await page.keyboard.down("ArrowUp");
-  await page.waitForFunction(() => {
-    const s=window.__FLIGHT_SIMULATOR__?.state;
-    return Boolean(s&&s.targetPitch>.3&&s.pitchInput>.05);
-  }, null, {timeout:10000});
-  await page.keyboard.up("ArrowUp");
-  await page.evaluate(() => document.querySelector("#map canvas")?.focus({preventScroll:true}));
+  try{
+    await page.waitForFunction(() => {
+      const s=window.__FLIGHT_SIMULATOR__?.state;
+      return Boolean(s&&s.targetPitch>.3&&s.pitchInput>.05);
+    }, null, {timeout:10000});
+  }finally{
+    await page.keyboard.up("ArrowUp");
+  }
+  await flightCanvas.focus();
   await page.keyboard.down("ArrowRight");
-  await page.waitForFunction(() => {
-    const s=window.__FLIGHT_SIMULATOR__?.state;
-    return Boolean(s&&s.targetYaw>.9&&s.yawInput>.05);
-  }, null, {timeout:10000});
-  await page.keyboard.up("ArrowRight");
+  try{
+    await page.waitForFunction(() => {
+      const s=window.__FLIGHT_SIMULATOR__?.state;
+      return Boolean(s&&s.targetYaw>.9&&s.yawInput>.05);
+    }, null, {timeout:10000});
+  }finally{
+    await page.keyboard.up("ArrowRight");
+  }
   const keyboardState = await readState();
   if (![keyboardState.rollInput,keyboardState.pitchInput,keyboardState.yawRate,keyboardState.pitch,keyboardState.bank].every(Number.isFinite)) {
     throw new Error("Flight-control state did not remain finite after keyboard input: " + JSON.stringify(keyboardState));
