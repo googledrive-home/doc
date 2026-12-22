@@ -301,7 +301,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     cameraMode: "chase", chaseZoom: 20.5, cameraFov: 70, lookSensitivity: .12,
     cameraLookX: 0, cameraLookY: 0, cameraLookZ: -2,
     lookLimit: 68, flightAssist: true, stallAssist: true,
-    windSpeed: 0, windDirection: 270, turbulence: 0, cloudCover: 35,
+    windSpeed: 0, windDirection: 270, turbulence: 0, cloudCover: clamp(Number($("cloudRange")?.value ?? 35), 0, 100),
     cloudType: "mixed", cloudBaseM: 1800, cloudTopM: 5600,
     precipitationType: "none", precipitationIntensity: 0.45,
     temperatureC: 15, humidityPct: 50,
@@ -361,8 +361,8 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       { altitudeM: 6000, speedMps: speedMps * 1.24, directionDeg: direction + 18 }
     ];
     simulator.environment?.updateAtmosphere({
-      temperatureC: clamp(Number(settings.temperatureC) || 15, -40, 40),
-      humidityPct: clamp(Number(settings.humidityPct) || 50, 0, 100)
+      temperatureC: clamp(Number(settings.temperatureC ?? 15), -40, 40),
+      humidityPct: clamp(Number(settings.humidityPct ?? 50), 0, 100)
     });
     const environment = simulator.environment?.updateWeather({
       windSpeedKnots: speedKnots,
