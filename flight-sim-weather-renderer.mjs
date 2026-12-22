@@ -225,6 +225,13 @@ export function createFlightWeatherRenderer(THREE, initialOptions = {}) {
   const group = new THREE.Group();
   group.name = "Geographical cloud and precipitation field";
   const options = normalizeOptions(initialOptions);
+  // The particle buffers are fixed at construction. A later quality-profile
+  // change may lower budgets, but must never index beyond these allocations.
+  const fixedCapacity = {
+    maxClouds: options.maxClouds,
+    maxRain: options.maxRain,
+    maxSnow: options.maxSnow
+  };
   const cloudGeometry = new THREE.SphereGeometry(1, 8, 6);
   const cloudMaterial = new THREE.MeshLambertMaterial({
     color: 0xffffff, transparent: true, opacity: 0.78, depthWrite: false
@@ -297,6 +304,9 @@ export function createFlightWeatherRenderer(THREE, initialOptions = {}) {
 
   function setOptions(next = {}) {
     Object.assign(options, normalizeOptions({ ...options, ...next }));
+    options.maxClouds = Math.min(options.maxClouds, fixedCapacity.maxClouds);
+    options.maxRain = Math.min(options.maxRain, fixedCapacity.maxRain);
+    options.maxSnow = Math.min(options.maxSnow, fixedCapacity.maxSnow);
     if (rainMesh.count > options.maxRain) rainMesh.count = options.maxRain;
     if (snowMesh.count > options.maxSnow) snowMesh.count = options.maxSnow;
     if (cloudMesh.count > options.maxClouds * 6) cloudMesh.count = options.maxClouds * 6;
