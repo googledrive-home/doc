@@ -349,10 +349,25 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     try { localStorage.setItem("flightSimAdvancedSettings", JSON.stringify(settings)); } catch (_) {}
   }
   function applyWeather() {
-    const radiansDirection = radians(Number(settings.windDirection) || 0);
-    const speed = Math.max(0, Number(settings.windSpeed) || 0) * .514444;
-    state.wind = { x: Math.sin(radiansDirection) * speed, y: 0, z: Math.cos(radiansDirection) * speed };
-    state.turbulence = Math.max(0, Number(settings.turbulence) || 0);
+    const environment = simulator.environment?.updateWeather({
+      windSpeedKnots: Math.max(0, Number(settings.windSpeed) || 0),
+      windDirectionDeg: Number(settings.windDirection) || 0,
+      turbulence: Math.max(0, Number(settings.turbulence) || 0),
+      cloudCoveragePct: clamp(Number(settings.cloudCover) || 0, 0, 100),
+      visibilityKm: Math.max(.05, Number(settings.visibility) || 70)
+    });
+    if (environment) {
+      // The shared environment is authoritative; keep the legacy force-model
+      // inputs in sync so existing aircraft physics remain compatible.
+      state.wind = { ...environment.windVector };
+      state.turbulence = environment.turbulence;
+      state.environment = environment;
+    } else {
+      const radiansDirection = radians(Number(settings.windDirection) || 0);
+      const speed = Math.max(0, Number(settings.windSpeed) || 0) * .514444;
+      state.wind = { x: Math.sin(radiansDirection) * speed, y: 0, z: Math.cos(radiansDirection) * speed };
+      state.turbulence = Math.max(0, Number(settings.turbulence) || 0);
+    }
     const clouds = clamp(Number(settings.cloudCover) || 0, 0, 100);
     const veil = $("cloudVeil");
     if (veil) veil.style.opacity = String(clouds / 100 * .72);
