@@ -15,6 +15,16 @@ import {
  createFlightRecorder, recordFlightTelemetry, addFlightRecorderEvent,
  buildFlightRecorderCsv, buildFlightRecorderTrackGeoJson
 } from "../flight-sim-air-ops.mjs";
+import {
+  shortestHeadingError,
+  calculateAutopilotTargets,
+  buildAircraftChecklist,
+  calculateRunwayApproachGuidance,
+  createFlightSessionSnapshot,
+  validateFlightSessionSnapshot,
+  writeFlightSessionSlot,
+  readFlightSessionSlot
+} from "../flight-sim-avionics.mjs";
 
 const config = {
  stallSpeed:22,criticalAoA:.28,wingArea:14.9,aspectRatio:6.9,
@@ -1089,4 +1099,71 @@ test("flight recorder samples at a bounded rate, trims history and exports CSV",
  assert.equal(track.features.length,1);
  assert.equal(track.features[0].geometry.type,"LineString");
  assert.ok(track.features[0].geometry.coordinates.length<=21);
+});
+
+
+
+test("Parts 20-23 calculate bounded autopilot heading and altitude hold targets",()=>{
+ assert.equal(shortestHeadingError(10,350),20);
+ assert.equal(shortestHeadingError(350,10),-20);
+ const airborne=calculateAutopilotTargets({
+  onGround:false,heading:350*Math.PI/180,altitude:1200,verticalSpeed:0,bank:0
+ },{enabled:true,headingHold:true,altitudeHold:true,headingTargetDeg:10,altitudeTargetM:1400});
+ assert.equal(airborne.active,true);
+ assert.ok(airborne.targetRoll>0&&airborne.targetRoll<=.28);
+ assert.ok(airborne.targetPitch>0&&airborne.targetPitch<=.18);
+ assert.equal(airborne.headingErrorDeg,20);
+ assert.equal(airborne.altitudeErrorM,200);
+ const parked=calculateAutopilotTargets({onGround:true,heading:0,altitude:100},{enabled:true,headingHold:true,altitudeHold:true,headingTargetDeg:90,altitudeTargetM:500});
+ assert.equal(parked.active,false);
+ assert.equal(parked.targetRoll,null);
+});
+
+test("aircraft checklist reflects current switch and system state",()=>{
+ const checklist=buildAircraftChecklist({
+  onGround:true,parkingBrake:true,gearDown:true,flaps:0,fuelRemaining:80,
+  fuelValve:true,batteryOn:true,masterOn:true,magnetos:2,engineRunning:false,navLights:false
+ });
+ assert.ok(checklist.every(item=>["complete","review","optional"].includes(item.status)));
+ assert.equal(checklist.find(item=>item.id==="parking-brake").checked,true);
+ assert.equal(checklist.find(item=>item.id==="fuel").checked,true);
+ assert.equal(checklist.find(item=>item.id==="battery").checked,true);
+ assert.equal(checklist.find(item=>item.id==="engine").checked,false);
+});
+
+test("runway approach guidance derives centreline, threshold distance and PAPI state",()=>{
+ const runway={latitude:0,longitude:0,headingDeg:0,elevationM:0};
+ const onCentreline=calculateRunwayApproachGuidance({latitude:-.02,longitude:0},runway,580);
+ assert.ok(Math.abs(onCentreline.distanceToThresholdNm-1.2)<.04);
+ assert.ok(Math.abs(onCentreline.crossTrackNm)<.01);
+ assert.equal(onCentreline.onExtendedCentreline,true);
+ assert.equal(onCentreline.status,"APPROACH");
+ assert.equal(onCentreline.papi,"2 WHITE / 2 RED · ON PATH");
+ const rightOfCentreline=calculateRunwayApproachGuidance({latitude:-.02,longitude:.002},runway,580);
+ assert.ok(rightOfCentreline.crossTrackNm>0);
+ assert.equal(rightOfCentreline.status,"ALIGN WITH RUNWAY");
+ const past=calculateRunwayApproachGuidance({latitude:.01,longitude:0},runway,0);
+ assert.equal(past.status,"PAST THRESHOLD");
+});
+
+test("flight quick slots validate and safely round-trip three local setups",()=>{
+ const state={
+  aircraftType:"cessna152",latitude:51.5,longitude:-.1,altitude:950,heading:Math.PI/2,
+  fuelRemaining:82,gearDown:true,flaps:.5,parkingBrake:true,
+  navLights:true,beaconLights:true,strobeLights:false,landingLights:false
+ };
+ const snapshot=createFlightSessionSnapshot(state,{airportIdent:"EGLL",timestamp:Date.UTC(2026,11,22)});
+ assert.equal(validateFlightSessionSnapshot(snapshot),true);
+ assert.equal(snapshot.airportIdent,"EGLL");
+ assert.equal(snapshot.position.headingDeg,90);
+ assert.equal(validateFlightSessionSnapshot({...snapshot,position:{latitude:99,longitude:0,altitudeM:0,headingDeg:0}}),false);
+ const values=new Map();
+ const storage={
+  getItem:key=>values.has(key)?values.get(key):null,
+  setItem:(key,value)=>values.set(key,String(value))
+ };
+ assert.equal(writeFlightSessionSlot(storage,2,snapshot),true);
+ assert.equal(readFlightSessionSlot(storage,2).aircraftType,"cessna152");
+ assert.equal(readFlightSessionSlot(storage,1),null);
+ assert.equal(writeFlightSessionSlot(storage,4,snapshot),false);
 });
