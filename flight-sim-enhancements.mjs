@@ -302,6 +302,9 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     cameraLookX: 0, cameraLookY: 0, cameraLookZ: -2,
     lookLimit: 68, flightAssist: true, stallAssist: true,
     windSpeed: 0, windDirection: 270, turbulence: 0, cloudCover: 35,
+    cloudType: "mixed", cloudBaseM: 1800, cloudTopM: 5600,
+    precipitationType: "none", precipitationIntensity: 0.45,
+    temperatureC: 15, humidityPct: 50,
     visibility: 70, uiScale: 100
   };
   let settings = { ...defaults };
@@ -349,12 +352,30 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     try { localStorage.setItem("flightSimAdvancedSettings", JSON.stringify(settings)); } catch (_) {}
   }
   function applyWeather() {
+    const direction = Number(settings.windDirection) || 0;
+    const speedKnots = Math.max(0, Number(settings.windSpeed) || 0);
+    const speedMps = speedKnots * .514444;
+    const profile = [
+      { altitudeM: 0, speedMps, directionDeg: direction },
+      { altitudeM: 3000, speedMps: speedMps * 1.12, directionDeg: direction + 8 },
+      { altitudeM: 6000, speedMps: speedMps * 1.24, directionDeg: direction + 18 }
+    ];
+    simulator.environment?.updateAtmosphere({
+      temperatureC: clamp(Number(settings.temperatureC) || 15, -40, 40),
+      humidityPct: clamp(Number(settings.humidityPct) || 50, 0, 100)
+    });
     const environment = simulator.environment?.updateWeather({
-      windSpeedKnots: Math.max(0, Number(settings.windSpeed) || 0),
-      windDirectionDeg: Number(settings.windDirection) || 0,
+      windSpeedKnots: speedKnots,
+      windDirectionDeg: direction,
+      windAltitudeProfile: profile,
       turbulence: Math.max(0, Number(settings.turbulence) || 0),
       cloudCoveragePct: clamp(Number(settings.cloudCover) || 0, 0, 100),
-      visibilityKm: Math.max(.05, Number(settings.visibility) || 70)
+      cloudType: settings.cloudType,
+      cloudBaseM: clamp(Number(settings.cloudBaseM) || 1800, 120, 20000),
+      cloudTopM: clamp(Number(settings.cloudTopM) || 5600, 300, 30000),
+      visibilityKm: Math.max(.05, Number(settings.visibility) || 70),
+      precipitation: settings.precipitationType,
+      weatherIntensity: clamp(Number(settings.precipitationIntensity) || 0, 0, 1)
     });
     if (environment) {
       // The shared environment is authoritative; keep the legacy force-model
@@ -363,14 +384,17 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       state.turbulence = environment.turbulence;
       state.environment = environment;
     } else {
-      const radiansDirection = radians(Number(settings.windDirection) || 0);
-      const speed = Math.max(0, Number(settings.windSpeed) || 0) * .514444;
-      state.wind = { x: Math.sin(radiansDirection) * speed, y: 0, z: Math.cos(radiansDirection) * speed };
+      const radiansDirection = radians(direction);
+      state.wind = { x: Math.sin(radiansDirection) * speedMps, y: 0, z: Math.cos(radiansDirection) * speedMps };
       state.turbulence = Math.max(0, Number(settings.turbulence) || 0);
     }
+    const quality = document.querySelector('input[name="quality"]:checked')?.value || "saver";
+    simulator.setWeatherOptions?.({
+      quality,
+      cloudsEnabled: $("cloudToggle")?.checked !== false,
+      precipitationEnabled: true
+    });
     const clouds = clamp(Number(settings.cloudCover) || 0, 0, 100);
-    const veil = $("cloudVeil");
-    if (veil) veil.style.opacity = String(clouds / 100 * .72);
     try {
       if (map.setFog) map.setFog({
         color: clouds > 70 ? "#aabac2" : "#c4d8e2",
@@ -378,6 +402,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
         range: [1, Math.max(2, Number(settings.visibility) / 7)]
       });
     } catch (_) {}
+    map.triggerRepaint();
   }
   function applySettings() {
     state.cameraZoom = clamp(Number(settings.chaseZoom) || defaults.chaseZoom, 8.5, map.getMaxZoom());
@@ -573,13 +598,26 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       field(root, "Look sensitivity", "lookSensitivity", .03, .6, .01, "");
       field(root, "Maximum look angle", "lookLimit", 20, 88, 1, "°");
     } else if (tab === "weather") {
-      field(root, "Wind speed", "windSpeed", 0, 40, 1, " kt");
+      field(root, "Wind speed at surface", "windSpeed", 0, 40, 1, " kt");
       field(root, "Wind direction", "windDirection", 0, 359, 1, "°");
       field(root, "Turbulence", "turbulence", 0, 1, .05, "");
       field(root, "Cloud coverage", "cloudCover", 0, 100, 1, "%");
-      field(root, "Visibility", "visibility", 5, 100, 1, " km");
+      selectField(root, "Cloud formation", "cloudType", [
+        ["mixed","Mixed formations"],["cirrus","Cirrus"],["cumulus","Cumulus"],
+        ["stratocumulus","Stratocumulus"],["stratus","Stratus"],
+        ["altostratus","Altostratus"],["cumulonimbus","Towering cumulonimbus"]
+      ]);
+      field(root, "Cloud base", "cloudBaseM", 300, 6000, 100, " m");
+      field(root, "Cloud top", "cloudTopM", 800, 14000, 100, " m");
+      selectField(root, "Precipitation", "precipitationType", [
+        ["none","None"],["auto","Auto · temperature-based"],["rain","Rain"],["snow","Snow"],["mixed","Rain and snow"]
+      ]);
+      field(root, "Precipitation intensity", "precipitationIntensity", 0, 1, .05, "");
+      field(root, "Air temperature", "temperatureC", -30, 40, 1, " °C");
+      field(root, "Relative humidity", "humidityPct", 0, 100, 1, "%");
+      field(root, "Visibility", "visibility", 1, 100, 1, " km");
       const note = document.createElement("p");
-      note.textContent = "Wind and turbulence feed the aerodynamic model. Cloud coverage changes the atmospheric veil and map fog.";
+      note.textContent = "The wind profile includes gentle simulated directional shear with altitude. Cloud forms are geographical and move with the wind; auto precipitation selects snow at 1 °C or below, otherwise rain.";
       root.appendChild(note);
     } else {
       field(root, "Interface scale", "uiScale", 80, 130, 5, "%");
