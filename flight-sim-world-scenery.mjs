@@ -194,6 +194,194 @@ export function parseOsmWaterElements(elements, options = {}) {
   };
 }
 
+
+function offsetSurfacePath(coords, widthMetres, latitude) {
+  const latScale = 111320;
+  const lonScale = 111320 * Math.max(0.12, Math.cos(radians(latitude)));
+  const points = coords.map(([lon, lat]) => ({ x: lon * lonScale, y: lat * latScale }));
+  const left = [], right = [];
+  for (let i = 0; i < points.length; i++) {
+    const before = points[Math.max(0, i - 1)];
+    const after = points[Math.min(points.length - 1, i + 1)];
+    let dx = after.x - before.x, dy = after.y - before.y;
+    const length = Math.hypot(dx, dy) || 1;
+    dx /= length; dy /= length;
+    const ox = -dy * widthMetres * 0.5, oy = dx * widthMetres * 0.5;
+    left.push([(points[i].x + ox) / lonScale, (points[i].y + oy) / latScale]);
+    right.push([(points[i].x - ox) / lonScale, (points[i].y - oy) / latScale]);
+  }
+  const ring = left.concat(right.reverse());
+  ring.push(ring[0]);
+  return ring;
+}
+
+function approximateCentreline(coords, latitude) {
+  const latScale = 111320, lonScale = 111320 * Math.max(0.12, Math.cos(radians(latitude)));
+  const points = coords.slice(0, -1).map(([lon, lat]) => ({ x: lon * lonScale, y: lat * latScale }));
+  if (points.length < 3) return coords;
+  const mx = points.reduce((sum, point) => sum + point.x, 0) / points.length;
+  const my = points.reduce((sum, point) => sum + point.y, 0) / points.length;
+  let xx = 0, yy = 0, xy = 0;
+  for (const point of points) {
+    const x = point.x - mx, y = point.y - my;
+    xx += x * x; yy += y * y; xy += x * y;
+  }
+  const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
+  const ux = Math.cos(angle), uy = Math.sin(angle);
+  const along = points.map(point => (point.x - mx) * ux + (point.y - my) * uy);
+  const across = points.map(point => -(point.x - mx) * uy + (point.y - my) * ux);
+  const low = Math.min(...along), high = Math.max(...along);
+  const mid = (Math.min(...across) + Math.max(...across)) * 0.5;
+  return [
+    [mx + (ux * low - uy * mid), my + (uy * low + ux * mid)],
+    [mx + (ux * high - uy * mid), my + (uy * high + ux * mid)]
+  ].map(([x, y]) => [x / lonScale, y / latScale]);
+}
+
+export function parseOsmAirportElements(elements, options = {}) {
+  const centreLat = clamp(finite(options.centreLat), -89.9, 89.9);
+  const centreLon = clamp(finite(options.centreLon), -180, 180);
+  const radiusMetres = clamp(finite(options.radiusMetres, 5200), 500, 10000);
+  const maxFeatures = Math.round(clamp(finite(options.maxFeatures, 400), 50, 1600));
+  const surfaces = [], centres = [], buildings = [], stands = [], thresholds = [], holding = [], bridges = [];
+  const inside = (latitude, longitude) =>
+    approximateDistanceMetres(latitude, longitude, centreLat, centreLon) <= radiusMetres;
+
+  for (const element of elements || []) {
+    const tags = element?.tags || {};
+    if (element?.type === "node" && Number.isFinite(Number(element.lat)) && Number.isFinite(Number(element.lon))) {
+      const latitude = Number(element.lat), longitude = Number(element.lon);
+      if (!inside(latitude, longitude)) continue;
+      if (["parking_position", "aircraft_stand", "gate"].includes(tags.aeroway)) {
+        stands.push({
+          type: "Feature",
+          properties: {
+            id: String(element.id ?? stands.length),
+            kind: tags.aeroway,
+            ref: String(tags.ref || tags.name || "").slice(0, 12)
+          },
+          geometry: { type: "Point", coordinates: [longitude, latitude] }
+        });
+      } else if (tags.aeroway === "holding_position") {
+        holding.push({
+          type: "Feature",
+          properties: { id: String(element.id ?? holding.length), ref: String(tags.ref || "").slice(0, 12) },
+          geometry: { type: "Point", coordinates: [longitude, latitude] }
+        });
+      }
+      continue;
+    }
+
+    if (element?.type !== "way") continue;
+    const coords = readGeometry(element);
+    if (!coords) continue;
+    const firstPoint = coords[Math.floor(coords.length / 2)];
+    if (!inside(firstPoint[1], firstPoint[0])) continue;
+    const aeroway = String(tags.aeroway || "");
+
+    if (["runway", "taxiway", "apron", "helipad", "parking_position"].includes(aeroway)) {
+      const rawWidth = parseMetres(tags.width);
+      const defaultWidth = aeroway === "runway" ? 42 : aeroway === "taxiway" ? 18 : 0;
+      const width = clamp(Number.isFinite(rawWidth) && rawWidth > 0 ? rawWidth : defaultWidth,
+        aeroway === "runway" ? 18 : 5, aeroway === "runway" ? 100 : 80);
+      const closed = isClosedRing(coords);
+      let ring = null;
+      let centreline = null;
+      if (aeroway === "runway" || aeroway === "taxiway") {
+        if (closed) {
+          ring = coords;
+          centreline = approximateCentreline(coords, centreLat);
+        } else {
+          ring = offsetSurfacePath(coords, width, centreLat);
+          centreline = coords;
+        }
+      } else if (closed) {
+        ring = coords;
+      }
+
+      const feature = {
+        type: "Feature",
+        properties: {
+          id: String(element.id ?? surfaces.length),
+          kind: aeroway,
+          ref: String(tags.ref || tags.name || "").slice(0, 16),
+          surface: String(tags.surface || (aeroway === "helipad" ? "concrete" : "asphalt")).toLowerCase(),
+          width
+        },
+        geometry: { type: "Polygon", coordinates: [ring || coords] }
+      };
+      if (ring) surfaces.push(feature);
+      if (centreline) {
+        centres.push({
+          type: "Feature",
+          properties: { id: String(element.id ?? centres.length), kind: aeroway, ref: feature.properties.ref },
+          geometry: { type: "LineString", coordinates: centreline }
+        });
+        if (aeroway === "runway") {
+          const ends = [centreline[0], centreline[centreline.length - 1]];
+          ends.forEach((point, index) => thresholds.push({
+            type: "Feature",
+            properties: {
+              id: String(element.id ?? thresholds.length) + "-" + index,
+              kind: index === 0 ? "threshold" : "runway_end",
+              ref: feature.properties.ref
+            },
+            geometry: { type: "Point", coordinates: point }
+          }));
+        }
+      }
+      continue;
+    }
+
+    if (aeroway === "jet_bridge" && coords.length >= 2) {
+      bridges.push({
+        type: "Feature",
+        properties: { id: String(element.id ?? bridges.length), kind: "jet_bridge" },
+        geometry: { type: "LineString", coordinates: coords }
+      });
+      continue;
+    }
+
+    const buildingTag = String(tags.building || "").toLowerCase();
+    const amenity = String(tags.amenity || "").toLowerCase();
+    const kind = buildingTag === "hangar" ? "hangar"
+      : buildingTag === "terminal" || amenity === "terminal" ? "terminal"
+      : buildingTag === "control_tower" || tags.aeroway === "control_tower" ? "tower"
+      : tags.aeroway === "fire_station" || amenity === "fire_station" ? "fire_station"
+      : ["cargo", "warehouse", "industrial"].includes(buildingTag) ? "cargo"
+      : ["operations", "service"].includes(buildingTag) || amenity === "administrative" ? "operations"
+      : null;
+    if (kind && isClosedRing(coords)) {
+      const explicit = parseMetres(tags.height);
+      const levels = clamp(finite(tags["building:levels"], 1), 1, 12);
+      const defaultHeight = kind === "tower" ? 32 : kind === "terminal" ? 10 : kind === "hangar" ? 8 : 6;
+      buildings.push({
+        type: "Feature",
+        properties: {
+          id: String(element.id ?? buildings.length),
+          kind,
+          name: String(tags.name || "").slice(0, 64),
+          ref: String(tags.ref || "").slice(0, 12),
+          height: clamp(Number.isFinite(explicit) ? explicit : Math.max(defaultHeight, levels * 3.4), 4, 80),
+          levels
+        },
+        geometry: { type: "Polygon", coordinates: [coords] }
+      });
+    }
+  }
+
+  const cap = list => list.slice(0, maxFeatures);
+  return {
+    surfaces: { type: "FeatureCollection", features: cap(surfaces) },
+    centres: { type: "FeatureCollection", features: cap(centres) },
+    buildings: { type: "FeatureCollection", features: cap(buildings) },
+    stands: { type: "FeatureCollection", features: cap(stands) },
+    thresholds: { type: "FeatureCollection", features: cap(thresholds) },
+    holding: { type: "FeatureCollection", features: cap(holding) },
+    bridges: { type: "FeatureCollection", features: cap(bridges) }
+  };
+}
+
 const VEHICLE_TYPES = [
   { kind: "baggage", label: "BAG", speed: 2.4 },
   { kind: "bus", label: "BUS", speed: 3.2 },
