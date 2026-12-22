@@ -60,6 +60,8 @@ export function installFlightSimulator(map,maplibregl){
     worldBuildingCount:0,airportServiceRoadCount:0,airportVehicleCount:0,
     airportBuildingsLoaded:false,terrainSnowlineM:Infinity,terrainSnowCellCount:0,
     snowAccumulationM:0,airportVehicles:[],sceneryOptions:{buildingsEnabled:true},
+    lastTerrainProjection:null,terrainProjectionGraceUntil:0,
+    lastValidTerrainElevation:null,lastValidTerrainLocation:null,terrainZeroFallbackCount:0,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const environment = createFlightEnvironment({
@@ -119,9 +121,32 @@ export function installFlightSimulator(map,maplibregl){
     return sampleRunwayElevation(runway,east,north);
   }
   function groundHeightAt(lon,lat){
+    const projection=map.getProjection?.()?.type||"mercator";
+    const now=performance.now();
+    if(projection!==state.lastTerrainProjection){
+      state.lastTerrainProjection=projection;
+      // MapLibre can briefly report a zero-height parent tile while swapping
+      // DEM coverage between Globe and Mercator. Preserve the last valid
+      // aircraft-area elevation for a short handoff window at the same place.
+      state.terrainProjectionGraceUntil=now+4500;
+    }
     try{
       const height=map.queryTerrainElevation([lon,lat],{exaggerated:true});
-      if(Number.isFinite(height))return height;
+      if(Number.isFinite(height)){
+        const previous=state.lastValidTerrainLocation;
+        if(height<=.01&&Number(state.lastValidTerrainElevation)>10&&previous&&
+          now<state.terrainProjectionGraceUntil){
+          const north=(lat-previous.latitude)*111320;
+          const east=(lon-previous.longitude)*111320*Math.max(.12,Math.cos(radians(lat)));
+          if(Math.hypot(east,north)<600){
+            state.terrainZeroFallbackCount++;
+            return NaN;
+          }
+        }
+        state.lastValidTerrainElevation=height;
+        state.lastValidTerrainLocation={longitude:lon,latitude:lat};
+        return height;
+      }
     }catch(_){}
     return NaN;
   }
