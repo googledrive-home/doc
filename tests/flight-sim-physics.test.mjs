@@ -4,6 +4,9 @@ import { readFile } from "node:fs/promises";
 import { computeAircraftForces, integrateAircraftState, getAircraftAxes } from "../games/open-world/flight-physics.mjs";
 import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum, resolveTerrainPenetration, createTricycleContactPoints, createCessna152ContactGeometry } from "../games/open-world/flight-ground.mjs";
 import { createWorldFollowCameraOptions } from "../games/open-world/camera-rig.mjs";
+import { createFlightEnvironment } from "../flight-sim-environment.mjs";
+import { getWindAtAltitude, calculateCloudExposure, stepPrecipitationParticle } from "../flight-sim-weather-renderer.mjs";
+import { calculateStormEffects, calculateFogState, calculateSolarLighting, calculateThunderDelay, SOLAR_LIGHTING_PROFILES } from "../flight-sim-atmosphere.mjs";
 import { airbusA380Spec } from "../flight-aircraft-specs.mjs";
 
 const config = {
@@ -625,4 +628,231 @@ test("A380 loader neutralizes saturated blue FBX material tints",async()=>{
  assert.match(model,/const stronglyBlue=materials\.some/);
  assert.match(model,/next\.color\?\.setHex\(0xffffff\)/);
  assert.match(model,/next\.color\?\.setHex\(0x929b9c\)/);
+});
+
+
+test("shared flight environment follows location and derives local solar time and seasons",()=>{
+ const environment=createFlightEnvironment({
+  latitude:51.5,longitude:-0.1276,timestamp:Date.UTC(2026,5,21,12),timeMode:"manual"
+ });
+ const london=environment.getCurrentEnvironment();
+ assert.equal(london.worldDate,"2026-06-21");
+ assert.match(london.timeZone,/local mean solar time/);
+ assert.ok(Number.isFinite(london.sun.altitude));
+ assert.ok(Number.isFinite(london.sun.azimuth));
+ assert.ok(Number.isFinite(london.moon.altitude));
+ assert.ok(Number.isFinite(london.moon.illumination));
+ const sydney=environment.updateLocation({latitude:-33.86,longitude:151.2,altitudeM:58});
+ assert.equal(sydney.season,"winter");
+ assert.equal(sydney.latitude,-33.86);
+ assert.equal(sydney.altitudeM,58);
+ assert.equal(sydney.timeZoneOffsetMinutes,605);
+});
+
+test("shared weather state keeps the legacy aircraft wind vector in sync",()=>{
+ const environment=createFlightEnvironment({timestamp:Date.UTC(2026,0,1),timeMode:"manual"});
+ const weather=environment.updateWeather({
+  windSpeedKnots:20,windDirectionDeg:270,turbulence:.4,
+  cloudCoveragePct:82,visibilityKm:5
+ });
+ assert.ok(Math.abs(weather.windSpeedMps-20*.514444)<1e-9);
+ assert.ok(Math.abs(weather.windVector.x+20*.514444)<1e-8);
+ assert.ok(Math.abs(weather.windVector.z)<1e-8);
+ assert.equal(weather.turbulence,.4);
+ assert.equal(weather.cloudCoveragePct,82);
+ assert.equal(weather.visibilityKm,5);
+ assert.equal(weather.windAltitudeProfile.length,3);
+});
+
+test("manual world time supports pause and accelerated progression",()=>{
+ const start=Date.UTC(2026,0,1,0,0,0);
+ const environment=createFlightEnvironment({timestamp:start,timeMode:"manual"});
+ environment.updateTime({timestamp:start,mode:"manual",paused:true,timeScale:30});
+ assert.equal(environment.advanceTime(10).timestamp,start);
+ environment.updateTime({paused:false,timeScale:30});
+ assert.equal(environment.advanceTime(10).timestamp,start+300000);
+});
+
+test("environment snapshots cannot mutate the authoritative internal state",()=>{
+ const environment=createFlightEnvironment({latitude:12,longitude:34});
+ const snapshot=environment.getCurrentEnvironment();
+ snapshot.windVector.x=999;
+ snapshot.sun.altitude=999;
+ snapshot.windAltitudeProfile[0].speedMps=999;
+ const fresh=environment.getCurrentEnvironment();
+ assert.notEqual(fresh.windVector.x,999);
+ assert.notEqual(fresh.sun.altitude,999);
+ assert.notEqual(fresh.windAltitudeProfile[0].speedMps,999);
+});
+
+
+test("weather renderer interpolates altitude wind with directional shear",()=>{
+ const profile=[
+  {altitudeM:0,speedMps:4,directionDeg:350},
+  {altitudeM:3000,speedMps:12,directionDeg:10}
+ ];
+ const low=getWindAtAltitude(profile,0);
+ const middle=getWindAtAltitude(profile,1500);
+ const high=getWindAtAltitude(profile,6000);
+ assert.ok(low.x<0,"a 350 degree flow vector has a small westward component");
+ assert.ok(low.z>3.9);
+ assert.ok(middle.x>0,"the faster upper wind turns the interpolated flow smoothly through north");
+ assert.ok(middle.z>0);
+ assert.ok(high.x>0);
+ assert.ok(high.z>11);
+});
+
+test("cloud immersion is local to the cloud volume and responds to altitude",()=>{
+ const cloud={latitude:50,longitude:-1,baseM:1800,topM:4200,radiusM:1000};
+ assert.ok(calculateCloudExposure([cloud],50,-1,2600)>.95);
+ assert.equal(calculateCloudExposure([cloud],50,-1,9000),0);
+ assert.equal(calculateCloudExposure([cloud],50.2,-1,2600),0);
+ const nearEdge=calculateCloudExposure([cloud],50,-0.99,2600);
+ assert.ok(nearEdge>=0 && nearEdge<1);
+});
+
+test("rain and snow particles fall at different rates and receive wind drift",()=>{
+ const rain={x:0,y:120,z:0,fallSpeed:55,phase:0};
+ const snow={x:0,y:120,z:0,fallSpeed:4,phase:0};
+ stepPrecipitationParticle(rain,.1,{x:10,z:0},"rain",.4);
+ stepPrecipitationParticle(snow,.1,{x:10,z:0},"snow",.4);
+ assert.equal(rain.y,114.5);
+ assert.equal(snow.y,119.6);
+ assert.equal(rain.x,1);
+ assert.ok(Math.abs(snow.x-(1 + Math.sin(119.6 * .012) * 1.8 * .1))<1e-12);
+});
+
+test("precipitation particles recycle inside a bounded local volume",()=>{
+ const particle={x:0,y:2,z:0,fallSpeed:55,phase:0};
+ const result=stepPrecipitationParticle(particle,.1,{x:0,z:0},"rain",.5);
+ assert.equal(result.respawned,true);
+ assert.ok(particle.y>=160 && particle.y<=340);
+ assert.ok(Math.abs(particle.x)<=850);
+ assert.ok(Math.abs(particle.z)<=850);
+});
+
+test("automatic precipitation follows temperature and cloud type is shared",()=>{
+ const environment=createFlightEnvironment({timestamp:Date.UTC(2026,0,1),timeMode:"manual"});
+ const warm=environment.updateWeather({
+  precipitation:"auto",weatherIntensity:.65,cloudType:"cumulonimbus"
+ });
+ assert.equal(warm.precipitation,"rain");
+ assert.equal(warm.precipitationMode,"auto");
+ assert.equal(warm.weatherIntensity,.65);
+ assert.equal(warm.cloudType,"cumulonimbus");
+ const cold=environment.updateAtmosphere({temperatureC:-5});
+ assert.equal(cold.precipitation,"snow");
+ const mild=environment.updateAtmosphere({temperatureC:8});
+ assert.equal(mild.precipitation,"rain");
+});
+
+test("browser page exposes in-cloud immersion rather than a screen-fixed cloud sheet",async()=>{
+ const html=await readFile(new URL("../flight-sim.html",import.meta.url),"utf8");
+ const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
+ const enhancements=await readFile(new URL("../flight-sim-enhancements.mjs",import.meta.url),"utf8");
+ assert.match(html,/id="weatherImmersion"/);
+ assert.match(html,/#cloudVeil\{display:none!important\}/);
+ assert.match(runtime,/state\.weatherRenderer\.update/);
+ assert.match(runtime,/state\.cloudExposure/);
+ assert.match(enhancements,/Auto · temperature-based/);
+ assert.match(enhancements,/cumulonimbus/);
+});
+
+test("cloud and precipitation features reuse one renderer and instanced geometry",async()=>{
+ const renderer=await readFile(new URL("../flight-sim-weather-renderer.mjs",import.meta.url),"utf8");
+ const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
+ assert.match(renderer,/new THREE\.InstancedMesh/);
+ assert.match(renderer,/Instanced geographical cloud volumes/);
+ assert.match(renderer,/Instanced rain streaks/);
+ assert.match(renderer,/Instanced snow particles/);
+ assert.doesNotMatch(renderer,/new THREE\.WebGLRenderer/);
+ assert.match(runtime,/createFlightWeatherRenderer\(THREE/);
+ assert.match(runtime,/lastWeatherUpdateAt>=50/);
+});
+
+
+test("thunder delay scales with storm distance and is bounded",()=>{
+ assert.equal(calculateThunderDelay(0),0);
+ assert.equal(calculateThunderDelay(1),2.9);
+ assert.equal(calculateThunderDelay(2),5.8);
+ assert.equal(calculateThunderDelay(10),12);
+ assert.equal(calculateThunderDelay(-2),0);
+});
+
+test("storm cells are geographically deterministic and create local turbulence gusts",()=>{
+ const clear={condition:"clear",cloudType:"cirrus",stormActivityPct:0,windVector:{x:0,z:0}};
+ const quiet=calculateStormEffects(clear,47.4438,-122.3088,2400,Date.UTC(2026,5,21,12));
+ assert.equal(quiet.intensity,0);
+ const storm={
+  condition:"thunderstorm",cloudType:"cumulonimbus",stormActivityPct:100,
+  windVector:{x:8,z:14}
+ };
+ const first=calculateStormEffects(storm,47.4438,-122.3088,2400,Date.UTC(2026,5,21,12));
+ const repeated=calculateStormEffects(storm,47.4438,-122.3088,2400,Date.UTC(2026,5,21,12));
+ assert.ok(first.intensity>0.05);
+ assert.ok(first.turbulence>0);
+ assert.deepEqual(first,repeated);
+ for(const component of Object.values(first.gust))assert.ok(Number.isFinite(component));
+ assert.ok(Number.isFinite(first.distanceKm));
+});
+
+test("fog combines humidity, visibility, altitude and local terrain exposure",()=>{
+ const damp={
+  humidityPct:98,temperatureC:5,visibilityKm:70,precipitation:"none",
+  sun:{altitude:-5}
+ };
+ const valley=calculateFogState(damp,{altitudeAGL:20,terrainTrap:.95,cloudExposure:0});
+ assert.ok(valley.amount>.65);
+ assert.ok(valley.effectiveVisibilityKm<70);
+ const dry={...damp,humidityPct:25,visibilityKm:70};
+ const summit=calculateFogState(dry,{altitudeAGL:1800,terrainTrap:0,cloudExposure:0});
+ assert.ok(summit.amount<.05);
+ const lowVisibility=calculateFogState({...dry,visibilityKm:2},{altitudeAGL:800,terrainTrap:0,cloudExposure:0});
+ assert.ok(lowVisibility.amount>0.5);
+});
+
+test("solar lighting distinguishes full daylight, twilight and night",()=>{
+ assert.ok(Object.keys(SOLAR_LIGHTING_PROFILES).length>=10);
+ const day=calculateSolarLighting({
+  sun:{altitude:55,azimuth:180,hourAngle:0,elevationFactor:.8},
+  moon:{altitude:-20,illumination:.2},cloudCoveragePct:10,humidityPct:35,
+  visibilityKm:70,season:"summer",altitudeM:0
+ });
+ const night=calculateSolarLighting({
+  sun:{altitude:-18,azimuth:20,hourAngle:120,elevationFactor:0},
+  moon:{altitude:35,illumination:.9},cloudCoveragePct:5,humidityPct:35,
+  visibilityKm:70,season:"winter",altitudeM:0
+ });
+ assert.equal(day.profile,"clear-day");
+ assert.equal(night.profile,"deep-night");
+ assert.ok(day.dayFactor>.95);
+ assert.ok(day.sunIntensity>night.sunIntensity);
+ assert.ok(night.nightFactor>.95);
+ assert.ok(night.starOpacity>.7);
+ assert.ok(night.moonIntensity>0);
+ assert.ok(night.airportLightOpacity>.9);
+ assert.ok(Number.isFinite(day.sunDirection.x+day.sunDirection.y+day.sunDirection.z));
+});
+
+test("Parts 5–9 are integrated into the existing flight simulation rather than a second renderer",async()=>{
+ const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
+ const enhancements=await readFile(new URL("../flight-sim-enhancements.mjs",import.meta.url),"utf8");
+ const atmosphere=await readFile(new URL("../flight-sim-atmosphere.mjs",import.meta.url),"utf8");
+ assert.match(runtime,/calculateStormEffects/);
+ assert.match(runtime,/state\.stormEffects\?\.gust/);
+ assert.match(runtime,/calculateFogState/);
+ assert.match(runtime,/map\.queryTerrainElevation/);
+ assert.match(runtime,/createFlightSkyEffects/);
+ assert.match(runtime,/setWorldTime/);
+ assert.match(runtime,/aerodrome-night-runway-edge/);
+ assert.match(runtime,/aerodrome-night-taxiway-edge/);
+ assert.match(runtime,/aerodrome-night-terminal-glow/);
+ assert.match(runtime,/new THREE\.WebGLRenderer\(\{canvas:map\.getCanvas\(\),context:gl/);
+ assert.match(enhancements,/data-tab="world"/);
+ assert.match(enhancements,/Thunderstorm activity/);
+ assert.match(enhancements,/Manual date\/time \(UTC\)/);
+ assert.match(enhancements,/Pause manual simulation time/);
+ assert.match(atmosphere,/Low-cost night stars/);
+ assert.match(atmosphere,/Reusable lightning bolt/);
+ assert.match(atmosphere,/playThunder/);
 });
