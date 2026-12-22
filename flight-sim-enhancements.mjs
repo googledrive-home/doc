@@ -808,10 +808,15 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       radioMessages.unshift(message);
       if (radioMessages.length > 5) radioMessages.length = 5;
       addFlightRecorderEvent(flightRecorder, message, now);
-      renderRadioFeed();
+      if (!opsPanel.hidden) renderRadioFeed();
     }
 
     if (flightRecorderActive) recordFlightTelemetry(flightRecorder, state, now);
+    if (recorderTrackVisible && now - recorderTrackUpdatedAt >= 5000) updateRecorderTrack();
+    // The OPS panel is a secondary tool window. Do not rebuild its checklist,
+    // status nodes or local-storage labels while it is hidden; the 1 Hz
+    // recorder and the map traffic model continue independently.
+    if (opsPanel.hidden) return;
     const trafficNode = $("flightOpsTraffic");
     if (trafficNode) trafficNode.textContent = trafficFleet.length +
       " nearby aircraft · local generated traffic";
@@ -829,7 +834,6 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (selectedAirport && !activeApproachRunway) refreshApproachRunways();
     updateApproachGuidance();
     updateQuickSlotStatus();
-    if (recorderTrackVisible && now - recorderTrackUpdatedAt >= 5000) updateRecorderTrack();
   }
 
   function setupAirOpsPanel() {
