@@ -59,7 +59,7 @@ export function installFlightSimulator(map,maplibregl){
     lastAppliedFogAmount:-1,lastAppliedFogRange:-1,lastAppliedNightLighting:-1,
     worldBuildingCount:0,airportServiceRoadCount:0,airportVehicleCount:0,
     airportBuildingsLoaded:false,terrainSnowlineM:Infinity,terrainSnowCellCount:0,
-    airportVehicles:[],sceneryOptions:{buildingsEnabled:true},
+    snowAccumulationM:0,airportVehicles:[],sceneryOptions:{buildingsEnabled:true},
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const environment = createFlightEnvironment({
@@ -410,6 +410,61 @@ export function installFlightSimulator(map,maplibregl){
       holding:result.holding.features,
       bridges:result.bridges.features
     };
+  }
+
+  function updateTerrainSnowCover(now=performance.now()){
+    if(!map.isStyleLoaded()||!map.getSource("terrain-snow-cover"))return;
+    if(now-lastTerrainSnowUpdateAt<30000)return;
+    const delta=lastTerrainSnowUpdateAt?clamp((now-lastTerrainSnowUpdateAt)/1000,0,120):30;
+    lastTerrainSnowUpdateAt=now;
+    const world=state.environment||environment.getCurrentEnvironment();
+    const temperature=Number.isFinite(Number(world.temperatureC))?Number(world.temperatureC):12;
+    const snowing=world.precipitation==="snow"&&Number(world.weatherIntensity)>.04;
+    if(snowing&&temperature<=1){
+      state.snowAccumulationM=clamp(state.snowAccumulationM+delta*(Number(world.weatherIntensity)||0)*.000012,0,1.2);
+    }else if(temperature>1){
+      state.snowAccumulationM=Math.max(0,state.snowAccumulationM-delta*(temperature-1)*.0000015);
+    }
+    if(map.getZoom()<4.6){
+      state.terrainSnowCellCount=0;
+      state.terrainSnowlineM=Infinity;
+      map.getSource("terrain-snow-cover")?.setData({type:"FeatureCollection",features:[]});
+      return;
+    }
+    const season=String(world.season||"spring").toLowerCase();
+    const seasonOffset=season==="winter"?-1050:season==="spring"?-350:season==="autumn"?-180:520;
+    const latitudeFactor=Math.min(1200,Math.abs(state.latitude)*16);
+    const snowline=clamp(3800-latitudeFactor-temperature*48+seasonOffset-state.snowAccumulationM*260,150,7000);
+    state.terrainSnowlineM=snowline;
+    const features=[];
+    const spacing=850,half=310;
+    const cosine=Math.max(.15,Math.cos(radians(state.latitude)));
+    const latStep=spacing/111320;
+    const lonStep=spacing/(111320*cosine);
+    const latHalf=half/111320;
+    const lonHalf=half/(111320*cosine);
+    const seasonCoverage=season==="winter"?1:season==="spring"?.68:season==="autumn"?.48:.25;
+    for(let row=-3;row<=3;row++){
+      for(let col=-3;col<=3;col++){
+        const latitude=clamp(state.latitude+row*latStep,-89.8,89.8);
+        const longitude=((state.longitude+col*lonStep+540)%360)-180;
+        let elevation=NaN;
+        try{elevation=map.queryTerrainElevation([longitude,latitude],{exaggerated:false});}catch(_){}
+        if(!Number.isFinite(elevation)||elevation<snowline)continue;
+        const coverage=clamp(seasonCoverage*(.36+(elevation-snowline)/1800*.56+state.snowAccumulationM*.25),0,1);
+        const noise=(Math.sin((row+31)*127.1+(col+19)*311.7)*43758.5453)%1;
+        if(Math.abs(noise)>coverage)continue;
+        const west=longitude-lonHalf,east=longitude+lonHalf;
+        const south=latitude-latHalf,north=latitude+latHalf;
+        features.push({
+          type:"Feature",
+          properties:{kind:"snow",elevationM:Math.round(elevation),snowlineM:Math.round(snowline)},
+          geometry:{type:"Polygon",coordinates:[[[west,south],[east,south],[east,north],[west,north],[west,south]]]}
+        });
+      }
+    }
+    state.terrainSnowCellCount=features.length;
+    map.getSource("terrain-snow-cover")?.setData({type:"FeatureCollection",features});
   }
 
   async function loadNearbyAirportSurfaces(force=false){
@@ -1584,6 +1639,16 @@ export function installFlightSimulator(map,maplibregl){
       }
       lastWeatherUpdateAt=now;
     }
+    if(now-lastAirportVehicleUpdateAt>=500){
+      const deltaSeconds=lastAirportVehicleUpdateAt?Math.min(1,(now-lastAirportVehicleUpdateAt)/1000):.5;
+      if(state.airportVehicles.length){
+        map.getSource("airport-service-vehicles")?.setData(
+          stepAirportVehicles(state.airportVehicles,deltaSeconds)
+        );
+      }
+      lastAirportVehicleUpdateAt=now;
+    }
+    updateTerrainSnowCover(now);
     // Keep fixed-step physics at 60 Hz, but cap forced map redraws to 40 Hz.
     if(steps>0 && now-lastMapTriggerAt>=1000/30){
       map.triggerRepaint();
@@ -1618,6 +1683,14 @@ export function installFlightSimulator(map,maplibregl){
     getEnvironment:()=>environment.getCurrentEnvironment(),
     setWeatherOptions:options=>{
       state.weatherRenderer?.setOptions(options);
+      map.triggerRepaint();
+    },
+    setSceneryOptions:options=>{
+      Object.assign(state.sceneryOptions,options||{});
+      const visibility=state.sceneryOptions.buildingsEnabled?"visible":"none";
+      if(map.getLayer("world-building-footprints"))map.setLayoutProperty("world-building-footprints","visibility",visibility);
+      if(map.getLayer("world-building-extrusions"))map.setLayoutProperty("world-building-extrusions","visibility",visibility);
+      if(!state.sceneryOptions.buildingsEnabled)map.getSource("world-buildings")?.setData({type:"FeatureCollection",features:[]});
       map.triggerRepaint();
     },
     setWorldTime:patch=>{
