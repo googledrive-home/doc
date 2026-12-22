@@ -4,6 +4,7 @@ import { loadCessna152 } from "./flight-cessna152.mjs";
 import { computeAircraftForces, integrateAircraftState } from "./games/open-world/flight-physics.mjs";
 import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, rotateLandingPoint, reconcileGroundDatum, resolveTerrainPenetration } from "./games/open-world/flight-ground.mjs";
 import { createWorldFollowCameraOptions } from "./games/open-world/camera-rig.mjs";
+import { createFlightEnvironment } from "./flight-sim-environment.mjs";
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const radians=degrees=>degrees*Math.PI/180;
@@ -48,6 +49,10 @@ export function installFlightSimulator(map,maplibregl){
     renderedAircraftNdc:null,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
+  const environment = createFlightEnvironment({
+    latitude: state.latitude, longitude: state.longitude, altitudeM: state.altitude
+  });
+  state.environment = environment.getCurrentEnvironment();
   const keys=new Set();
   const tempQ=new THREE.Quaternion();
   const forward=new THREE.Vector3();
@@ -67,6 +72,7 @@ export function installFlightSimulator(map,maplibregl){
   let mapFollowAt=0;
   let miniMapInstance=null,miniMapMarker=null,aircraftPositionMarker=null,miniMapUpdateAt=0;
   let lastFrame=performance.now();
+  let lastEnvironmentSync=0;
   let lastMapTriggerAt=0;
   let accumulator=0;
   let lastUIUpdate=0;
@@ -1219,6 +1225,16 @@ export function installFlightSimulator(map,maplibregl){
       accumulator-=fixedStep;
       steps++;
     }
+    // Environment calculations are intentionally throttled to 1 Hz: the
+    // flight model stays at 60 Hz without making the older Chromebook do
+    // celestial calculations on every rendered frame.
+    if(now-lastEnvironmentSync>=1000){
+      const environmentDelta=lastEnvironmentSync?Math.max(0,(now-lastEnvironmentSync)/1000):1;
+      environment.advanceTime(environmentDelta);
+      environment.updateLocation({latitude:state.latitude,longitude:state.longitude,altitudeM:state.altitude});
+      state.environment=environment.getCurrentEnvironment();
+      lastEnvironmentSync=now;
+    }
     // Keep fixed-step physics at 60 Hz, but cap forced map redraws to 40 Hz.
     if(steps>0 && now-lastMapTriggerAt>=1000/30){
       map.triggerRepaint();
@@ -1249,6 +1265,8 @@ export function installFlightSimulator(map,maplibregl){
 
   return {
     state,
+    environment,
+    getEnvironment:()=>environment.getCurrentEnvironment(),
     selectAircraft:buildAircraft,
     updateCamera:()=>updateWorldCamera(true),
     getMiniMap:()=>miniMapInstance,
