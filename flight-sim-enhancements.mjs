@@ -700,9 +700,8 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
 
   function onAirOpsStyleLoad() {
     if (disposed) return;
-    ensureTrafficLayers(map);
     if (recorderTrackVisible) ensureRecorderTrackLayer();
-    updateTrafficOverlays();
+    updateTrafficOverlays(true);
     if (recorderTrackVisible) updateRecorderTrack();
   }
 
