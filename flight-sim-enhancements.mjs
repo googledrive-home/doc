@@ -511,10 +511,12 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     lastTrafficOverlayUpdateAt = now;
     const data = createSimulationTrafficGeoJson(trafficFleet);
     miniMap = simulator.getMiniMap?.() || miniMap;
-    const targets = [map];
+    // Keep moving traffic on the existing Radar map only. Repeated GeoJSON
+    // updates on the main world map compete with its terrain/camera render
+    // cycle on low-powered devices; Radar is already a separate lazy map.
+    const targets = [];
     // Let the radar finish its asynchronous airport-register setup before
-    // adding the optional traffic overlay there. This avoids competing style
-    // updates while its airport labels and selection layers are installed.
+    // adding the optional traffic overlay there.
     const radarAirportLayersReady = Boolean(
       miniMap?.getLayer?.("flight-mini-airport-large-labels") &&
       miniMap?.getLayer?.("flight-mini-airport-medium-labels") &&
