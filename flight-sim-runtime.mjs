@@ -1252,9 +1252,9 @@ export function installFlightSimulator(map,maplibregl){
       state.environment=environment.getCurrentEnvironment();
       lastEnvironmentSync=now;
     }
-    // Weather geometry is rebased to the aircraft's geographic position at
-    // 10 Hz. The single MapLibre/Three renderer still draws all 3D effects.
-    if(state.weatherRenderer&&now-lastWeatherUpdateAt>=90){
+    // Weather geometry and particles are updated at a bounded 20 Hz. The
+    // existing MapLibre/Three renderer remains the only WebGL context.
+    if(state.weatherRenderer&&now-lastWeatherUpdateAt>=50){
       const weatherDelta=lastWeatherUpdateAt?Math.min(.2,(now-lastWeatherUpdateAt)/1000):.09;
       const diagnostics=state.weatherRenderer.update({
         environment:state.environment||environment.getCurrentEnvironment(),
