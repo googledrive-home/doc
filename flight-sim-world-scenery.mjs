@@ -45,7 +45,7 @@ function classifyBuilding(tags) {
       tags.historic || tags.tourism === "attraction" || tags.man_made === "monument") return "landmark";
   if (["industrial", "factory", "manufacture"].includes(building) || tags.landuse === "industrial") return "industrial";
   if (["warehouse", "storage_tank", "hangar"].includes(building)) return "industrial";
-  if (["office"].includes(building) || tags.office) return "office";
+  if (["office", "skyscraper", "highrise", "tower"].includes(building) || tags.office) return "office";
   if (["retail", "supermarket", "kiosk"].includes(building) || tags.shop) return "retail";
   if (["hotel", "hostel", "motel", "guest_house"].includes(building) || tags.tourism === "hotel") return "hotel";
   if (["school", "university", "college", "hospital", "civic", "government", "public"].includes(building) ||
@@ -75,7 +75,7 @@ export function parseOsmBuildingElements(elements, options = {}) {
   const centreLat = clamp(finite(options.centreLat), -89.9, 89.9);
   const centreLon = clamp(finite(options.centreLon), -180, 180);
   const radiusMetres = clamp(finite(options.radiusMetres, 5200), 500, 12000);
-  const maxFeatures = Math.round(clamp(finite(options.maxFeatures, 900), 50, 3500));
+  const maxFeatures = Math.round(clamp(finite(options.maxFeatures, 900), 1, 3500));
   const candidates = [];
 
   for (const element of elements || []) {
@@ -93,9 +93,10 @@ export function parseOsmBuildingElements(elements, options = {}) {
     const explicitHeight = parseMetres(tags.height || tags["building:height"]);
     const levels = clamp(finite(tags["building:levels"], 0), 0, 60);
     const kind = classifyBuilding(tags);
-    const defaultHeight = kind === "apartments" ? 18 : kind === "office" ? 16 :
+    const skyscraper = ["skyscraper", "highrise", "tower"].includes(String(tags.building || "").toLowerCase());
+    const defaultHeight = skyscraper ? 84 : kind === "apartments" ? 18 : kind === "office" ? 16 :
       kind === "industrial" ? 8 : kind === "landmark" ? 24 : 7.5;
-    const height = clamp(Number.isFinite(explicitHeight) ? explicitHeight : (levels > 0 ? levels * 3.15 : defaultHeight), 3, 180);
+    const height = clamp(Number.isFinite(explicitHeight) ? explicitHeight : (levels > 0 ? levels * 3.15 : defaultHeight), 3, 420);
     const minHeight = clamp(parseMetres(tags.min_height) || 0, 0, Math.max(0, height - 2));
     const id = String(element.id ?? candidates.length);
     const variant = Math.floor(hashUnit("building:" + id) * 6);
