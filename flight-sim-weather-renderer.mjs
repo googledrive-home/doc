@@ -282,6 +282,7 @@ export function createFlightWeatherRenderer(THREE, initialOptions = {}) {
   let lastLatitude = NaN, lastLongitude = NaN;
   let lastInstanceUpdate = -Infinity;
   let lastParticleUpdate = -Infinity;
+  let particleAccumulator = 0;
   let exposure = 0;
   let renderOriginAltitudeM = 0;
   let disposed = false;
@@ -408,6 +409,7 @@ export function createFlightWeatherRenderer(THREE, initialOptions = {}) {
     const altitudeM = Number(frame.altitudeM) || 0;
     renderOriginAltitudeM = Number.isFinite(frame.originAltitudeM) ? frame.originAltitudeM : altitudeM;
     const dt = clamp(Number(frame.deltaSeconds) || 0, 0, 0.2);
+    particleAccumulator = Math.min(0.2, particleAccumulator + dt);
     const now = Number.isFinite(frame.elapsedSeconds) ? frame.elapsedSeconds : lastInstanceUpdate + dt;
     if (frame.options) setOptions(frame.options);
     if (options.cloudsEnabled) updateCloudField(environment, latitude, longitude);
@@ -437,11 +439,13 @@ export function createFlightWeatherRenderer(THREE, initialOptions = {}) {
     const rainActive = (precipitation === "rain" || precipitation === "mixed") && intensity > 0;
     const snowActive = (precipitation === "snow" || precipitation === "mixed") && intensity > 0;
     const wind = getWindAtAltitude(environment.windAltitudeProfile, altitudeM, environment.windVector || {});
-    if (now - lastParticleUpdate >= 0.09 || lastParticleUpdate === -Infinity) {
+    if (now - lastParticleUpdate >= 0.045 || lastParticleUpdate === -Infinity) {
       rainMaterial.opacity = 0.28 + intensity * 0.28;
       snowMaterial.opacity = 0.48 + intensity * 0.32;
-      updateParticles(rainParticles, rainMesh, "rain", options.maxRain, wind, dt, rainActive ? intensity : 0);
-      updateParticles(snowParticles, snowMesh, "snow", options.maxSnow, wind, dt, snowActive ? intensity : 0);
+      const particleDelta = particleAccumulator;
+      particleAccumulator = 0;
+      updateParticles(rainParticles, rainMesh, "rain", options.maxRain, wind, particleDelta, rainActive ? intensity : 0);
+      updateParticles(snowParticles, snowMesh, "snow", options.maxSnow, wind, particleDelta, snowActive ? intensity : 0);
       lastParticleUpdate = now;
     }
     rainMesh.visible = rainActive && rainMesh.count > 0;
