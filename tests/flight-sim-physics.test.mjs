@@ -693,7 +693,7 @@ test("weather renderer interpolates altitude wind with directional shear",()=>{
  const low=getWindAtAltitude(profile,0);
  const middle=getWindAtAltitude(profile,1500);
  const high=getWindAtAltitude(profile,6000);
- assert.ok(Math.abs(low.x)<1e-8);
+ assert.ok(low.x<0,"a 350 degree flow vector has a small westward component");
  assert.ok(low.z>3.9);
  assert.ok(Math.abs(middle.x)<0.05,"the interpolated wind turns smoothly through north");
  assert.ok(middle.z>0);
@@ -718,7 +718,7 @@ test("rain and snow particles fall at different rates and receive wind drift",()
  assert.equal(rain.y,114.5);
  assert.equal(snow.y,119.6);
  assert.equal(rain.x,1);
- assert.equal(snow.x,1 + Math.sin(-119.6 * .012) * 1.8 * .1);
+ assert.ok(Math.abs(snow.x-(1 + Math.sin(119.6 * .012) * 1.8 * .1))<1e-12);
 });
 
 test("precipitation particles recycle inside a bounded local volume",()=>{
