@@ -129,7 +129,7 @@ export const SOLAR_LIGHTING_PROFILES = Object.freeze({
   "pink-cloudy-sunset": { sun: "#f8c0bd", sky: "#414a70", horizon: "#c77c9c" },
   "purple-twilight": { sun: "#c4b8f0", sky: "#1d2b50", horizon: "#9a78ad" },
   "dramatic-hazy-sunset": { sun: "#ffbd86", sky: "#3a4a60", horizon: "#c47b58" }
-};
+});
 
 export function calculateSolarLighting(environment = {}) {
   const sun = environment.sun || {};
