@@ -308,6 +308,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     visibility: 70, stormActivity: 0,
     worldTimeMode: "realtime", worldTimestamp: new Date().toISOString().slice(0, 16),
     worldTimeScale: 30, worldPaused: false,
+    cityBuildings: true,
     uiScale: 100
   };
   let settings = { ...defaults };
@@ -444,6 +445,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     document.documentElement.style.setProperty("--sim-ui-scale", String(clamp(Number(settings.uiScale) || 100, 80, 130) / 100));
     applyWeather();
     applyWorldTime();
+    simulator.setSceneryOptions?.({buildingsEnabled:Boolean(settings.cityBuildings)});
     if (camera) camera.fov = clamp(Number(settings.cameraFov) || 70, 48, 100);
     if (camera) camera.updateProjectionMatrix();
     if (renderer) renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
@@ -686,8 +688,9 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       root.appendChild(note);
     } else {
       field(root, "Interface scale", "uiScale", 80, 130, 5, "%");
+      toggleField(root, "Nearby 3D city buildings", "cityBuildings");
       const note = document.createElement("p");
-      note.textContent = "The map imagery is served by Esri's public World Imagery service with attribution shown on the map. The map and aircraft continue using the existing WebGL pipeline.";
+      note.textContent = "Building footprints and heights come from nearby OpenStreetMap data. Saver mode limits the number of buildings; the map loads only a local chunk around the aircraft.";
       root.appendChild(note);
     }
   }
