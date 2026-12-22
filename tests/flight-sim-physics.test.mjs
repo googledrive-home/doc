@@ -695,7 +695,7 @@ test("weather renderer interpolates altitude wind with directional shear",()=>{
  const high=getWindAtAltitude(profile,6000);
  assert.ok(Math.abs(low.x)<1e-8);
  assert.ok(low.z>3.9);
- assert.ok(middle.x>0,"the interpolated wind turns smoothly through north");
+ assert.ok(Math.abs(middle.x)<0.05,"the interpolated wind turns smoothly through north");
  assert.ok(middle.z>0);
  assert.ok(high.x>0);
  assert.ok(high.z>11);
