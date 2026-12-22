@@ -921,6 +921,8 @@ test("OSM water, beaches and airport service roads remain geographic features",(
    {lon:.02,lat:0},{lon:.021,lat:0},{lon:.021,lat:.001},{lon:.02,lat:.001},{lon:.02,lat:0}
   ]},
   {type:"way",id:303,tags:{waterway:"river"},geometry:[{lon:0,lat:.02},{lon:.01,lat:.02}]},
+  {type:"way",id:306,tags:{natural:"coastline"},geometry:[{lon:0,lat:.025},{lon:.01,lat:.025},{lon:.015,lat:.026}]},
+  {type:"way",id:307,tags:{natural:"cliff"},geometry:[{lon:0,lat:.026},{lon:.01,lat:.026}]},
   {type:"way",id:304,tags:{highway:"service",service:"airport"},geometry:[{lon:0,lat:.03},{lon:.02,lat:.03}]},
   {type:"way",id:305,tags:{aeroway:"service_road"},geometry:[{lon:0,lat:.04},{lon:.02,lat:.04}]}
  ];
@@ -929,6 +931,8 @@ test("OSM water, beaches and airport service roads remain geographic features",(
  assert.equal(water.water.features.length,1);
  assert.equal(water.beaches.features.length,1);
  assert.equal(water.rivers.features.length,1);
+ assert.equal(water.coastlines.features.length,1);
+ assert.equal(water.cliffs.features.length,1);
  assert.equal(roads.features.length,2);
  assert.ok(roads.features.every(feature=>feature.geometry.type==="LineString"));
 });
@@ -966,6 +970,8 @@ test("Parts 10–15 retain globe terrain and add bounded nearby OSM scenery",asy
  assert.match(runtime,/stepAirportVehicles/);
  assert.match(runtime,/world-building-extrusions/);
  assert.match(runtime,/terrain-snow-cover-polygons/);
+ assert.match(runtime,/world-coastline-lines/);
+ assert.match(runtime,/world-cliff-lines/);
  assert.match(runtime,/aerodrome-aircraft-stands/);
  assert.match(runtime,/aerodrome-runway-thresholds/);
  assert.match(runtime,/airport-service-vehicle-icons/);
