@@ -349,6 +349,22 @@ export function installFlightSimulator(map,maplibregl){
           "line-opacity":.8}
       });
     }
+    ensureGeoJsonSource("world-coastlines");
+    if(!map.getLayer("world-coastline-lines")){
+      map.addLayer({
+        id:"world-coastline-lines",type:"line",source:"world-coastlines",minzoom:5,
+        paint:{"line-color":"#c5d4c0","line-width":["interpolate",["linear"],["zoom"],5,.55,10,1.3,15,2.3],
+          "line-opacity":.86,"line-blur":.2}
+      });
+    }
+    ensureGeoJsonSource("world-cliffs");
+    if(!map.getLayer("world-cliff-lines")){
+      map.addLayer({
+        id:"world-cliff-lines",type:"line",source:"world-cliffs",minzoom:9,
+        paint:{"line-color":"#a58d72","line-width":["interpolate",["linear"],["zoom"],9,.7,15,2],
+          "line-dasharray":[1.2,1.3],"line-opacity":.82}
+      });
+    }
     ensureGeoJsonSource("world-beaches");
     if(!map.getLayer("world-beach-polygons")){
       map.addLayer({
@@ -621,6 +637,8 @@ export function installFlightSimulator(map,maplibregl){
     });
     map.getSource("world-water")?.setData(water.water);
     map.getSource("world-rivers")?.setData(water.rivers);
+    map.getSource("world-coastlines")?.setData(water.coastlines);
+    map.getSource("world-cliffs")?.setData(water.cliffs);
     map.getSource("world-beaches")?.setData(water.beaches);
     map.getSource("airport-service-roads")?.setData(serviceRoads);
     map.getSource("airport-service-vehicles")?.setData(stepAirportVehicles(state.airportVehicles,0));
@@ -659,7 +677,7 @@ export function installFlightSimulator(map,maplibregl){
       'way(around:5200,'+lat+','+lon+')["aeroway"~"^(runway|taxiway|apron|helipad|jet_bridge|service_road)$"];'+
       'way(around:5200,'+lat+','+lon+')["building"~"^(hangar|terminal|control_tower|industrial|warehouse|cargo|fire_station|service)$"];'+
       'way(around:2800,'+lat+','+lon+')["building"];'+
-      'way(around:4800,'+lat+','+lon+')["natural"~"^(water|beach)$"];'+
+      'way(around:4800,'+lat+','+lon+')["natural"~"^(water|beach|coastline|cliff)$"];'+
       'way(around:4800,'+lat+','+lon+')["waterway"~"^(river|canal|stream|ditch)$"];'+
       'way(around:5200,'+lat+','+lon+')["highway"="service"]["service"~"^(airport|parking_aisle|airport_service)$"];'+
       'node(around:5200,'+lat+','+lon+')["aeroway"~"^(parking_position|aircraft_stand|gate|holding_position)$"];'+
