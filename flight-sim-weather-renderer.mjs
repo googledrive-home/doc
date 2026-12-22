@@ -314,6 +314,16 @@ export function createFlightWeatherRenderer(THREE, initialOptions = {}) {
     const column = Math.floor(longitude / longitudeCell);
     const settingsKey = [coverage, base, top, requestedType].join(":");
     if (row === fieldRow && column === fieldColumn && settingsKey === updateCloudField.settingsKey) return;
+    if (updateCloudField.settingsKey !== undefined && settingsKey !== updateCloudField.settingsKey) {
+      // Keep the geography and wind-drifted centre of each cloud while rebuilding
+      // its form/altitude when the player changes the weather controls.
+      const rebuilt = new Map();
+      for (const [key, oldCloud] of cloudCache) {
+        const replacementCloud = createCloud(hash32(key), oldCloud.latitude, oldCloud.longitude, settings);
+        rebuilt.set(key, replacementCloud);
+      }
+      cloudCache = rebuilt;
+    }
     const generated = makeCloudField(latitude, longitude, settings, options.maxClouds, cloudCache);
     clouds = generated.clouds;
     cloudCache = generated.cache;
@@ -339,9 +349,7 @@ export function createFlightWeatherRenderer(THREE, initialOptions = {}) {
         dummy.updateMatrix();
         cloudMesh.setMatrixAt(instanceIndex, dummy.matrix);
         if (cloudMesh.setColorAt) {
-          const darkness = isStorm ? 0.78 : 0.94 + Math.min(0.06, (environment.sun?.elevationFactor || 0) * 0.06);
-          dummy.color = shade.clone().multiplyScalar(darkness);
-          cloudMesh.setColorAt(instanceIndex, dummy.color);
+          cloudMesh.setColorAt(instanceIndex, shade);
         }
         instanceIndex++;
       }
