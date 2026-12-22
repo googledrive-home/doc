@@ -480,7 +480,15 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     const data = createSimulationTrafficGeoJson(trafficFleet);
     miniMap = simulator.getMiniMap?.() || miniMap;
     const targets = [map];
-    if (miniMap && !$("miniMapPanel")?.hidden) targets.push(miniMap);
+    // Let the radar finish its asynchronous airport-register setup before
+    // adding the optional traffic overlay there. This avoids competing style
+    // updates while its airport labels and selection layers are installed.
+    const radarAirportLayersReady = Boolean(
+      miniMap?.getLayer?.("flight-mini-airport-large-labels") &&
+      miniMap?.getLayer?.("flight-mini-airport-medium-labels") &&
+      miniMap?.getLayer?.("flight-mini-airport-small-labels")
+    );
+    if (miniMap && !$("miniMapPanel")?.hidden && radarAirportLayersReady) targets.push(miniMap);
     for (const targetMap of targets) {
       try {
         if (ensureTrafficLayers(targetMap)) {
