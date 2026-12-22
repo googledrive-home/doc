@@ -1,6 +1,20 @@
 import * as THREE from "https://unpkg.com/three@0.180.0/build/three.module.js";
 import { createCameraDampingState, dampCameraPose } from "./games/open-world/camera-rig.mjs";
 import { sampleRunwayElevation } from "./games/open-world/flight-ground.mjs";
+import {
+  addFlightRecorderEvent,
+  buildFlightNavigationSolution,
+  buildFlightRecorderCsv,
+  buildFlightRecorderTrackGeoJson,
+  createFlightRecorder,
+  createSimAtcMessage,
+  createSimulationTrafficFleet,
+  createSimulationTrafficGeoJson,
+  deriveFlightPhase,
+  greatCircleDistanceKm,
+  recordFlightTelemetry,
+  stepSimulationTrafficFleet
+} from "./flight-sim-air-ops.mjs";
 
 const $ = id => document.getElementById(id);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -353,6 +367,334 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     const node = $("flightStatusMessage");
     if (node) node.textContent = message;
   }
+  const flightRecorder = createFlightRecorder({ maxSamples: 3600, maxEvents: 120 });
+  let flightRecorderActive = true;
+  let replayPinnedToLive = true;
+  let recorderTrackVisible = false;
+  let recorderTrackUpdatedAt = 0;
+  let airOpsInterval = 0;
+  let lastAirOpsTick = 0;
+  let lastAirOpsOnGround = null;
+  let lastAirOpsPhase = null;
+  let trafficFleet = [];
+  let trafficAnchor = null;
+  const radioMessages = [];
+  const opsStyle = document.createElement("style");
+  opsStyle.textContent = `
+    #flightOpsPanel[hidden]{display:none!important}
+    #flightOpsPanel{position:fixed;z-index:1450;right:12px;top:58px;width:min(370px,calc(100vw - 24px));max-height:calc(100vh - 74px);overflow:auto;padding:13px;border:1px solid rgba(127,190,207,.38);border-radius:13px;background:rgba(7,19,29,.97);color:#e9f4f7;box-shadow:0 18px 48px rgba(0,0,0,.42);font:12px/1.45 system-ui,sans-serif}
+    #flightOpsPanel .ops-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;color:#9ce8f5;font-size:11px;font-weight:900;letter-spacing:.14em}
+    #flightOpsPanel .ops-close,#flightOpsPanel button{border:1px solid rgba(143,190,204,.3);border-radius:7px;background:#142b39;color:#edf8fa;padding:6px 9px;font:inherit;cursor:pointer}
+    #flightOpsPanel .ops-section{padding:9px 0;border-top:1px solid rgba(150,190,203,.16)}
+    #flightOpsPanel .ops-label{display:block;margin-bottom:4px;color:#86aab8;font-size:9px;font-weight:900;letter-spacing:.12em}
+    #flightOpsPanel .ops-value{color:#f2f7f8;font-weight:650}
+    #flightOpsPanel .ops-radio{display:grid;gap:5px;margin:0;padding:0;list-style:none}
+    #flightOpsPanel .ops-radio li{padding:6px 8px;border-left:2px solid #70cfe1;background:rgba(68,119,139,.12);color:#d7e7ec}
+    #flightOpsPanel .ops-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+    #flightOpsPanel .ops-actions button{flex:1 1 42%}
+    #flightOpsPanel input[type=range]{width:100%;accent-color:#70cfe1}
+    #flightOpsPanel .ops-muted{color:#91aab3;font-size:10px}
+    @media(max-width:620px){#flightOpsPanel{right:8px;top:52px;width:calc(100vw - 16px);max-height:calc(100vh - 62px)}}
+  `;
+  document.head.appendChild(opsStyle);
+  const opsTab = document.createElement("button");
+  opsTab.type = "button";
+  opsTab.id = "flightOpsTab";
+  opsTab.className = "top-btn";
+  opsTab.textContent = "OPS";
+  opsTab.setAttribute("aria-controls", "flightOpsPanel");
+  opsTab.setAttribute("aria-expanded", "false");
+  $("flightTab")?.insertAdjacentElement("afterend", opsTab);
+
+  const opsPanel = document.createElement("aside");
+  opsPanel.id = "flightOpsPanel";
+  opsPanel.hidden = true;
+  opsPanel.setAttribute("aria-label", "Simulated air traffic, navigation and flight recorder");
+  opsPanel.innerHTML = `
+    <div class="ops-head"><span>SIM OPERATIONS</span><button class="ops-close" id="flightOpsClose" type="button">CLOSE</button></div>
+    <div class="ops-section"><span class="ops-label">NEARBY AIR TRAFFIC</span><div class="ops-value" id="flightOpsTraffic">Loading simulated traffic…</div><div class="ops-muted">Generated local traffic · not live ADS-B data</div></div>
+    <div class="ops-section"><span class="ops-label">DIRECT ROUTE GUIDANCE</span><div class="ops-value" id="flightOpsNavigation">Choose departure and destination airports in RADAR.</div><div class="ops-muted">Bearing and distance are computed from the selected airport pair.</div></div>
+    <div class="ops-section"><span class="ops-label">SIMULATED ATC RADIO</span><ul class="ops-radio" id="flightOpsRadio" aria-live="polite"><li>SIM ATC · Local traffic advisory ready.</li></ul><div class="ops-muted">This is a game simulation, not a live controller or operational clearance.</div></div>
+    <div class="ops-section"><span class="ops-label">FLIGHT RECORDER</span><div class="ops-value" id="flightOpsRecorderStatus">RECORDING · 0 samples</div>
+      <input id="flightOpsReplay" type="range" min="0" max="0" value="0" step="1" disabled aria-label="Review recorded flight sample">
+      <div class="ops-muted" id="flightOpsReplayDetails">No recorded samples yet.</div>
+      <div class="ops-actions"><button id="flightOpsRecordToggle" type="button">PAUSE RECORDING</button><button id="flightOpsExport" type="button">DOWNLOAD CSV</button><button id="flightOpsTrack" type="button">SHOW TRACK</button><button id="flightOpsClear" type="button">CLEAR LOG</button></div>
+    </div>
+  `;
+  document.body.appendChild(opsPanel);
+
+  function ensureTrafficLayers(targetMap) {
+    if (!targetMap || !targetMap.isStyleLoaded?.()) return;
+    if (!targetMap.getSource("flight-sim-traffic")) {
+      targetMap.addSource("flight-sim-traffic", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] }
+      });
+    }
+    if (!targetMap.getLayer("flight-sim-traffic-dots")) {
+      targetMap.addLayer({
+        id: "flight-sim-traffic-dots",
+        type: "circle",
+        source: "flight-sim-traffic",
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 2.2, 9, 4.1, 15, 5],
+          "circle-color": "#6bd9ee",
+          "circle-stroke-color": "#06202b",
+          "circle-stroke-width": 1.2,
+          "circle-opacity": .94
+        }
+      });
+    }
+    if (!targetMap.getLayer("flight-sim-traffic-labels")) {
+      targetMap.addLayer({
+        id: "flight-sim-traffic-labels",
+        type: "symbol",
+        source: "flight-sim-traffic",
+        minzoom: 5,
+        layout: {
+          "text-field": ["get", "callsign"],
+          "text-size": 9,
+          "text-offset": [0, 1.05],
+          "text-anchor": "top",
+          "text-allow-overlap": false,
+          "text-ignore-placement": false
+        },
+        paint: {
+          "text-color": "#e2fbff",
+          "text-halo-color": "#071722",
+          "text-halo-width": 1.2
+        }
+      });
+    }
+  }
+
+  function updateTrafficOverlays() {
+    const data = createSimulationTrafficGeoJson(trafficFleet);
+    miniMap = simulator.getMiniMap?.() || miniMap;
+    for (const targetMap of [map, miniMap]) {
+      try {
+        ensureTrafficLayers(targetMap);
+        targetMap?.getSource("flight-sim-traffic")?.setData(data);
+      } catch (_) {}
+    }
+  }
+
+  function ensureRecorderTrackLayer() {
+    if (!map.isStyleLoaded?.()) return;
+    if (!map.getSource("flight-recorder-track")) {
+      map.addSource("flight-recorder-track", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] }
+      });
+    }
+    if (!map.getLayer("flight-recorder-track-line")) {
+      map.addLayer({
+        id: "flight-recorder-track-line",
+        type: "line",
+        source: "flight-recorder-track",
+        paint: {
+          "line-color": "#f3ce83",
+          "line-width": 2.4,
+          "line-opacity": .9
+        }
+      });
+    }
+  }
+
+  function updateRecorderTrack() {
+    try {
+      ensureRecorderTrackLayer();
+      const data = recorderTrackVisible
+        ? buildFlightRecorderTrackGeoJson(flightRecorder, 1800)
+        : { type: "FeatureCollection", features: [] };
+      map.getSource("flight-recorder-track")?.setData(data);
+    } catch (_) {}
+    recorderTrackUpdatedAt = Date.now();
+    const button = $("flightOpsTrack");
+    if (button) button.textContent = recorderTrackVisible ? "HIDE TRACK" : "SHOW TRACK";
+  }
+
+  function renderRadioFeed() {
+    const root = $("flightOpsRadio");
+    if (!root) return;
+    root.replaceChildren();
+    const messages = radioMessages.length ? radioMessages : ["SIM ATC · Local traffic advisory ready."];
+    for (const message of messages.slice(0, 5)) {
+      const item = document.createElement("li");
+      item.textContent = message;
+      root.appendChild(item);
+    }
+  }
+
+  function renderRecorderReplay() {
+    const slider = $("flightOpsReplay");
+    const details = $("flightOpsReplayDetails");
+    if (!slider || !details) return;
+    const samples = flightRecorder.samples;
+    slider.max = String(Math.max(0, samples.length - 1));
+    slider.disabled = samples.length === 0;
+    if (replayPinnedToLive && samples.length) slider.value = String(samples.length - 1);
+    const index = clamp(Math.round(Number(slider.value) || 0), 0, Math.max(0, samples.length - 1));
+    const sample = samples[index];
+    if (!sample) {
+      details.textContent = "No recorded samples yet.";
+      return;
+    }
+    const time = new Date(sample.timestamp).toLocaleTimeString();
+    details.textContent = time + " · ALT " + Math.round(sample.altitudeM) + " m · IAS " +
+      Math.round(sample.airspeedKt) + " kt · HDG " + Math.round(sample.headingDeg) +
+      "° · V/S " + sample.verticalSpeedMps.toFixed(1) + " m/s · FUEL " +
+      Math.round(sample.fuelPct) + "% · " + sample.phase;
+  }
+
+  function updateFlightNavigation() {
+    const node = $("flightOpsNavigation");
+    if (!node) return;
+    const solution = buildFlightNavigationSolution({
+      current: { latitude: state.latitude, longitude: state.longitude },
+      departure: selectedDeparture,
+      destination: selectedDestination,
+      groundSpeedKnots: Math.max(0, Number(state.groundSpeed) || 0) * 1.943844492
+    });
+    if (!solution) {
+      node.textContent = "Choose departure and destination airports in RADAR.";
+      return;
+    }
+    const xte = solution.crossTrackNm;
+    const eta = Number.isFinite(solution.etaMinutes)
+      ? " · ETA " + Math.round(solution.etaMinutes) + " min"
+      : "";
+    node.textContent = "TO " + selectedDestination.ident +
+      " · " + solution.remainingNm.toFixed(1) + " NM" +
+      " · BRG " + Math.round(solution.bearingToDestinationDeg) + "°" +
+      " · XTE " + (xte >= 0 ? "+" : "") + xte.toFixed(1) + " NM" + eta;
+  }
+
+  function updateAirOps() {
+    if (disposed) return;
+    const now = Date.now();
+    if (document.hidden) {
+      lastAirOpsTick = now;
+      return;
+    }
+    const dt = lastAirOpsTick ? clamp((now - lastAirOpsTick) / 1000, 0, 2) : 1;
+    lastAirOpsTick = now;
+    const playerPosition = { latitude: state.latitude, longitude: state.longitude };
+    const anchorDistance = trafficAnchor ? greatCircleDistanceKm(trafficAnchor, playerPosition) : Infinity;
+    if (!trafficFleet.length || anchorDistance > 42) {
+      trafficAnchor = { ...playerPosition };
+      const seed = Math.abs(Math.round(state.latitude * 10000)) + Math.abs(Math.round(state.longitude * 1000));
+      trafficFleet = createSimulationTrafficFleet({
+        latitude: state.latitude,
+        longitude: state.longitude,
+        groundAltitudeM: state.groundAltitude,
+        count: 4,
+        seed
+      });
+    }
+    stepSimulationTrafficFleet(trafficFleet, dt);
+    updateTrafficOverlays();
+
+    const onGround = state.onGround !== false;
+    const groundSpeed = Math.max(0, Number(state.groundSpeed) || 0);
+    const phase = deriveFlightPhase(state);
+    let event = null;
+    if (lastAirOpsOnGround === null) event = onGround ? (phase === "TAXI" ? "TAXI" : "PARKED") : "AIRBORNE";
+    else if (lastAirOpsOnGround && !onGround) event = "TAKEOFF";
+    else if (!lastAirOpsOnGround && onGround) event = "LANDING";
+    else if (onGround && groundSpeed > 1.25 && lastAirOpsPhase !== "TAXI") event = "TAXI";
+    else if (onGround && groundSpeed <= 1.25 && lastAirOpsPhase === "TAXI") event = "STOPPED";
+    lastAirOpsOnGround = onGround;
+    lastAirOpsPhase = phase;
+    if (event) {
+      const airportIdent = selectedAirport?.ident || selectedDeparture?.ident || "LOCAL";
+      const message = createSimAtcMessage(event, airportIdent);
+      radioMessages.unshift(message);
+      if (radioMessages.length > 5) radioMessages.length = 5;
+      addFlightRecorderEvent(flightRecorder, message, now);
+      renderRadioFeed();
+    }
+
+    if (flightRecorderActive) recordFlightTelemetry(flightRecorder, state, now);
+    const trafficNode = $("flightOpsTraffic");
+    if (trafficNode) trafficNode.textContent = trafficFleet.length +
+      " nearby aircraft · local generated traffic";
+    const recorderNode = $("flightOpsRecorderStatus");
+    if (recorderNode) recorderNode.textContent =
+      (flightRecorderActive ? "RECORDING" : "PAUSED") + " · " +
+      flightRecorder.samples.length.toLocaleString() + " samples · " +
+      flightRecorder.events.length + " events";
+    const toggle = $("flightOpsRecordToggle");
+    if (toggle) toggle.textContent = flightRecorderActive ? "PAUSE RECORDING" : "RESUME RECORDING";
+    updateFlightNavigation();
+    renderRecorderReplay();
+    if (recorderTrackVisible && now - recorderTrackUpdatedAt >= 5000) updateRecorderTrack();
+  }
+
+  function setupAirOpsPanel() {
+    opsTab.addEventListener("click", () => {
+      opsPanel.hidden = !opsPanel.hidden;
+      opsTab.setAttribute("aria-expanded", String(!opsPanel.hidden));
+      if (!opsPanel.hidden) updateAirOps();
+    });
+    $("flightOpsClose")?.addEventListener("click", () => {
+      opsPanel.hidden = true;
+      opsTab.setAttribute("aria-expanded", "false");
+    });
+    $("flightOpsRecordToggle")?.addEventListener("click", () => {
+      flightRecorderActive = !flightRecorderActive;
+      if (flightRecorderActive) notify("Flight recorder resumed · telemetry is sampled once per second.");
+      else notify("Flight recorder paused · existing samples are kept for review or export.");
+      updateAirOps();
+    });
+    $("flightOpsExport")?.addEventListener("click", () => {
+      if (!flightRecorder.samples.length) {
+        notify("No flight recorder samples are available yet.");
+        return;
+      }
+      const blob = new Blob([buildFlightRecorderCsv(flightRecorder)], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "flight-sim-recorder-" + new Date().toISOString().replace(/[:.]/g, "-") + ".csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+      notify("Flight recorder CSV exported.");
+    });
+    $("flightOpsTrack")?.addEventListener("click", () => {
+      recorderTrackVisible = !recorderTrackVisible;
+      updateRecorderTrack();
+      notify(recorderTrackVisible ? "Recorded route displayed on the world map." : "Recorded route hidden.");
+    });
+    $("flightOpsClear")?.addEventListener("click", () => {
+      flightRecorder.samples.length = 0;
+      flightRecorder.events.length = 0;
+      flightRecorder.lastSampleAt = -Infinity;
+      replayPinnedToLive = true;
+      updateRecorderTrack();
+      renderRadioFeed();
+      renderRecorderReplay();
+      notify("Flight recorder cleared.");
+    });
+    $("flightOpsReplay")?.addEventListener("input", () => {
+      replayPinnedToLive = false;
+      renderRecorderReplay();
+    });
+    map.on("style.load", onAirOpsStyleLoad);
+    if (!airOpsInterval) airOpsInterval = window.setInterval(updateAirOps, 1000);
+    updateAirOps();
+  }
+
+  function onAirOpsStyleLoad() {
+    if (disposed) return;
+    ensureTrafficLayers(map);
+    if (recorderTrackVisible) ensureRecorderTrackLayer();
+    updateTrafficOverlays();
+    if (recorderTrackVisible) updateRecorderTrack();
+  }
+
   function saveSettings() {
     try { localStorage.setItem("flightSimAdvancedSettings", JSON.stringify(settings)); } catch (_) {}
   }
@@ -1502,6 +1844,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   setupAirportSearch();
   installMapInteractions();
   installMapOrbitControls();
+  setupAirOpsPanel();
   runwayDataReady = loadRunwayRegister();
   applySettings();
 
@@ -1564,10 +1907,15 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     openSettings: () => { settingsPanel.hidden = false; },
     dispose: () => {
       disposed = true;
+      if (airOpsInterval) window.clearInterval(airOpsInterval);
+      map.off("style.load", onAirOpsStyleLoad);
       stopCockpitRenderLoop();
       disposeCockpitRenderer();
       settingsPanel.remove();
       airportPanel.remove();
+      opsPanel.remove();
+      opsTab.remove();
+      opsStyle.remove();
     }
   };
 }
