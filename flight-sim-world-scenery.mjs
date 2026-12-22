@@ -14,6 +14,20 @@ function hashUnit(value) {
   return (hash >>> 0) / 4294967295;
 }
 
+export function shouldRetainTerrainSampleDuringProjectionHandoff(input = {}) {
+  const sampledHeight = Number(input.sampledHeight);
+  const previousHeight = Number(input.previousHeight);
+  const distanceMetres = Number(input.distanceMetres);
+  const now = Number(input.now);
+  const graceUntil = Number(input.graceUntil);
+  const threshold = clamp(finite(input.discontinuityThresholdM, 18), 1, 200);
+  if (![sampledHeight, previousHeight, distanceMetres, now, graceUntil].every(Number.isFinite)) return false;
+  if (now > graceUntil || distanceMetres > 600) return false;
+  const transientZero = sampledHeight <= 0.01 && previousHeight > 10;
+  const abruptTileJump = Math.abs(sampledHeight - previousHeight) > threshold;
+  return transientZero || abruptTileJump;
+}
+
 function isClosedRing(coords) {
   return Array.isArray(coords) && coords.length >= 4 &&
     coords[0][0] === coords[coords.length - 1][0] &&
