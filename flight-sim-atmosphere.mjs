@@ -132,8 +132,33 @@ export const SOLAR_LIGHTING_PROFILES = Object.freeze({
   "deep-orange-sunset": { sun: "#ffb46f", sky: "#303f62", horizon: "#d66e43" },
   "pink-cloudy-sunset": { sun: "#f8c0bd", sky: "#414a70", horizon: "#c77c9c" },
   "purple-twilight": { sun: "#c4b8f0", sky: "#1d2b50", horizon: "#9a78ad" },
-  "dramatic-hazy-sunset": { sun: "#ffbd86", sky: "#3a4a60", horizon: "#c47b58" }
+  "dramatic-hazy-sunset": { sun: "#ffbd86", sky: "#3a4a60", horizon: "#c47b58" },
+  "clear-day": { sun: "#fff2d4", sky: "#78a9d3", horizon: "#b9d7e8" },
+  "overcast-day": { sun: "#d5dce2", sky: "#758797", horizon: "#aebdc7" },
+  "hazy-day": { sun: "#f3dfc3", sky: "#879cae", horizon: "#c7b7a4" },
+  "high-altitude-day": { sun: "#fff5df", sky: "#5f96c0", horizon: "#b8d8eb" },
+  "deep-night": { sun: "#a9bbdc", sky: "#071326", horizon: "#1a2942" }
 });
+
+function blendHex(first, second, amount) {
+  const a = Number.parseInt(first.slice(1), 16);
+  const b = Number.parseInt(second.slice(1), 16);
+  const t = clamp(amount, 0, 1);
+  const channels = [16, 8, 0].map(shift => {
+    const av = (a >> shift) & 255;
+    const bv = (b >> shift) & 255;
+    return Math.round(av + (bv - av) * t);
+  });
+  return "#" + channels.map(value => value.toString(16).padStart(2, "0")).join("");
+}
+
+function blendPalette(first, second, amount) {
+  return {
+    sun: blendHex(first.sun, second.sun, amount),
+    sky: blendHex(first.sky, second.sky, amount),
+    horizon: blendHex(first.horizon, second.horizon, amount)
+  };
+}
 
 export function calculateSolarLighting(environment = {}) {
   const sun = environment.sun || {};
@@ -147,24 +172,45 @@ export function calculateSolarLighting(environment = {}) {
   const visibility = clamp(Number(environment.visibilityKm) || 70, 0.05, 100);
   const season = environment.season || "spring";
   const morning = Number(sun.hourAngle) < 0;
-  let profile = "clear-golden-sunrise";
+  const deepNight = SOLAR_LIGHTING_PROFILES["deep-night"];
+  const twilight = SOLAR_LIGHTING_PROFILES["purple-twilight"];
+  const dayProfile = cloud > 0.66
+    ? "overcast-day"
+    : visibility < 12 ? "hazy-day"
+    : (Number(environment.altitudeM) || 0) > 2200 ? "high-altitude-day"
+    : "clear-day";
+  let dawnProfile = "clear-golden-sunrise";
+  if (morning) {
+    if (cloud > 0.58) dawnProfile = "pink-purple-sunrise";
+    else if (humidity > 82) dawnProfile = "misty-horizon-sunrise";
+    else if ((Number(environment.altitudeM) || 0) > 1300) dawnProfile = "high-altitude-sunrise";
+    else if (season === "summer") dawnProfile = "soft-peach-sunrise";
+  } else if (cloud > 0.58) dawnProfile = "pink-cloudy-sunset";
+  else if (visibility < 12) dawnProfile = "dramatic-hazy-sunset";
+  else if (season === "summer") dawnProfile = "golden-summer-sunset";
+  else if (humidity > 72) dawnProfile = "soft-peach-sunrise";
+  else dawnProfile = "deep-orange-sunset";
 
-  if (altitude <= -6 && altitude > -15) {
+  let profile;
+  let palette;
+  const dawn = SOLAR_LIGHTING_PROFILES[dawnProfile];
+  const day = SOLAR_LIGHTING_PROFILES[dayProfile];
+  if (altitude <= -15) {
+    profile = "deep-night";
+    palette = deepNight;
+  } else if (altitude < -6) {
     profile = "purple-twilight";
-  } else if (altitude > -6 && altitude < 12) {
-    if (morning) {
-      if (cloud > 0.58) profile = "pink-purple-sunrise";
-      else if (humidity > 82) profile = "misty-horizon-sunrise";
-      else if ((Number(environment.altitudeM) || 0) > 1300) profile = "high-altitude-sunrise";
-      else if (season === "summer") profile = "soft-peach-sunrise";
-      else profile = "clear-golden-sunrise";
-    } else if (cloud > 0.58) profile = "pink-cloudy-sunset";
-    else if (visibility < 12) profile = "dramatic-hazy-sunset";
-    else if (season === "summer") profile = "golden-summer-sunset";
-    else if (humidity > 72) profile = "soft-peach-sunrise";
-    else profile = "deep-orange-sunset";
+    palette = blendPalette(deepNight, twilight, smoothstep(-15, -6, altitude));
+  } else if (altitude < 2) {
+    profile = dawnProfile;
+    palette = blendPalette(twilight, dawn, smoothstep(-6, 2, altitude));
+  } else if (altitude < 14) {
+    profile = dawnProfile;
+    palette = blendPalette(dawn, day, smoothstep(2, 14, altitude));
+  } else {
+    profile = dayProfile;
+    palette = day;
   }
-  const palette = SOLAR_LIGHTING_PROFILES[profile] || SOLAR_LIGHTING_PROFILES["clear-golden-sunrise"];
   const sunIntensity = clamp(dayFactor * (1.12 - cloud * 0.42) + twilightFactor * 0.22, 0, 1.25);
   const hemisphereIntensity = clamp(0.12 + dayFactor * 1.28 + twilightFactor * 0.18, 0.08, 1.6);
   const moonFactor = clamp(Number(environment.moon?.illumination) || 0, 0, 1) *
