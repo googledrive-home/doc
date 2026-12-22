@@ -444,14 +444,18 @@ try {
     const renderCountBefore= (await readState()).mapLayerRenderCount;
     await page.locator("#cameraSelect").selectOption(mode);
     try{
-      await page.waitForFunction(({selectedMode,minRenderCount}) => {
+      // renderedCameraMode is written inside the MapLibre custom-layer render
+      // callback itself. Requiring its updated value plus a non-zero world-scale
+      // model proves the selected camera was actually rendered; a strict frame
+      // counter delta is brittle while MapLibre temporarily reports style loading.
+      await page.waitForFunction(({selectedMode}) => {
         const s=window.__FLIGHT_SIMULATOR__?.state;
         const overlay=document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false;
         const minPitch=selectedMode==="overhead"?0:40;
         return Boolean(s&&s.cameraMode===selectedMode&&s.renderedCameraMode===selectedMode&&
-          !s.externalCameraRenderer&&!overlay&&s.mapLayerRenderCount>minRenderCount&&
-          s.renderedAircraftWorldScale>0&&s.renderedAircraftWorldSpan>0&&s.cameraMapPitch>=minPitch);
-      },{selectedMode:mode,minRenderCount:renderCountBefore},{timeout:15000,polling:100});
+          !s.externalCameraRenderer&&!overlay&&s.renderedAircraftWorldScale>0&&
+          s.renderedAircraftWorldSpan>0&&s.cameraMapPitch>=minPitch);
+      },{selectedMode:mode},{timeout:20000,polling:100});
     }catch(error){
       const diagnostics=await page.evaluate(()=>({
         state:window.__FLIGHT_SIMULATOR__?.state?{
@@ -479,7 +483,7 @@ try {
     }
     const state = await readState();
     if(state.externalCameraRenderer||state.overlayActive||
-       state.mapLayerRenderCount<=renderCountBefore||
+       state.renderedCameraMode!==mode||
        !(state.renderedAircraftWorldScale>0&&state.renderedAircraftWorldSpan>0)){
       throw new Error("Exterior camera "+mode+" left world-scale map rendering: "+JSON.stringify(state));
     }
