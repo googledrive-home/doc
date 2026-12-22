@@ -189,6 +189,39 @@ export function installFlightSimulator(map,maplibregl){
           "fill-extrusion-height":["get","height"],"fill-extrusion-base":0,"fill-extrusion-opacity":.94}
       });
     }
+    // Night layers reuse the airport's real mapped runway, taxiway and building features.
+    if(map.getSource("aerodrome-surfaces")&&!map.getLayer("aerodrome-night-runway-edge")){
+      map.addLayer({
+        id:"aerodrome-night-runway-edge",type:"line",source:"aerodrome-surfaces",
+        filter:["==",["get","kind"],"runway"],
+        paint:{"line-color":"#ffd58a","line-width":["interpolate",["linear"],["zoom"],10,.6,16,2.4],"line-blur":.8,"line-opacity":0}
+      });
+    }
+    if(map.getSource("aerodrome-surfaces")&&!map.getLayer("aerodrome-night-taxiway-edge")){
+      map.addLayer({
+        id:"aerodrome-night-taxiway-edge",type:"line",source:"aerodrome-surfaces",
+        filter:["==",["get","kind"],"taxiway"],
+        paint:{"line-color":"#f3d18c","line-width":["interpolate",["linear"],["zoom"],12,.4,17,1.5],"line-blur":.45,"line-opacity":0}
+      });
+    }
+    if(map.getSource("aerodrome-buildings")&&!map.getLayer("aerodrome-night-terminal-glow")){
+      map.addLayer({
+        id:"aerodrome-night-terminal-glow",type:"fill-extrusion",source:"aerodrome-buildings",
+        filter:["in",["get","kind"],["literal",["terminal","hangar"]]],
+        paint:{"fill-extrusion-color":"#e7b66e","fill-extrusion-height":["get","height"],"fill-extrusion-base":0,"fill-extrusion-opacity":0}
+      });
+    }
+  }
+
+  function setAirportNightLighting(amount){
+    if(!map.isStyleLoaded())return;
+    const level=clamp(Number(amount)||0,0,1);
+    for(const id of ["aerodrome-night-runway-edge","aerodrome-night-taxiway-edge"]){
+      if(map.getLayer(id))map.setPaintProperty(id,"line-opacity",level*(id.includes("runway")?.88:.48));
+    }
+    if(map.getLayer("aerodrome-night-terminal-glow")){
+      map.setPaintProperty("aerodrome-night-terminal-glow","fill-extrusion-opacity",level*.28);
+    }
   }
 
   function offsetRunwayPolygon(coords,widthMetres,latitude){
@@ -1278,6 +1311,29 @@ export function installFlightSimulator(map,maplibregl){
       state.stormEffects=calculateStormEffects(
         world,state.latitude,state.longitude,state.altitude,world.timestamp
       );
+      const lighting=state.solarLighting;
+      if(state.hemisphereLight)state.hemisphereLight.intensity=lighting.hemisphereIntensity;
+      if(state.sunLight){
+        state.sunLight.color.set(lighting.sunColor);
+        state.sunLight.intensity=lighting.sunIntensity*2.05;
+        state.sunLight.position.set(
+          lighting.sunDirection.x*12000,
+          lighting.sunDirection.y*12000,
+          lighting.sunDirection.z*12000
+        );
+      }
+      setAirportNightLighting(lighting.airportLightOpacity);
+      try{
+        map.setSky?.({
+          "sky-color":lighting.skyColor,
+          "sky-horizon-blend":.16+lighting.twilightFactor*.52,
+          "horizon-color":lighting.horizonColor,
+          "horizon-fog-blend":.15+(1-world.sun.elevationFactor)*.58,
+          "fog-color":lighting.nightFactor>.5?"#31445b":lighting.horizonColor,
+          "fog-ground-blend":.06+lighting.nightFactor*.18,
+          "atmosphere-blend":.38+lighting.dayFactor*.48
+        });
+      }catch(_){}
       // Sample only already-loaded DEM heights. No terrain requests are made here.
       try{
         const centre=map.queryTerrainElevation([state.longitude,state.latitude],{exaggerated:true});
