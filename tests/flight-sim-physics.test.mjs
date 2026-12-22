@@ -996,6 +996,8 @@ test("Parts 10–15 retain globe terrain and add bounded nearby OSM scenery",asy
  assert.match(scenery,/stepAirportVehicles/);
  assert.match(scenery,/parseOsmBuildingElements/);
  assert.match(enhancements,/Nearby 3D city buildings/);
+ assert.match(enhancements,/AbortSignal\.timeout\(8000\)/);
+ assert.match(enhancements,/Using the built-in airport index fallback/);
 });
 
 
