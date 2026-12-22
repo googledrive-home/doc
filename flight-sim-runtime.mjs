@@ -94,6 +94,7 @@ export function installFlightSimulator(map,maplibregl){
   let airportSurfaceAttemptAt=-Infinity;
   let airportSurfaceCentre=[state.latitude-1,state.longitude-1];
   let worldBuildingsCache={type:"FeatureCollection",features:[]};
+  const nearbySceneryCache=new Map();
   let lastAirportVehicleUpdateAt=0;
   let lastTerrainSnowUpdateAt=0;
   let isRunning=false;
@@ -519,6 +520,65 @@ export function installFlightSimulator(map,maplibregl){
     map.getSource("terrain-snow-cover")?.setData({type:"FeatureCollection",features});
   }
 
+  function applyNearbySceneryBundle(bundle,lat,lon,quality){
+    const caps={saver:220,balanced:390,high:620};
+    const surfaceCaps={saver:260,balanced:440,high:700};
+    const vehicleCaps={saver:3,balanced:6,high:9};
+    const buildingCap=caps[quality]||caps.saver;
+    const surfaceCap=surfaceCaps[quality]||surfaceCaps.saver;
+    const result=bundle.airport;
+    const worldBuildings=bundle.buildings;
+    const water=bundle.water;
+    const serviceRoads=bundle.serviceRoads;
+    worldBuildingsCache=worldBuildings;
+    state.worldBuildingCount=worldBuildings.features.length;
+    state.airportBuildingsLoaded=result.buildings.length>0;
+    state.airportVehicles=createAirportVehicleFleet(serviceRoads,vehicleCaps[quality]||vehicleCaps.saver);
+    state.airportServiceRoadCount=serviceRoads.features.length;
+    state.airportVehicleCount=state.airportVehicles.length;
+    map.getSource("aerodrome-surfaces")?.setData({
+      type:"FeatureCollection",features:result.surfaces.slice(0,surfaceCap)
+    });
+    map.getSource("aerodrome-centres")?.setData({
+      type:"FeatureCollection",features:result.centres.slice(0,surfaceCap)
+    });
+    map.getSource("aerodrome-buildings")?.setData({
+      type:"FeatureCollection",features:result.buildings.slice(0,Math.max(32,Math.round(surfaceCap*.5)))
+    });
+    map.getSource("aerodrome-stands")?.setData({
+      type:"FeatureCollection",features:result.stands.slice(0,surfaceCap)
+    });
+    map.getSource("aerodrome-thresholds")?.setData({
+      type:"FeatureCollection",features:result.thresholds.slice(0,surfaceCap)
+    });
+    map.getSource("aerodrome-holding-positions")?.setData({
+      type:"FeatureCollection",features:result.holding.slice(0,surfaceCap)
+    });
+    map.getSource("aerodrome-jet-bridges")?.setData({
+      type:"FeatureCollection",features:result.bridges.slice(0,surfaceCap)
+    });
+    map.getSource("world-buildings")?.setData({
+      type:"FeatureCollection",
+      features:state.sceneryOptions.buildingsEnabled?worldBuildings.features.slice(0,buildingCap):[]
+    });
+    map.getSource("world-water")?.setData(water.water);
+    map.getSource("world-rivers")?.setData(water.rivers);
+    map.getSource("world-beaches")?.setData(water.beaches);
+    map.getSource("airport-service-roads")?.setData(serviceRoads);
+    map.getSource("airport-service-vehicles")?.setData(stepAirportVehicles(state.airportVehicles,0));
+    airportSurfaceCentre=[lat,lon];
+    lastAirportVehicleUpdateAt=performance.now();
+    const visibleBuildings=state.sceneryOptions.buildingsEnabled
+      ?Math.min(buildingCap,worldBuildings.features.length):0;
+    if(result.surfaces.length||visibleBuildings){
+      setStatus(
+        "Nearby scenery loaded · "+visibleBuildings+" OSM buildings · "+
+        result.surfaces.length+" airport surfaces · "+result.stands.length+" stands/gates · "+
+        state.airportVehicleCount+" service vehicles."
+      );
+    }
+  }
+
   async function loadNearbyAirportSurfaces(force=false){
     if(!map.isStyleLoaded()||airportSurfaceLoading)return;
     const lat=state.latitude,lon=state.longitude;
@@ -527,6 +587,15 @@ export function installFlightSimulator(map,maplibregl){
     if(!force&&Math.hypot(dx,dy)<1800)return;
     if(!force&&state.time-airportSurfaceAttemptAt<20)return;
     airportSurfaceAttemptAt=state.time;
+    const quality=document.querySelector('input[name="quality"]:checked')?.value||"saver";
+    const chunkKey=Math.floor((lat+90)/.045)+":"+Math.floor((lon+180)/.045);
+    if(!force&&nearbySceneryCache.has(chunkKey)){
+      const cached=nearbySceneryCache.get(chunkKey);
+      nearbySceneryCache.delete(chunkKey);
+      nearbySceneryCache.set(chunkKey,cached);
+      applyNearbySceneryBundle(cached,lat,lon,quality);
+      return;
+    }
     airportSurfaceLoading=true;
     const query='[out:json][timeout:20][maxsize:16000000];('+
       'way(around:5200,'+lat+','+lon+')["aeroway"~"^(runway|taxiway|apron|helipad|jet_bridge|service_road)$"];'+
@@ -547,54 +616,27 @@ export function installFlightSimulator(map,maplibregl){
       }
       if(!response||!response.ok)throw new Error("OpenStreetMap aerodrome data unavailable.");
       const data=await response.json();
-      const quality=document.querySelector('input[name="quality"]:checked')?.value||"saver";
-      const result=parseAirportSurfaceElements(data.elements,lat,lon,quality);
-      const sceneryQuality={saver:220,balanced:390,high:620}[quality]||220;
+      const airport=parseAirportSurfaceElements(data.elements,lat,lon,"high");
       const buildingElements=(data.elements||[]).filter(element=>{
         const tags=element.tags||{};
         return tags.building&&!tags.aeroway&&tags.amenity!=="terminal";
       });
-      if(state.sceneryOptions.buildingsEnabled){
-        worldBuildingsCache=parseOsmBuildingElements(buildingElements,{
-          centreLat:lat,centreLon:lon,radiusMetres:2800,maxFeatures:sceneryQuality
-        });
-      }
-      const worldBuildings=state.sceneryOptions.buildingsEnabled
-        ?worldBuildingsCache:{type:"FeatureCollection",features:[]};
+      const buildings=parseOsmBuildingElements(buildingElements,{
+        centreLat:lat,centreLon:lon,radiusMetres:2800,maxFeatures:620
+      });
       const water=parseOsmWaterElements(data.elements,{
         centreLat:lat,centreLon:lon,radiusMetres:4800
       });
       const serviceRoads=parseOsmServiceRoads(data.elements,{
         centreLat:lat,centreLon:lon,radiusMetres:5200,maxFeatures:48
       });
-      const maxVehicles={saver:3,balanced:6,high:9}[quality]||3;
-      state.airportVehicles=createAirportVehicleFleet(serviceRoads,maxVehicles);
-      state.airportServiceRoadCount=serviceRoads.features.length;
-      state.airportVehicleCount=state.airportVehicles.length;
-      state.worldBuildingCount=worldBuildingsCache.features.length;
-      state.airportBuildingsLoaded=result.buildings.length>0;
-      map.getSource("aerodrome-surfaces")?.setData({type:"FeatureCollection",features:result.surfaces});
-      map.getSource("aerodrome-centres")?.setData({type:"FeatureCollection",features:result.centres});
-      map.getSource("aerodrome-buildings")?.setData({type:"FeatureCollection",features:result.buildings});
-      map.getSource("aerodrome-stands")?.setData({type:"FeatureCollection",features:result.stands});
-      map.getSource("aerodrome-thresholds")?.setData({type:"FeatureCollection",features:result.thresholds});
-      map.getSource("aerodrome-holding-positions")?.setData({type:"FeatureCollection",features:result.holding});
-      map.getSource("aerodrome-jet-bridges")?.setData({type:"FeatureCollection",features:result.bridges});
-      map.getSource("world-buildings")?.setData(worldBuildings);
-      map.getSource("world-water")?.setData(water.water);
-      map.getSource("world-rivers")?.setData(water.rivers);
-      map.getSource("world-beaches")?.setData(water.beaches);
-      map.getSource("airport-service-roads")?.setData(serviceRoads);
-      map.getSource("airport-service-vehicles")?.setData(stepAirportVehicles(state.airportVehicles,0));
-      airportSurfaceCentre=[lat,lon];
-      lastAirportVehicleUpdateAt=performance.now();
-      if(result.surfaces.length||worldBuildings.features.length){
-        setStatus(
-          "Nearby scenery loaded · "+worldBuildings.features.length+" OSM buildings · "+
-          result.surfaces.length+" airport surfaces · "+result.stands.length+" stands/gates · "+
-          state.airportVehicleCount+" service vehicles."
-        );
+      const bundle={airport,buildings,water,serviceRoads};
+      nearbySceneryCache.set(chunkKey,bundle);
+      while(nearbySceneryCache.size>3){
+        const oldest=nearbySceneryCache.keys().next().value;
+        nearbySceneryCache.delete(oldest);
       }
+      applyNearbySceneryBundle(bundle,lat,lon,quality);
     }catch(error){
       console.warn("Nearby airport surfaces could not be loaded.",error);
       if(force)setStatus("No detailed runway mapping is available here yet; satellite and 3D terrain remain on.");
