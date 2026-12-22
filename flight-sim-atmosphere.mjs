@@ -17,6 +17,10 @@ const hash = value => {
   return (h >>> 0) / 4294967295;
 };
 
+export function calculateThunderDelay(distanceKm) {
+  return clamp((Number(distanceKm) || 0) * 2.9, 0, 12);
+}
+
 export function calculateStormEffects(environment = {}, latitude = 0, longitude = 0, altitudeM = 0, timestamp = 0) {
   const explicit = clamp(Number(environment.stormActivityPct) || 0, 0, 100) / 100;
   const condition = String(environment.condition || "").toLowerCase();
@@ -277,6 +281,8 @@ export function createFlightSkyEffects(THREE) {
     try {
       if (!thunderAudioContext) thunderAudioContext = new AudioContextClass();
       const context = thunderAudioContext;
+      const resume = context.resume?.();
+      if (resume?.catch) void resume.catch(() => {});
       const buffer = makeThunderBuffer(context);
       const source = context.createBufferSource();
       const filter = context.createBiquadFilter();
@@ -288,7 +294,7 @@ export function createFlightSkyEffects(THREE) {
       source.connect(filter);
       filter.connect(gain);
       gain.connect(context.destination);
-      const delay = clamp(distanceKm * 0.029, 0, 12);
+      const delay = calculateThunderDelay(distanceKm);
       const startAt = context.currentTime + delay;
       source.start(startAt);
       source.stop(startAt + 2.25);
