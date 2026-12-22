@@ -416,6 +416,15 @@ try {
       const s=window.__FLIGHT_SIMULATOR__?.state;
       return Boolean(s&&s.targetYaw>.9&&s.yawInput>.05);
     }, null, {timeout:10000});
+  }catch(error){
+    const current=await readState();
+    const focus=await page.evaluate(()=>({
+      tag:document.activeElement?.tagName||null,
+      id:document.activeElement?.id||null,
+      className:document.activeElement?.className||""
+    }));
+    throw new Error("ArrowRight keyboard input was not observed: "+
+      JSON.stringify({targetYaw:current.targetYaw,yawInput:current.yawInput,focus,error:error.message}));
   }finally{
     await page.keyboard.up("ArrowRight");
   }
