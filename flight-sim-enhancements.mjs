@@ -933,16 +933,6 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     $("flightOpsLoad")?.addEventListener("click", () => {
       restoreQuickSlot().catch(error => notify("Could not load flight slot: " + error.message));
     });
-    $("flightOpsClear")?.addEventListener("click", () => {
-      flightRecorder.samples.length = 0;
-      flightRecorder.events.length = 0;
-      flightRecorder.lastSampleAt = -Infinity;
-      replayPinnedToLive = true;
-      updateRecorderTrack();
-      renderRadioFeed();
-      renderRecorderReplay();
-      notify("Flight recorder cleared.");
-    });
     map.on("style.load", onAirOpsStyleLoad);
     if (!airOpsInterval) airOpsInterval = window.setInterval(updateAirOps, 1000);
     updateAirOps();
