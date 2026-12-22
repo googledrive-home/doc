@@ -7,7 +7,7 @@ import { createWorldFollowCameraOptions } from "../games/open-world/camera-rig.m
 import { createFlightEnvironment } from "../flight-sim-environment.mjs";
 import { getWindAtAltitude, calculateCloudExposure, stepPrecipitationParticle } from "../flight-sim-weather-renderer.mjs";
 import { calculateStormEffects, calculateFogState, calculateSolarLighting, calculateThunderDelay, SOLAR_LIGHTING_PROFILES } from "../flight-sim-atmosphere.mjs";
-import { parseOsmBuildingElements, parseOsmAirportElements, parseOsmServiceRoads, parseOsmWaterElements, createAirportVehicleFleet, stepAirportVehicles } from "../flight-sim-world-scenery.mjs";
+import { parseOsmBuildingElements, parseOsmAirportElements, parseOsmServiceRoads, parseOsmWaterElements, createAirportVehicleFleet, stepAirportVehicles, shouldRetainTerrainSampleDuringProjectionHandoff } from "../flight-sim-world-scenery.mjs";
 import { airbusA380Spec } from "../flight-aircraft-specs.mjs";
 
 const config = {
@@ -859,6 +859,16 @@ test("Parts 5–9 are integrated into the existing flight simulation rather than
 });
 
 
+test("terrain handoff guard ignores zero tiles and abrupt DEM jumps only near a recent projection change",()=>{
+ const base={previousHeight:116,sampledHeight:0,distanceMetres:3,now:1000,graceUntil:5500};
+ assert.equal(shouldRetainTerrainSampleDuringProjectionHandoff(base),true);
+ assert.equal(shouldRetainTerrainSampleDuringProjectionHandoff({...base,sampledHeight:87.8}),true);
+ assert.equal(shouldRetainTerrainSampleDuringProjectionHandoff({...base,sampledHeight:104}),false);
+ assert.equal(shouldRetainTerrainSampleDuringProjectionHandoff({...base,sampledHeight:87.8,now:6000}),false);
+ assert.equal(shouldRetainTerrainSampleDuringProjectionHandoff({...base,sampledHeight:87.8,distanceMetres:700}),false);
+ assert.equal(shouldRetainTerrainSampleDuringProjectionHandoff({...base,previousHeight:0}),false);
+});
+
 test("OSM building parsing extracts heights, levels, categories and bounded nearby footprints",()=>{
  const elements=[
   {type:"way",id:101,tags:{building:"apartments",height:"45 ft","building:levels":"5","roof:shape":"gabled","roof:material":"tile"},geometry:[
@@ -980,6 +990,7 @@ test("Parts 10–15 retain globe terrain and add bounded nearby OSM scenery",asy
  assert.match(runtime,/lastValidTerrainElevation/);
  assert.match(runtime,/terrainZeroFallbackCount/);
  assert.match(runtime,/terrainDiscontinuityFallbackCount/);
+ assert.match(runtime,/shouldRetainTerrainSampleDuringProjectionHandoff/);
  assert.match(runtime,/\[out:json\]\[timeout:20\]\[maxsize:16000000\]/);
  assert.match(scenery,/maxFeatures/);
  assert.match(scenery,/stepAirportVehicles/);
