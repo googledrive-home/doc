@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { computeAircraftForces, integrateAircraftState, getAircraftAxes } from "../games/open-world/flight-physics.mjs";
 import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, reconcileGroundDatum, resolveTerrainPenetration, createTricycleContactPoints, createCessna152ContactGeometry } from "../games/open-world/flight-ground.mjs";
 import { createWorldFollowCameraOptions } from "../games/open-world/camera-rig.mjs";
+import { createFlightEnvironment } from "../flight-sim-environment.mjs";
 import { airbusA380Spec } from "../flight-aircraft-specs.mjs";
 
 const config = {
@@ -625,4 +626,59 @@ test("A380 loader neutralizes saturated blue FBX material tints",async()=>{
  assert.match(model,/const stronglyBlue=materials\.some/);
  assert.match(model,/next\.color\?\.setHex\(0xffffff\)/);
  assert.match(model,/next\.color\?\.setHex\(0x929b9c\)/);
+});
+
+
+test("shared flight environment follows location and derives local solar time and seasons",()=>{
+ const environment=createFlightEnvironment({
+  latitude:51.5,longitude:-0.1276,timestamp:Date.UTC(2026,5,21,12),timeMode:"manual"
+ });
+ const london=environment.getCurrentEnvironment();
+ assert.equal(london.worldDate,"2026-06-21");
+ assert.match(london.timeZone,/local mean solar time/);
+ assert.ok(Number.isFinite(london.sun.altitude));
+ assert.ok(Number.isFinite(london.sun.azimuth));
+ assert.ok(Number.isFinite(london.moon.altitude));
+ assert.ok(Number.isFinite(london.moon.illumination));
+ const sydney=environment.updateLocation({latitude:-33.86,longitude:151.2,altitudeM:58});
+ assert.equal(sydney.season,"winter");
+ assert.equal(sydney.latitude,-33.86);
+ assert.equal(sydney.altitudeM,58);
+ assert.equal(sydney.timeZoneOffsetMinutes,605);
+});
+
+test("shared weather state keeps the legacy aircraft wind vector in sync",()=>{
+ const environment=createFlightEnvironment({timestamp:Date.UTC(2026,0,1),timeMode:"manual"});
+ const weather=environment.updateWeather({
+  windSpeedKnots:20,windDirectionDeg:270,turbulence:.4,
+  cloudCoveragePct:82,visibilityKm:5
+ });
+ assert.ok(Math.abs(weather.windSpeedMps-20*.514444)<1e-9);
+ assert.ok(Math.abs(weather.windVector.x+20*.514444)<1e-8);
+ assert.ok(Math.abs(weather.windVector.z)<1e-8);
+ assert.equal(weather.turbulence,.4);
+ assert.equal(weather.cloudCoveragePct,82);
+ assert.equal(weather.visibilityKm,5);
+ assert.equal(weather.windAltitudeProfile.length,3);
+});
+
+test("manual world time supports pause and accelerated progression",()=>{
+ const start=Date.UTC(2026,0,1,0,0,0);
+ const environment=createFlightEnvironment({timestamp:start,timeMode:"manual"});
+ environment.updateTime({timestamp:start,mode:"manual",paused:true,timeScale:30});
+ assert.equal(environment.advanceTime(10).timestamp,start);
+ environment.updateTime({paused:false,timeScale:30});
+ assert.equal(environment.advanceTime(10).timestamp,start+300000);
+});
+
+test("environment snapshots cannot mutate the authoritative internal state",()=>{
+ const environment=createFlightEnvironment({latitude:12,longitude:34});
+ const snapshot=environment.getCurrentEnvironment();
+ snapshot.windVector.x=999;
+ snapshot.sun.altitude=999;
+ snapshot.windAltitudeProfile[0].speedMps=999;
+ const fresh=environment.getCurrentEnvironment();
+ assert.notEqual(fresh.windVector.x,999);
+ assert.notEqual(fresh.sun.altitude,999);
+ assert.notEqual(fresh.windAltitudeProfile[0].speedMps,999);
 });
