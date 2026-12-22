@@ -1307,6 +1307,11 @@ export function installFlightSimulator(map,maplibregl){
       environment.updateLocation({latitude:state.latitude,longitude:state.longitude,altitudeM:state.altitude});
       state.environment=environment.getCurrentEnvironment();
       const world=state.environment;
+      const clockReadout=$("worldClockReadout");
+      if(clockReadout){
+        clockReadout.textContent="UTC "+world.worldDate+" "+world.utcTime+
+          " · Local mean solar "+world.localTime+" · "+world.season;
+      }
       state.solarLighting=calculateSolarLighting(world);
       state.stormEffects=calculateStormEffects(
         world,state.latitude,state.longitude,state.altitude,world.timestamp
