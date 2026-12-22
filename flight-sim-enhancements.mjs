@@ -305,7 +305,10 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     cloudType: "mixed", cloudBaseM: 1800, cloudTopM: 5600,
     precipitationType: "none", precipitationIntensity: 0.45,
     temperatureC: 15, humidityPct: 50,
-    visibility: 70, uiScale: 100
+    visibility: 70, stormActivity: 0,
+    worldTimeMode: "realtime", worldTimestamp: new Date().toISOString().slice(0, 16),
+    worldTimeScale: 30, worldPaused: false,
+    uiScale: 100
   };
   let settings = { ...defaults };
   try {
@@ -375,7 +378,8 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       cloudTopM: clamp(Number(settings.cloudTopM) || 5600, 300, 30000),
       visibilityKm: Math.max(.05, Number(settings.visibility) || 70),
       precipitation: settings.precipitationType,
-      weatherIntensity: clamp(Number(settings.precipitationIntensity) || 0, 0, 1)
+      weatherIntensity: clamp(Number(settings.precipitationIntensity) || 0, 0, 1),
+      stormActivityPct: clamp(Number(settings.stormActivity) || 0, 0, 100)
     });
     if (environment) {
       // The shared environment is authoritative; keep the legacy force-model
@@ -404,6 +408,21 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     } catch (_) {}
     map.triggerRepaint();
   }
+  function applyWorldTime() {
+    const mode = settings.worldTimeMode === "manual" ? "manual" : "realtime";
+    const patch = {
+      mode,
+      paused: Boolean(settings.worldPaused),
+      timeScale: clamp(Number(settings.worldTimeScale) || 1, 0, 120)
+    };
+    if (mode === "manual") {
+      const value = String(settings.worldTimestamp || "").trim();
+      const timestamp = Date.parse(value.length === 16 ? value + ":00Z" : value);
+      if (Number.isFinite(timestamp)) patch.timestamp = timestamp;
+    }
+    simulator.setWorldTime?.(patch);
+  }
+
   function applySettings() {
     state.cameraZoom = clamp(Number(settings.chaseZoom) || defaults.chaseZoom, 8.5, map.getMaxZoom());
     state.cameraLookX=clamp(Number(settings.cameraLookX)||0,-180,180);
@@ -415,6 +434,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     state.lookLimit = clamp(Number(settings.lookLimit) || 68, 20, 88);
     document.documentElement.style.setProperty("--sim-ui-scale", String(clamp(Number(settings.uiScale) || 100, 80, 130) / 100));
     applyWeather();
+    applyWorldTime();
     if (camera) camera.fov = clamp(Number(settings.cameraFov) || 70, 48, 100);
     if (camera) camera.updateProjectionMatrix();
     if (renderer) renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
@@ -431,7 +451,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       ".cockpit-active .cockpit-view{display:none!important}",
       ".enhancement-panel{position:fixed;z-index:14;top:64px;right:13px;width:min(380px,calc(100vw - 26px));max-height:calc(100dvh - 86px);overflow:auto;padding:13px;border:1px solid #526b79;border-radius:3px;background:#0b1721f7;box-shadow:0 12px 30px #0009;color:#eef7ff;font:10px Inter,system-ui,sans-serif}",
       ".enhancement-panel[hidden]{display:none!important}.enhancement-panel h2{margin:0;font-size:13px;letter-spacing:.08em}.enhancement-panel p{color:#9eb5c8;line-height:1.45}",
-      ".enhancement-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:10px 0}.enhancement-tabs button,.enhancement-action{border:1px solid #9acfe536;border-radius:7px;background:#142e3e;color:#dff5ff;padding:8px 5px;font-size:8px;font-weight:900;cursor:pointer}",
+      ".enhancement-tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:10px 0}.enhancement-tabs button,.enhancement-action{border:1px solid #9acfe536;border-radius:7px;background:#142e3e;color:#dff5ff;padding:8px 5px;font-size:8px;font-weight:900;cursor:pointer}",
       ".enhancement-tabs button.active{border-color:#64def8;background:#164052;color:#fff}.enhancement-field{display:grid;grid-template-columns:1fr auto;gap:5px;align-items:center;margin:11px 0}.enhancement-field label{color:#d4e4ed;font-weight:800}.enhancement-field output{color:#64def8;font:800 9px ui-monospace,monospace}.enhancement-field input,.enhancement-field select{grid-column:1/3;width:100%;accent-color:#64def8}",
       ".enhancement-field select{height:32px;border:1px solid #9acfe536;border-radius:7px;background:#04121d;color:#eef7ff;padding:0 8px}.enhancement-actions{display:flex;gap:6px;margin-top:12px}.enhancement-actions button{flex:1}",
       ".airport-selection-panel{position:fixed;z-index:20;left:14px;right:auto;top:72px;width:min(360px,calc(100vw - 28px));padding:12px;border:1px solid #526b79;border-radius:3px;background:#0b1721f7;box-shadow:0 12px 30px #0009;color:#eef7ff;font:10px Inter,system-ui,sans-serif}",
@@ -508,7 +528,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     settingsPanel.className = "enhancement-panel";
     settingsPanel.hidden = true;
     settingsPanel.setAttribute("aria-label", "Advanced flight simulator settings");
-    settingsPanel.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2>SIMULATOR SETTINGS</h2><button class="enhancement-action" id="closeAdvancedSettings" type="button">CLOSE</button></div><div class="enhancement-tabs" role="tablist"><button data-tab="flight" class="active" type="button">FLIGHT</button><button data-tab="camera" type="button">CAMERA</button><button data-tab="weather" type="button">WEATHER</button><button data-tab="display" type="button">DISPLAY</button></div><div id="advancedSettingsContent"></div><div class="enhancement-actions"><button class="enhancement-action" id="resetAdvancedSettings" type="button">RESET DEFAULTS</button><button class="enhancement-action" id="saveAdvancedSettings" type="button">SAVE SETTINGS</button></div>';
+    settingsPanel.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2>SIMULATOR SETTINGS</h2><button class="enhancement-action" id="closeAdvancedSettings" type="button">CLOSE</button></div><div class="enhancement-tabs" role="tablist"><button data-tab="flight" class="active" type="button">FLIGHT</button><button data-tab="camera" type="button">CAMERA</button><button data-tab="weather" type="button">WEATHER</button><button data-tab="world" type="button">WORLD</button><button data-tab="display" type="button">DISPLAY</button></div><div id="advancedSettingsContent"></div><div class="enhancement-actions"><button class="enhancement-action" id="resetAdvancedSettings" type="button">RESET DEFAULTS</button><button class="enhancement-action" id="saveAdvancedSettings" type="button">SAVE SETTINGS</button></div>';
     document.body.appendChild(settingsPanel);
     $("openSettings")?.addEventListener("click", () => { settingsPanel.hidden = !settingsPanel.hidden; airportPanel.hidden = true; });
     $("closeAdvancedSettings").addEventListener("click", () => { settingsPanel.hidden = true; });
@@ -616,8 +636,43 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       field(root, "Air temperature", "temperatureC", -30, 40, 1, " °C");
       field(root, "Relative humidity", "humidityPct", 0, 100, 1, "%");
       field(root, "Visibility", "visibility", 1, 100, 1, " km");
+      field(root, "Thunderstorm activity", "stormActivity", 0, 100, 1, "%");
       const note = document.createElement("p");
-      note.textContent = "The wind profile includes gentle simulated directional shear with altitude. Cloud forms are geographical and move with the wind; auto precipitation selects snow at 1 °C or below, otherwise rain.";
+      note.textContent = "Wind shear and storm cells are simulated, not live forecasts. Storm proximity adds local gusts and turbulence to the aircraft flight model; lightning and thunder are generated locally.";
+      root.appendChild(note);
+    } else if (tab === "world") {
+      selectField(root, "World clock", "worldTimeMode", [
+        ["realtime", "Current real-world UTC"],
+        ["manual", "Manual simulation time"]
+      ]);
+      const dateWrap = document.createElement("div");
+      dateWrap.className = "enhancement-field";
+      const dateLabel = document.createElement("label");
+      dateLabel.textContent = "Manual date/time (UTC)";
+      const dateInput = document.createElement("input");
+      dateInput.type = "datetime-local";
+      dateInput.value = String(settings.worldTimestamp || new Date().toISOString().slice(0,16));
+      dateInput.addEventListener("change", () => {
+        if (dateInput.value) {
+          settings.worldTimestamp = dateInput.value;
+          settings.worldTimeMode = "manual";
+          applySettings();
+          saveSettings();
+          renderSettingsTab("world");
+        }
+      });
+      dateWrap.append(dateLabel, dateInput);
+      root.appendChild(dateWrap);
+      field(root, "Time acceleration", "worldTimeScale", 1, 120, 1, "×");
+      toggleField(root, "Pause manual simulation time", "worldPaused");
+      const clock = simulator.getEnvironment?.() || simulator.environment?.getCurrentEnvironment?.();
+      const readout = document.createElement("p");
+      readout.textContent = clock
+        ? "UTC " + clock.worldDate + " " + clock.utcTime + " · Local mean solar " + clock.localTime + " · " + clock.season
+        : "The geographic clock follows UTC, longitude and season. Local time is local mean solar time, not a civil time-zone lookup.";
+      root.appendChild(readout);
+      const note = document.createElement("p");
+      note.textContent = "Manual times are entered as UTC. Accelerated and paused modes affect the simulation clock; the current real-world UTC mode follows the device clock.";
       root.appendChild(note);
     } else {
       field(root, "Interface scale", "uiScale", 80, 130, 5, "%");
