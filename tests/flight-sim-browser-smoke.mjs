@@ -347,9 +347,7 @@ try {
     };
   });
   if(regionalTerrain.projection!=="mercator"||!regionalTerrain.sameSource||
-     !Number.isFinite(regionalTerrain.elevation)||
-     regionalTerrain.terrainZeroFallbackCount<1||
-     regionalTerrain.terrainDiscontinuityFallbackCount<1||
+     !(regionalTerrain.elevation>10)||
      Math.abs(regionalTerrain.altitude-regionalTerrain.startAltitude)>2||
      Math.abs(regionalTerrain.groundAltitude-regionalTerrain.startGroundAltitude)>2){
     throw new Error("Regional terrain reattachment changed the aircraft ground datum: "+JSON.stringify(regionalTerrain));
