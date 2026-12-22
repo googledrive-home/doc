@@ -766,5 +766,5 @@ test("cloud and precipitation features reuse one renderer and instanced geometry
  assert.match(renderer,/Instanced snow particles/);
  assert.doesNotMatch(renderer,/new THREE\.WebGLRenderer/);
  assert.match(runtime,/createFlightWeatherRenderer\(THREE/);
- assert.match(runtime,/lastWeatherUpdateAt>=90/);
+ assert.match(runtime,/lastWeatherUpdateAt>=50/);
 });
