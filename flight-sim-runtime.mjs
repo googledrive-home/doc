@@ -5,6 +5,7 @@ import { computeAircraftForces, integrateAircraftState } from "./games/open-worl
 import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, rotateLandingPoint, reconcileGroundDatum, resolveTerrainPenetration } from "./games/open-world/flight-ground.mjs";
 import { createWorldFollowCameraOptions } from "./games/open-world/camera-rig.mjs";
 import { createFlightEnvironment } from "./flight-sim-environment.mjs";
+import { createFlightWeatherRenderer } from "./flight-sim-weather-renderer.mjs";
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const radians=degrees=>degrees*Math.PI/180;
@@ -47,6 +48,7 @@ export function installFlightSimulator(map,maplibregl){
     cameraOrbitBearing:0,cameraOrbitPitch:60,cameraMapBearing:0,cameraMapPitch:0,
     mapLayerRenderCount:0,renderedAircraftWorldScale:0,renderedAircraftWorldSpan:0,
     renderedAircraftNdc:null,
+    weatherRenderer:null,weatherRendererReady:false,cloudExposure:0,weatherRenderDiagnostics:null,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const environment = createFlightEnvironment({
@@ -73,6 +75,7 @@ export function installFlightSimulator(map,maplibregl){
   let miniMapInstance=null,miniMapMarker=null,aircraftPositionMarker=null,miniMapUpdateAt=0;
   let lastFrame=performance.now();
   let lastEnvironmentSync=0;
+  let lastWeatherUpdateAt=0;
   let lastMapTriggerAt=0;
   let accumulator=0;
   let lastUIUpdate=0;
@@ -674,6 +677,15 @@ export function installFlightSimulator(map,maplibregl){
         sun.position.set(-4,8,5);state.scene.add(sun);
         const rim=new THREE.DirectionalLight(0x8bc7e4,.75);
         rim.position.set(5,4,-6);state.scene.add(rim);
+        const selectedQuality=document.querySelector('input[name="quality"]:checked')?.value||"saver";
+        const weatherRenderer=createFlightWeatherRenderer(THREE,{
+          quality:selectedQuality,
+          cloudsEnabled:$("cloudToggle")?.checked!==false,
+          precipitationEnabled:true
+        });
+        state.weatherRenderer=weatherRenderer;
+        state.weatherRendererReady=true;
+        state.scene.add(weatherRenderer.group);
         const shadowMaterial=new THREE.MeshBasicMaterial({
           color:0x14202a,transparent:true,opacity:.34,depthWrite:false,
           polygonOffset:true,polygonOffsetFactor:-1,side:THREE.DoubleSide
@@ -852,6 +864,11 @@ export function installFlightSimulator(map,maplibregl){
           state.shadowMesh.geometry.dispose();
           state.shadowMesh.material.dispose();
           state.shadowMesh=null;
+        }
+        if(state.weatherRenderer){
+          state.weatherRenderer.dispose();
+          state.weatherRenderer=null;
+          state.weatherRendererReady=false;
         }
         state.scene=null;state.camera=null;state.parts=null;
       }
@@ -1235,6 +1252,32 @@ export function installFlightSimulator(map,maplibregl){
       state.environment=environment.getCurrentEnvironment();
       lastEnvironmentSync=now;
     }
+    // Weather geometry is rebased to the aircraft's geographic position at
+    // 10 Hz. The single MapLibre/Three renderer still draws all 3D effects.
+    if(state.weatherRenderer&&now-lastWeatherUpdateAt>=90){
+      const weatherDelta=lastWeatherUpdateAt?Math.min(.2,(now-lastWeatherUpdateAt)/1000):.09;
+      const diagnostics=state.weatherRenderer.update({
+        environment:state.environment||environment.getCurrentEnvironment(),
+        latitude:state.latitude,longitude:state.longitude,altitudeM:state.altitude,
+        originAltitudeM:state.altitude,deltaSeconds:weatherDelta,elapsedSeconds:now/1000
+      });
+      state.cloudExposure=diagnostics.exposure;
+      state.weatherRenderDiagnostics=diagnostics;
+      const immersion=$("weatherImmersion");
+      if(immersion)immersion.style.opacity=String(state.cloudExposure*.42);
+      if(Math.abs(state.cloudExposure-(state.lastAppliedCloudExposure||0))>.07){
+        try{
+          const visibility=Number(state.environment?.visibilityKm)||70;
+          map.setFog?.({
+            color:state.cloudExposure>.38?"#bdcbd2":"#c4d8e2",
+            "horizon-blend":.12+state.cloudExposure*.54,
+            range:[1,Math.max(2,visibility/7*(1-state.cloudExposure*.88))]
+          });
+        }catch(_){}
+        state.lastAppliedCloudExposure=state.cloudExposure;
+      }
+      lastWeatherUpdateAt=now;
+    }
     // Keep fixed-step physics at 60 Hz, but cap forced map redraws to 40 Hz.
     if(steps>0 && now-lastMapTriggerAt>=1000/30){
       map.triggerRepaint();
@@ -1267,6 +1310,11 @@ export function installFlightSimulator(map,maplibregl){
     state,
     environment,
     getEnvironment:()=>environment.getCurrentEnvironment(),
+    setWeatherOptions:options=>{
+      state.weatherRenderer?.setOptions(options);
+      map.triggerRepaint();
+    },
+    getWeatherDiagnostics:()=>state.weatherRenderer?.getDiagnostics()||null,
     selectAircraft:buildAircraft,
     updateCamera:()=>updateWorldCamera(true),
     getMiniMap:()=>miniMapInstance,
