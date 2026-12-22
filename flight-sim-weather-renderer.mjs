@@ -276,6 +276,8 @@ export function createFlightWeatherRenderer(THREE, initialOptions = {}) {
     altostratus: new THREE.Color(0xd7e1e8),
     cumulonimbus: new THREE.Color(0x87939f)
   };
+  const stormTint = new THREE.Color(0x46515f);
+  const stormShade = new THREE.Color();
   let clouds = [];
   let cloudCache = new Map();
   let fieldRow = NaN, fieldColumn = NaN;
@@ -355,7 +357,11 @@ export function createFlightWeatherRenderer(THREE, initialOptions = {}) {
       const east = signedLongitudeDelta(cloud.longitude - longitude) * 111320 * cosine;
       const north = (cloud.latitude - latitude) * 111320;
       const isStorm = cloud.type === "cumulonimbus";
-      const shade = cloudColors[cloud.type] || cloudColors.cumulus;
+      const baseShade = cloudColors[cloud.type] || cloudColors.cumulus;
+      const stormActivity = clamp(Number(environment.stormActivityPct) || 0, 0, 100) / 100;
+      const shade = isStorm
+        ? stormShade.copy(baseShade).lerp(stormTint, stormActivity * 0.58)
+        : baseShade;
       for (const puff of cloud.puffs) {
         if (instanceIndex >= cloudMesh.instanceMatrix.count) break;
         dummy.position.set(east + puff.dx, cloud.baseM + puff.dy - originAltitudeM, north + puff.dz);
