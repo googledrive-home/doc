@@ -152,10 +152,14 @@ function createCloud(seed, latitude, longitude, settings) {
   const type = requestedType === "mixed" ? CLOUD_TYPES[typeIndex] : requestedType;
   const radiusM = type === "cirrus" ? 1500 + hashUnit(seed + ":radius") * 1100
     : 520 + hashUnit(seed + ":radius") * 700;
-  const baseM = Math.max(120, settings.cloudBaseM + (hashUnit(seed + ":base") - 0.5) * 420);
-  const defaultTop = type === "cumulonimbus"
-    ? Math.max(settings.cloudTopM, baseM + 6500)
-    : settings.cloudTopM;
+  let baseM = Math.max(120, settings.cloudBaseM + (hashUnit(seed + ":base") - 0.5) * 420);
+  if (type === "cirrus") baseM = Math.max(baseM, 7200 + hashUnit(seed + ":high-base") * 1800);
+  else if (type === "altostratus") baseM = Math.max(baseM, 2600);
+  else if (type === "stratus") baseM = Math.min(baseM, 1400);
+  else if (type === "cumulonimbus") baseM = Math.min(baseM, 2000);
+  const typeMinimumDepth = type === "cumulonimbus" ? 6500 : type === "cirrus" ? 1700
+    : type === "altostratus" ? 1400 : type === "stratus" ? 240 : 180;
+  const defaultTop = Math.max(settings.cloudTopM, baseM + typeMinimumDepth);
   const topM = Math.max(baseM + 180, defaultTop + (hashUnit(seed + ":top") - 0.5) * 480);
   return {
     key: String(seed),
