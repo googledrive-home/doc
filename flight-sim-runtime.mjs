@@ -52,7 +52,7 @@ export function installFlightSimulator(map,maplibregl){
     weatherRenderer:null,weatherRendererReady:false,cloudExposure:0,weatherRenderDiagnostics:null,
     skyEffects:null,skyEffectsReady:false,hemisphereLight:null,sunLight:null,
     solarLighting:null,stormEffects:null,fogState:null,terrainTrap:0,
-    lastAppliedFogAmount:-1,lastAppliedNightLighting:-1,
+    lastAppliedFogAmount:-1,lastAppliedFogRange:-1,lastAppliedNightLighting:-1,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const environment = createFlightEnvironment({
@@ -1397,7 +1397,8 @@ export function installFlightSimulator(map,maplibregl){
           elapsedSeconds:(Number(world.timestamp)||Date.now())/1000
         });
       }
-      if(Math.abs(state.fogState.amount-state.lastAppliedFogAmount)>.035){
+      if(Math.abs(state.fogState.amount-state.lastAppliedFogAmount)>.035 ||
+         Math.abs(state.fogState.rangeFar-state.lastAppliedFogRange)>.25){
         try{
           const night=Number(state.solarLighting?.nightFactor)||0;
           const fogColour=night>.65?"#35475b":state.fogState.amount>.35?"#aebfc8":"#c4d8e2";
@@ -1408,6 +1409,7 @@ export function installFlightSimulator(map,maplibregl){
           });
         }catch(_){}
         state.lastAppliedFogAmount=state.fogState.amount;
+        state.lastAppliedFogRange=state.fogState.rangeFar;
       }
       lastWeatherUpdateAt=now;
     }
