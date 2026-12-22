@@ -159,7 +159,8 @@
     .airport-legend b{font-size:9px;letter-spacing:0}
     .hint{position:absolute;z-index:5;right:13px;bottom:13px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);backdrop-filter:blur(13px);color:#c3d7e3;font-size:8px;text-align:right;pointer-events:none;line-height:1.5}
     .hint strong{color:var(--cyan)}
-    #cloudVeil{position:absolute;z-index:3;inset:0;pointer-events:none;opacity:0;overflow:hidden;transition:opacity .45s ease;mix-blend-mode:screen}
+    #cloudVeil{display:none!important}
+    #weatherImmersion{position:fixed;z-index:3;inset:0;pointer-events:none;opacity:0;background:rgba(225,237,244,.48);transition:opacity .5s ease;will-change:opacity}
     #cloudVeil:before,#cloudVeil:after{content:"";position:absolute;inset:-8% -12% 20%;filter:blur(17px);will-change:transform;background:
       radial-gradient(ellipse 16% 13% at 9% 74%,#f1fbffcc 0%,#d9edf486 45%,transparent 76%),
       radial-gradient(ellipse 22% 18% at 26% 66%,#f4fbffb8 0%,#d4e9f17a 48%,transparent 77%),
@@ -307,6 +308,7 @@
 <body>
   <div id="map" aria-label="Global satellite map and 3D terrain explorer"></div>
   <div id="cloudVeil" aria-hidden="true"></div>
+  <div id="weatherImmersion" aria-hidden="true"></div>
 
   <div class="topbar">
     <div class="brand">
@@ -767,13 +769,9 @@
         cloudVeil.style.opacity = "0";
         return;
       }
-      const coverage = settings.clouds / 100;
-      const zoom = map ? map.getZoom() : 1.6;
-      const pitch = map ? map.getPitch() : 0;
-      const distantView = localMode
-        ? Math.min(1, 0.28 + pitch / 85 * 0.72)
-        : Math.max(0.36, 1 - Math.max(0, zoom - 1.5) * 0.11);
-      cloudVeil.style.opacity = String(Math.min(0.48, coverage * (0.12 + distantView * 0.42)));
+      // Cloud cover is rendered as geographical 3D volumes by the shared
+      // flight layer; never paint a camera-locked cloud sheet over the map.
+      cloudVeil.style.opacity = "0";
     }
 
     function updateReadouts() {
