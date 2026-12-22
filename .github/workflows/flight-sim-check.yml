@@ -13,6 +13,7 @@ on:
       - "flight-sim-weather-renderer.mjs"
       - "flight-sim-atmosphere.mjs"
       - "flight-sim-world-scenery.mjs"
+      - "flight-sim-air-ops.mjs"
       - "flight-sim-enhancements.mjs"
       - "flight-cessna152.mjs"
       - "games/open-world/flight-physics.mjs"
@@ -65,6 +66,7 @@ jobs:
           node --check flight-sim-weather-renderer.mjs
           node --check flight-sim-atmosphere.mjs
           node --check flight-sim-world-scenery.mjs
+          node --check flight-sim-air-ops.mjs
           node --check flight-sim-enhancements.mjs
           node --check flight-cessna152.mjs
           node --check games/open-world/flight-physics.mjs
@@ -121,6 +123,7 @@ jobs:
           a380_spec = Path("flight-aircraft-specs.mjs").read_text(encoding="utf-8")
           cockpit = Path("flight-cessna152.mjs").read_text(encoding="utf-8")
           enhancements = Path("flight-sim-enhancements.mjs").read_text(encoding="utf-8")
+          air_ops = Path("flight-sim-air-ops.mjs").read_text(encoding="utf-8")
 
           page_required = [
               'id="map"',
@@ -300,5 +303,24 @@ jobs:
           for feature in ["integrateAircraftState", "pitchMoment", "rollMoment", "yawMoment", "angleOfAttack", "sideslip"]:
               if feature not in physics:
                   raise SystemExit("Flight dynamics feature missing: " + feature)
+          air_ops_required = [
+              "createSimulationTrafficFleet",
+              "stepSimulationTrafficFleet",
+              "buildFlightNavigationSolution",
+              "createSimAtcMessage",
+              "recordFlightTelemetry",
+              "buildFlightRecorderCsv",
+          ]
+          missing += ["Air operations module: " + feature for feature in air_ops_required if feature not in air_ops]
+          for feature in [
+              "flightOpsTab", "flightOpsPanel", "flightOpsTraffic",
+              "flightOpsNavigation", "flightOpsRadio", "flightOpsReplay",
+              "flightOpsExport", "flightOpsTrack",
+          ]:
+              if feature not in enhancements:
+                  missing.append("Flight operations UI missing: " + feature)
+          if missing:
+              raise SystemExit("Missing Flight Sim feature(s): " + ", ".join(missing))
+
           print("Earth integration, aircraft physics, wheel contact, cockpit structure, airport surfaces and UI checks passed.")
           PY
