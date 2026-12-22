@@ -974,7 +974,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (!airportIndexPromise) {
       airportIndexPromise = (async () => {
         try {
-          const response = await fetch(AIRPORTS_URL, { cache: "force-cache" });
+          const response = await fetch(AIRPORTS_URL, { cache: "force-cache", signal: AbortSignal.timeout(8000) });
           if (!response.ok) throw new Error("Airport register unavailable ("+response.status+").");
           const rows=parseCsv(await response.text()).filter(row =>
             ["large_airport", "medium_airport", "small_airport"].includes(row.type)
