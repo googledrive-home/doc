@@ -217,7 +217,7 @@ export function installFlightSimulator(map,maplibregl){
     if(!map.isStyleLoaded())return;
     const level=clamp(Number(amount)||0,0,1);
     for(const id of ["aerodrome-night-runway-edge","aerodrome-night-taxiway-edge"]){
-      if(map.getLayer(id))map.setPaintProperty(id,"line-opacity",level*(id.includes("runway")?.88:.48));
+      if(map.getLayer(id))map.setPaintProperty(id,"line-opacity",level * (id.includes("runway") ? .88 : .48));
     }
     if(map.getLayer("aerodrome-night-terminal-glow")){
       map.setPaintProperty("aerodrome-night-terminal-glow","fill-extrusion-opacity",level*.28);
@@ -1322,7 +1322,10 @@ export function installFlightSimulator(map,maplibregl){
           lighting.sunDirection.z*12000
         );
       }
-      setAirportNightLighting(lighting.airportLightOpacity);
+      if(Math.abs(lighting.airportLightOpacity-state.lastAppliedNightLighting)>.025){
+        setAirportNightLighting(lighting.airportLightOpacity);
+        state.lastAppliedNightLighting=lighting.airportLightOpacity;
+      }
       try{
         map.setSky?.({
           "sky-color":lighting.skyColor,
