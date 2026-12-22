@@ -6,6 +6,7 @@ import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, 
 import { createWorldFollowCameraOptions } from "../games/open-world/camera-rig.mjs";
 import { createFlightEnvironment } from "../flight-sim-environment.mjs";
 import { getWindAtAltitude, calculateCloudExposure, stepPrecipitationParticle } from "../flight-sim-weather-renderer.mjs";
+import { calculateStormEffects, calculateFogState, calculateSolarLighting, SOLAR_LIGHTING_PROFILES } from "../flight-sim-atmosphere.mjs";
 import { airbusA380Spec } from "../flight-aircraft-specs.mjs";
 
 const config = {
@@ -767,4 +768,81 @@ test("cloud and precipitation features reuse one renderer and instanced geometry
  assert.doesNotMatch(renderer,/new THREE\.WebGLRenderer/);
  assert.match(runtime,/createFlightWeatherRenderer\(THREE/);
  assert.match(runtime,/lastWeatherUpdateAt>=50/);
+});
+
+
+test("storm cells are geographically deterministic and create local turbulence gusts",()=>{
+ const clear={condition:"clear",cloudType:"cirrus",stormActivityPct:0,windVector:{x:0,z:0}};
+ const quiet=calculateStormEffects(clear,47.4438,-122.3088,2400,Date.UTC(2026,5,21,12));
+ assert.equal(quiet.intensity,0);
+ const storm={
+  condition:"thunderstorm",cloudType:"cumulonimbus",stormActivityPct:100,
+  windVector:{x:8,z:14}
+ };
+ const first=calculateStormEffects(storm,47.4438,-122.3088,2400,Date.UTC(2026,5,21,12));
+ const repeated=calculateStormEffects(storm,47.4438,-122.3088,2400,Date.UTC(2026,5,21,12));
+ assert.ok(first.intensity>0.05);
+ assert.ok(first.turbulence>0);
+ assert.deepEqual(first,repeated);
+ for(const component of Object.values(first.gust))assert.ok(Number.isFinite(component));
+ assert.ok(Number.isFinite(first.distanceKm));
+});
+
+test("fog combines humidity, visibility, altitude and local terrain exposure",()=>{
+ const damp={
+  humidityPct:98,temperatureC:5,visibilityKm:70,precipitation:"none",
+  sun:{altitude:-5}
+ };
+ const valley=calculateFogState(damp,{altitudeAGL:20,terrainTrap:.95,cloudExposure:0});
+ assert.ok(valley.amount>.65);
+ assert.ok(valley.effectiveVisibilityKm<70);
+ const dry={...damp,humidityPct:25,visibilityKm:70};
+ const summit=calculateFogState(dry,{altitudeAGL:1800,terrainTrap:0,cloudExposure:0});
+ assert.ok(summit.amount<.05);
+ const lowVisibility=calculateFogState({...dry,visibilityKm:2},{altitudeAGL:800,terrainTrap:0,cloudExposure:0});
+ assert.ok(lowVisibility.amount>0.5);
+});
+
+test("solar lighting distinguishes full daylight, twilight and night",()=>{
+ assert.equal(Object.keys(SOLAR_LIGHTING_PROFILES).length,10);
+ const day=calculateSolarLighting({
+  sun:{altitude:55,azimuth:180,hourAngle:0,elevationFactor:.8},
+  moon:{altitude:-20,illumination:.2},cloudCoveragePct:10,humidityPct:35,
+  visibilityKm:70,season:"summer",altitudeM:0
+ });
+ const night=calculateSolarLighting({
+  sun:{altitude:-18,azimuth:20,hourAngle:120,elevationFactor:0},
+  moon:{altitude:35,illumination:.9},cloudCoveragePct:5,humidityPct:35,
+  visibilityKm:70,season:"winter",altitudeM:0
+ });
+ assert.ok(day.dayFactor>.95);
+ assert.ok(day.sunIntensity>night.sunIntensity);
+ assert.ok(night.nightFactor>.95);
+ assert.ok(night.starOpacity>.7);
+ assert.ok(night.moonIntensity>0);
+ assert.ok(night.airportLightOpacity>.9);
+ assert.ok(Number.isFinite(day.sunDirection.x+day.sunDirection.y+day.sunDirection.z));
+});
+
+test("Parts 5–9 are integrated into the existing flight simulation rather than a second renderer",async()=>{
+ const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
+ const enhancements=await readFile(new URL("../flight-sim-enhancements.mjs",import.meta.url),"utf8");
+ const atmosphere=await readFile(new URL("../flight-sim-atmosphere.mjs",import.meta.url),"utf8");
+ assert.match(runtime,/calculateStormEffects/);
+ assert.match(runtime,/state\.stormEffects\?\.gust/);
+ assert.match(runtime,/calculateFogState/);
+ assert.match(runtime,/map\.queryTerrainElevation/);
+ assert.match(runtime,/createFlightSkyEffects/);
+ assert.match(runtime,/setWorldTime/);
+ assert.match(runtime,/aerodrome-night-runway-edge/);
+ assert.match(runtime,/aerodrome-night-taxiway-edge/);
+ assert.match(runtime,/aerodrome-night-terminal-glow/);
+ assert.match(runtime,/new THREE\.WebGLRenderer\(\{canvas:map\.getCanvas\(\),context:gl/);
+ assert.match(enhancements,/data-tab="world"/);
+ assert.match(enhancements,/Thunderstorm activity/);
+ assert.match(enhancements,/Manual date\/time \(UTC\)/);
+ assert.match(enhancements,/Pause manual simulation time/);
+ assert.match(atmosphere,/Low-cost night stars/);
+ assert.match(atmosphere,/Reusable lightning bolt/);
+ assert.match(atmosphere,/playThunder/);
 });
