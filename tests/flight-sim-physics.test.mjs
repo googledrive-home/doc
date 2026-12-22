@@ -6,7 +6,7 @@ import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, 
 import { createWorldFollowCameraOptions } from "../games/open-world/camera-rig.mjs";
 import { createFlightEnvironment } from "../flight-sim-environment.mjs";
 import { getWindAtAltitude, calculateCloudExposure, stepPrecipitationParticle } from "../flight-sim-weather-renderer.mjs";
-import { calculateStormEffects, calculateFogState, calculateSolarLighting, SOLAR_LIGHTING_PROFILES } from "../flight-sim-atmosphere.mjs";
+import { calculateStormEffects, calculateFogState, calculateSolarLighting, calculateThunderDelay, SOLAR_LIGHTING_PROFILES } from "../flight-sim-atmosphere.mjs";
 import { airbusA380Spec } from "../flight-aircraft-specs.mjs";
 
 const config = {
@@ -770,6 +770,14 @@ test("cloud and precipitation features reuse one renderer and instanced geometry
  assert.match(runtime,/lastWeatherUpdateAt>=50/);
 });
 
+
+test("thunder delay scales with storm distance and is bounded",()=>{
+ assert.equal(calculateThunderDelay(0),0);
+ assert.equal(calculateThunderDelay(1),2.9);
+ assert.equal(calculateThunderDelay(2),5.8);
+ assert.equal(calculateThunderDelay(10),12);
+ assert.equal(calculateThunderDelay(-2),0);
+});
 
 test("storm cells are geographically deterministic and create local turbulence gusts",()=>{
  const clear={condition:"clear",cloudType:"cirrus",stormActivityPct:0,windVector:{x:0,z:0}};
