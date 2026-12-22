@@ -973,6 +973,7 @@ test("Parts 10–15 retain globe terrain and add bounded nearby OSM scenery",asy
  assert.match(runtime,/terrainProjectionGraceUntil/);
  assert.match(runtime,/lastValidTerrainElevation/);
  assert.match(runtime,/terrainZeroFallbackCount/);
+ assert.match(runtime,/terrainDiscontinuityFallbackCount/);
  assert.match(runtime,/\[out:json\]\[timeout:20\]\[maxsize:16000000\]/);
  assert.match(scenery,/maxFeatures/);
  assert.match(scenery,/stepAirportVehicles/);
