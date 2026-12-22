@@ -1352,14 +1352,21 @@ export function installFlightSimulator(map,maplibregl){
     // existing MapLibre/Three renderer remains the only WebGL context.
     if(state.weatherRenderer&&now-lastWeatherUpdateAt>=50){
       const weatherDelta=lastWeatherUpdateAt?Math.min(.2,(now-lastWeatherUpdateAt)/1000):.09;
+      const world=state.environment||environment.getCurrentEnvironment();
+      const stormIntensity=clamp(Number(state.stormEffects?.intensity)||0,0,1);
+      const stormPrecipitation=stormIntensity>.18
+        ?(Number(world.temperatureC)<=1?"snow":"rain"):world.precipitation;
+      const weatherEnvironment=stormIntensity>.18
+        ?{...world,precipitation:world.precipitation==="none"?stormPrecipitation:world.precipitation,
+          weatherIntensity:Math.max(Number(world.weatherIntensity)||0,stormIntensity)}
+        :world;
       const diagnostics=state.weatherRenderer.update({
-        environment:state.environment||environment.getCurrentEnvironment(),
+        environment:weatherEnvironment,
         latitude:state.latitude,longitude:state.longitude,altitudeM:state.altitude,
         originAltitudeM:state.altitude,deltaSeconds:weatherDelta,elapsedSeconds:now/1000
       });
       state.cloudExposure=diagnostics.exposure;
       state.weatherRenderDiagnostics=diagnostics;
-      const world=state.environment||environment.getCurrentEnvironment();
       state.fogState=calculateFogState(world,{
         altitudeAGL:state.altitude-state.groundAltitude,
         terrainTrap:state.terrainTrap,
