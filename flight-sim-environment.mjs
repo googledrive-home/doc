@@ -186,6 +186,7 @@ export function createFlightEnvironment(initial = {}) {
     precipitation: "none",
     precipitationMode: "none",
     weatherIntensity: 0,
+    stormActivityPct: 0,
     turbulence: 0
   };
 
@@ -284,6 +285,9 @@ export function createFlightEnvironment(initial = {}) {
     }
     if (Object.prototype.hasOwnProperty.call(patch, "weatherIntensity")) {
       data.weatherIntensity = clamp(finite(patch.weatherIntensity, data.weatherIntensity), 0, 1);
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, "stormActivityPct")) {
+      data.stormActivityPct = clamp(finite(patch.stormActivityPct, data.stormActivityPct), 0, 100);
     }
     data.precipitation = data.precipitationMode === "auto"
       ? (data.temperatureC <= 1 ? "snow" : "rain")
