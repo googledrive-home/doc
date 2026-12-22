@@ -14,6 +14,7 @@ on:
       - "flight-sim-atmosphere.mjs"
       - "flight-sim-world-scenery.mjs"
       - "flight-sim-air-ops.mjs"
+      - "flight-sim-avionics.mjs"
       - "flight-sim-enhancements.mjs"
       - "flight-cessna152.mjs"
       - "games/open-world/flight-physics.mjs"
@@ -67,6 +68,7 @@ jobs:
           node --check flight-sim-atmosphere.mjs
           node --check flight-sim-world-scenery.mjs
           node --check flight-sim-air-ops.mjs
+          node --check flight-sim-avionics.mjs
           node --check flight-sim-enhancements.mjs
           node --check flight-cessna152.mjs
           node --check games/open-world/flight-physics.mjs
@@ -124,6 +126,7 @@ jobs:
           cockpit = Path("flight-cessna152.mjs").read_text(encoding="utf-8")
           enhancements = Path("flight-sim-enhancements.mjs").read_text(encoding="utf-8")
           air_ops = Path("flight-sim-air-ops.mjs").read_text(encoding="utf-8")
+          avionics = Path("flight-sim-avionics.mjs").read_text(encoding="utf-8")
 
           page_required = [
               'id="map"',
@@ -319,6 +322,18 @@ jobs:
           ]:
               if feature not in enhancements:
                   missing.append("Flight operations UI missing: " + feature)
+          avionics_required = [
+              "calculateAutopilotTargets", "buildAircraftChecklist",
+              "calculateRunwayApproachGuidance", "createFlightSessionSnapshot",
+              "validateFlightSessionSnapshot",
+          ]
+          missing += ["Avionics module: " + feature for feature in avionics_required if feature not in avionics]
+          for feature in [
+              "flightOpsApMaster", "flightOpsApHeading", "flightOpsApAltitude",
+              "flightOpsChecklist", "flightOpsApproach", "flightOpsSave", "flightOpsLoad",
+          ]:
+              if feature not in enhancements:
+                  missing.append("Flight avionics UI missing: " + feature)
           if missing:
               raise SystemExit("Missing Flight Sim feature(s): " + ", ".join(missing))
 
