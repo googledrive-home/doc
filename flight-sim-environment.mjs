@@ -179,10 +179,12 @@ export function createFlightEnvironment(initial = {}) {
     humidityPct: 50,
     visibilityKm: 70,
     cloudCoveragePct: 35,
+    cloudType: "mixed",
     cloudBaseM: 2000,
     cloudTopM: 6000,
     cloudMovement: { x: 0, y: 0, z: 0 },
     precipitation: "none",
+    precipitationMode: "none",
     weatherIntensity: 0,
     turbulence: 0
   };
@@ -263,6 +265,10 @@ export function createFlightEnvironment(initial = {}) {
     if (Object.prototype.hasOwnProperty.call(patch, "cloudCoveragePct")) {
       data.cloudCoveragePct = clamp(finite(patch.cloudCoveragePct, data.cloudCoveragePct), 0, 100);
     }
+    if (Object.prototype.hasOwnProperty.call(patch, "cloudType") &&
+        ["mixed", "cirrus", "cumulus", "stratocumulus", "stratus", "altostratus", "cumulonimbus"].includes(patch.cloudType)) {
+      data.cloudType = patch.cloudType;
+    }
     if (Object.prototype.hasOwnProperty.call(patch, "cloudBaseM")) {
       data.cloudBaseM = clamp(finite(patch.cloudBaseM, data.cloudBaseM), 0, 20000);
     }
@@ -273,12 +279,15 @@ export function createFlightEnvironment(initial = {}) {
       data.visibilityKm = clamp(finite(patch.visibilityKm, data.visibilityKm), 0.05, 100);
     }
     if (Object.prototype.hasOwnProperty.call(patch, "precipitation") &&
-        ["none", "rain", "snow", "mixed"].includes(patch.precipitation)) {
-      data.precipitation = patch.precipitation;
+        ["none", "auto", "rain", "snow", "mixed"].includes(patch.precipitation)) {
+      data.precipitationMode = patch.precipitation;
     }
     if (Object.prototype.hasOwnProperty.call(patch, "weatherIntensity")) {
       data.weatherIntensity = clamp(finite(patch.weatherIntensity, data.weatherIntensity), 0, 1);
     }
+    data.precipitation = data.precipitationMode === "auto"
+      ? (data.temperatureC <= 1 ? "snow" : "rain")
+      : data.precipitationMode;
     const direction = radians(data.windDirectionDeg);
     data.windVector = {
       x: Math.sin(direction) * data.windSpeedMps,
@@ -304,6 +313,7 @@ export function createFlightEnvironment(initial = {}) {
     if (Object.prototype.hasOwnProperty.call(patch, "humidityPct")) {
       data.humidityPct = clamp(finite(patch.humidityPct, data.humidityPct), 0, 100);
     }
+    if (data.precipitationMode === "auto") data.precipitation = data.temperatureC <= 1 ? "snow" : "rain";
     if (Object.prototype.hasOwnProperty.call(patch, "visibilityKm")) {
       data.visibilityKm = clamp(finite(patch.visibilityKm, data.visibilityKm), 0.05, 100);
     }
