@@ -1782,12 +1782,16 @@ export function installFlightSimulator(map,maplibregl){
       map.triggerRepaint();
     },
     setSceneryOptions:options=>{
+      const previous=state.sceneryOptions.buildingsEnabled;
       Object.assign(state.sceneryOptions,options||{});
-      const visibility=state.sceneryOptions.buildingsEnabled?"visible":"none";
+      const enabled=state.sceneryOptions.buildingsEnabled!==false;
+      if(previous===enabled)return;
+      state.sceneryOptions.buildingsEnabled=enabled;
+      const visibility=enabled?"visible":"none";
       if(map.getLayer("world-building-footprints"))map.setLayoutProperty("world-building-footprints","visibility",visibility);
       if(map.getLayer("world-building-extrusions"))map.setLayoutProperty("world-building-extrusions","visibility",visibility);
       map.getSource("world-buildings")?.setData(
-        state.sceneryOptions.buildingsEnabled?worldBuildingsCache:{type:"FeatureCollection",features:[]}
+        enabled?worldBuildingsCache:{type:"FeatureCollection",features:[]}
       );
       map.triggerRepaint();
     },
