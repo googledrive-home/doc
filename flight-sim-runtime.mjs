@@ -6,6 +6,7 @@ import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, 
 import { createWorldFollowCameraOptions } from "./games/open-world/camera-rig.mjs";
 import { createFlightEnvironment } from "./flight-sim-environment.mjs";
 import { createFlightWeatherRenderer } from "./flight-sim-weather-renderer.mjs";
+import { calculateAutopilotTargets } from "./flight-sim-avionics.mjs";
 import { calculateStormEffects, calculateFogState, calculateSolarLighting, createFlightSkyEffects } from "./flight-sim-atmosphere.mjs";
 import {
   parseOsmBuildingElements, parseOsmAirportElements, parseOsmServiceRoads,
@@ -43,6 +44,7 @@ export function installFlightSimulator(map,maplibregl){
     airspeed:0,rpm:0,verticalSpeed:0,fuelRemaining:100,wind:{x:0,y:0,z:0},turbulence:0,flightAssist:false,stallAssist:false,
     pitchInput:0,rollInput:0,yawInput:0,
     targetPitch:0,targetRoll:0,targetYaw:0,
+    autopilot:{enabled:false,headingHold:false,altitudeHold:false,headingTargetDeg:160,altitudeTargetM:500},
     mousePitch:0,mouseRoll:0,mouseActive:false,
     time:0,lastTerrainSample:0,lastCameraUpdate:0,
     aircraftType:"cessna152",parts:null,layer:null,renderer:null,scene:null,camera:null,
@@ -1013,6 +1015,15 @@ export function installFlightSimulator(map,maplibregl){
       state.targetPitch=clamp(state.yokePitch+(keys.has("ArrowUp")?1:0)-(keys.has("ArrowDown")?1:0),-1,1);
     }
     state.targetYaw=(keys.has("ArrowRight")?1:0)-(keys.has("ArrowLeft")?1:0);
+    // The game autopilot controls only heading/altitude axes selected by the
+    // player. It does not operate on the ground and never controls throttle,
+    // gear, flaps or landing; pilot inputs remain available when it is off.
+    const autopilotTargets=calculateAutopilotTargets(state,state.autopilot);
+    if(autopilotTargets.active){
+      if(autopilotTargets.targetRoll!==null)state.targetRoll=autopilotTargets.targetRoll;
+      if(autopilotTargets.targetPitch!==null)state.targetPitch=autopilotTargets.targetPitch;
+      state.targetYaw=0;
+    }
     if(state.flightAssist){
       // Keep keyboard and yoke deflections proportional rather than allowing
       // a full key press to command an abrupt trainer-aircraft manoeuvre.
