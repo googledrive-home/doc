@@ -6,6 +6,7 @@ import { getContactDatumOffset, solveLandingGearContact, sampleRunwayElevation, 
 import { createWorldFollowCameraOptions } from "./games/open-world/camera-rig.mjs";
 import { createFlightEnvironment } from "./flight-sim-environment.mjs";
 import { createFlightWeatherRenderer } from "./flight-sim-weather-renderer.mjs";
+import { calculateStormEffects, calculateFogState, calculateSolarLighting, createFlightSkyEffects } from "./flight-sim-atmosphere.mjs";
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const radians=degrees=>degrees*Math.PI/180;
@@ -49,6 +50,9 @@ export function installFlightSimulator(map,maplibregl){
     mapLayerRenderCount:0,renderedAircraftWorldScale:0,renderedAircraftWorldSpan:0,
     renderedAircraftNdc:null,
     weatherRenderer:null,weatherRendererReady:false,cloudExposure:0,weatherRenderDiagnostics:null,
+    skyEffects:null,skyEffectsReady:false,hemisphereLight:null,sunLight:null,
+    solarLighting:null,stormEffects:null,fogState:null,terrainTrap:0,
+    lastAppliedFogAmount:-1,lastAppliedNightLighting:-1,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const environment = createFlightEnvironment({
@@ -489,8 +493,16 @@ export function installFlightSimulator(map,maplibregl){
     }
     axes();
     const groundAltitudes=state.wheelGroundAltitudes.length===contactPoints.length?state.wheelGroundAltitudes:null;
-    const base=state.wind||{x:0,y:0,z:0},turbulence=clamp(Number(state.turbulence)||0,0,1);
-    const wind={x:base.x+Math.sin(state.time*7.3)*turbulence*2.4,y:base.y+Math.cos(state.time*9.1)*turbulence*1.1,z:base.z+Math.cos(state.time*5.7)*turbulence*2};
+    const base=state.wind||{x:0,y:0,z:0};
+    const baseTurbulence=clamp(Number(state.turbulence)||0,0,1);
+    const stormTurbulence=clamp(Number(state.stormEffects?.turbulence)||0,0,.82);
+    const turbulence=clamp(baseTurbulence+stormTurbulence,0,1);
+    const gust=state.stormEffects?.gust||{x:0,y:0,z:0};
+    const wind={
+      x:base.x+Math.sin(state.time*7.3)*turbulence*2.4+(Number(gust.x)||0),
+      y:base.y+Math.cos(state.time*9.1)*turbulence*1.1+(Number(gust.y)||0),
+      z:base.z+Math.cos(state.time*5.7)*turbulence*2+(Number(gust.z)||0)
+    };
     const velocity={x:state.east,y:state.up,z:state.north};
     const config={stallSpeed:spec.stallSpeed,criticalAoA:spec.criticalAoA,stallDropRate:spec.stallDropRate,wingArea:spec.wingArea,aspectRatio:spec.aspectRatio,cl0:spec.cl0,clSlope:spec.clSlope,clMax:spec.clMax,maxThrust:spec.maxThrust,cd0:spec.cd0,propeller:spec.propeller,pitchAcceleration:spec.pitchAcceleration,rollAcceleration:spec.rollAcceleration,yawAcceleration:spec.yawAcceleration,halfX:spec.inertia[0],halfY:spec.inertia[1],halfZ:spec.inertia[2]};
     const afterburner=state.aircraftType==="f16"&&state.engineRunning&&state.enginePower>=.9;
@@ -672,11 +684,15 @@ export function installFlightSimulator(map,maplibregl){
         state.renderer.toneMapping=THREE.ACESFilmicToneMapping;
         state.renderer.toneMappingExposure=1.12;
         state.renderer.shadowMap.enabled=false;
-        state.scene.add(new THREE.HemisphereLight(0xe5f5ff,0x48545a,1.55));
-        const sun=new THREE.DirectionalLight(0xfff0d4,2.25);
-        sun.position.set(-4,8,5);state.scene.add(sun);
-        const rim=new THREE.DirectionalLight(0x8bc7e4,.75);
+        state.hemisphereLight=new THREE.HemisphereLight(0xe5f5ff,0x48545a,1.2);
+        state.scene.add(state.hemisphereLight);
+        state.sunLight=new THREE.DirectionalLight(0xfff0d4,1.8);
+        state.sunLight.position.set(-4,8,5);state.scene.add(state.sunLight);
+        const rim=new THREE.DirectionalLight(0x8bc7e4,.5);
         rim.position.set(5,4,-6);state.scene.add(rim);
+        state.skyEffects=createFlightSkyEffects(THREE);
+        state.skyEffectsReady=Boolean(state.skyEffects);
+        if(state.skyEffects)state.scene.add(state.skyEffects.group);
         const selectedQuality=document.querySelector('input[name="quality"]:checked')?.value||"saver";
         const weatherRenderer=createFlightWeatherRenderer(THREE,{
           quality:selectedQuality,
@@ -870,6 +886,13 @@ export function installFlightSimulator(map,maplibregl){
           state.weatherRenderer=null;
           state.weatherRendererReady=false;
         }
+        if(state.skyEffects){
+          state.skyEffects.dispose();
+          state.skyEffects=null;
+          state.skyEffectsReady=false;
+        }
+        state.hemisphereLight=null;
+        state.sunLight=null;
         state.scene=null;state.camera=null;state.parts=null;
       }
     };
@@ -1250,6 +1273,23 @@ export function installFlightSimulator(map,maplibregl){
       environment.advanceTime(environmentDelta);
       environment.updateLocation({latitude:state.latitude,longitude:state.longitude,altitudeM:state.altitude});
       state.environment=environment.getCurrentEnvironment();
+      const world=state.environment;
+      state.solarLighting=calculateSolarLighting(world);
+      state.stormEffects=calculateStormEffects(
+        world,state.latitude,state.longitude,state.altitude,world.timestamp
+      );
+      // Sample only already-loaded DEM heights. No terrain requests are made here.
+      try{
+        const centre=map.queryTerrainElevation([state.longitude,state.latitude],{exaggerated:true});
+        const neighbours=[
+          map.queryTerrainElevation([state.longitude-.015,state.latitude],{exaggerated:true}),
+          map.queryTerrainElevation([state.longitude+.015,state.latitude],{exaggerated:true}),
+          map.queryTerrainElevation([state.longitude,state.latitude-.015],{exaggerated:true}),
+          map.queryTerrainElevation([state.longitude,state.latitude+.015],{exaggerated:true})
+        ].filter(Number.isFinite);
+        state.terrainTrap=Number.isFinite(centre)&&neighbours.length>=3
+          ?clamp((neighbours.reduce((sum,value)=>sum+value,0)/neighbours.length-centre)/220,0,1):0;
+      }catch(_){state.terrainTrap=0;}
       lastEnvironmentSync=now;
     }
     // Weather geometry and particles are updated at a bounded 20 Hz. The
@@ -1263,18 +1303,34 @@ export function installFlightSimulator(map,maplibregl){
       });
       state.cloudExposure=diagnostics.exposure;
       state.weatherRenderDiagnostics=diagnostics;
+      const world=state.environment||environment.getCurrentEnvironment();
+      state.fogState=calculateFogState(world,{
+        altitudeAGL:state.altitude-state.groundAltitude,
+        terrainTrap:state.terrainTrap,
+        cloudExposure:state.cloudExposure
+      });
       const immersion=$("weatherImmersion");
-      if(immersion)immersion.style.opacity=String(state.cloudExposure*.42);
-      if(Math.abs(state.cloudExposure-(state.lastAppliedCloudExposure||0))>.07){
+      if(immersion)immersion.style.opacity=String(state.cloudExposure*.34);
+      if(state.skyEffects){
+        state.skyEffects.update({
+          environment:world,
+          lighting:state.solarLighting||calculateSolarLighting(world),
+          stormEffects:state.stormEffects,
+          deltaSeconds:weatherDelta,
+          elapsedSeconds:(Number(world.timestamp)||Date.now())/1000
+        });
+      }
+      if(Math.abs(state.fogState.amount-state.lastAppliedFogAmount)>.035){
         try{
-          const visibility=Number(state.environment?.visibilityKm)||70;
+          const night=Number(state.solarLighting?.nightFactor)||0;
+          const fogColour=night>.65?"#35475b":state.fogState.amount>.35?"#aebfc8":"#c4d8e2";
           map.setFog?.({
-            color:state.cloudExposure>.38?"#bdcbd2":"#c4d8e2",
-            "horizon-blend":.12+state.cloudExposure*.54,
-            range:[1,Math.max(2,visibility/7*(1-state.cloudExposure*.88))]
+            color:fogColour,
+            "horizon-blend":state.fogState.horizonBlend,
+            range:[1,Math.max(1.5,state.fogState.rangeFar)]
           });
         }catch(_){}
-        state.lastAppliedCloudExposure=state.cloudExposure;
+        state.lastAppliedFogAmount=state.fogState.amount;
       }
       lastWeatherUpdateAt=now;
     }
@@ -1314,6 +1370,18 @@ export function installFlightSimulator(map,maplibregl){
       state.weatherRenderer?.setOptions(options);
       map.triggerRepaint();
     },
+    setWorldTime:patch=>{
+      state.environment=environment.updateTime(patch||{});
+      state.solarLighting=calculateSolarLighting(state.environment);
+      map.triggerRepaint();
+      return state.environment;
+    },
+    getAtmosphereDiagnostics:()=>({
+      solarLighting:state.solarLighting,
+      stormEffects:state.stormEffects,
+      fogState:state.fogState,
+      terrainTrap:state.terrainTrap
+    }),
     getWeatherDiagnostics:()=>state.weatherRenderer?.getDiagnostics()||null,
     selectAircraft:buildAircraft,
     updateCamera:()=>updateWorldCamera(true),
