@@ -342,12 +342,14 @@ try {
       altitude:state?.altitude,groundAltitude:state?.groundAltitude,
       startAltitude:window.__PART10_GROUND_DATUM__?.altitude,
       startGroundAltitude:window.__PART10_GROUND_DATUM__?.groundAltitude,
-      terrainZeroFallbackCount:state?.terrainZeroFallbackCount||0
+      terrainZeroFallbackCount:state?.terrainZeroFallbackCount||0,
+      terrainDiscontinuityFallbackCount:state?.terrainDiscontinuityFallbackCount||0
     };
   });
   if(regionalTerrain.projection!=="mercator"||!regionalTerrain.sameSource||
      !Number.isFinite(regionalTerrain.elevation)||
      regionalTerrain.terrainZeroFallbackCount<1||
+     regionalTerrain.terrainDiscontinuityFallbackCount<1||
      Math.abs(regionalTerrain.altitude-regionalTerrain.startAltitude)>2||
      Math.abs(regionalTerrain.groundAltitude-regionalTerrain.startGroundAltitude)>2){
     throw new Error("Regional terrain reattachment changed the aircraft ground datum: "+JSON.stringify(regionalTerrain));
