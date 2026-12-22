@@ -782,6 +782,7 @@ export function installFlightSimulator(map,maplibregl){
     state.parkingBrake=true;state.gearDown=true;state.flaps=0;state.onGround=true;
     state.altitude=state.groundAltitude;state.cgAltitude=state.altitude+state.cgHeight;state.agl=state.cgHeight;
     state.stall=false;state.airspeed=0;state.verticalSpeed=0;state.rpm=0;state.fuelRemaining=100;
+    state.autopilot={enabled:false,headingHold:false,altitudeHold:false,headingTargetDeg:160,altitudeTargetM:500};
     state.parts.update(0,{enginePower:0,engineRunning:false,surfaces:{}});
     drawAircraftCards();updateHUD();
     const readyMessage=state.aircraftType==="airbusA380"
