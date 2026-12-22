@@ -93,6 +93,7 @@ export function installFlightSimulator(map,maplibregl){
   let airportSurfaceLoading=false;
   let airportSurfaceAttemptAt=-Infinity;
   let airportSurfaceCentre=[state.latitude-1,state.longitude-1];
+  let worldBuildingsCache={type:"FeatureCollection",features:[]};
   let lastAirportVehicleUpdateAt=0;
   let lastTerrainSnowUpdateAt=0;
   let isRunning=false;
@@ -507,6 +508,7 @@ export function installFlightSimulator(map,maplibregl){
           centreLat:lat,centreLon:lon,radiusMetres:2800,maxFeatures:sceneryQuality
         })
         :{type:"FeatureCollection",features:[]};
+      worldBuildingsCache=worldBuildings;
       const water=parseOsmWaterElements(data.elements,{
         centreLat:lat,centreLon:lon,radiusMetres:4800
       });
@@ -1690,7 +1692,9 @@ export function installFlightSimulator(map,maplibregl){
       const visibility=state.sceneryOptions.buildingsEnabled?"visible":"none";
       if(map.getLayer("world-building-footprints"))map.setLayoutProperty("world-building-footprints","visibility",visibility);
       if(map.getLayer("world-building-extrusions"))map.setLayoutProperty("world-building-extrusions","visibility",visibility);
-      if(!state.sceneryOptions.buildingsEnabled)map.getSource("world-buildings")?.setData({type:"FeatureCollection",features:[]});
+      map.getSource("world-buildings")?.setData(
+        state.sceneryOptions.buildingsEnabled?worldBuildingsCache:{type:"FeatureCollection",features:[]}
+      );
       map.triggerRepaint();
     },
     setWorldTime:patch=>{
