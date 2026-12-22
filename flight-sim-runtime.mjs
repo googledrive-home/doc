@@ -395,37 +395,21 @@ export function installFlightSimulator(map,maplibregl){
       .map(([x,y])=>[x/lonScale,y/latScale]);
   }
 
-  function parseAirportSurfaceElements(elements,centreLat){
-    const surfaces=[],centres=[],buildings=[];
-    for(const element of elements||[]){
-      if(element.type!=="way"||!Array.isArray(element.geometry)||element.geometry.length<2)continue;
-      const tags=element.tags||{},coords=element.geometry.map(point=>[Number(point.lon),Number(point.lat)]);
-      if(coords.some(point=>!Number.isFinite(point[0])||!Number.isFinite(point[1])))continue;
-      const aeroway=tags.aeroway||"";
-      if(["runway","taxiway","apron","helipad"].includes(aeroway)){
-        const widthRaw=parseFloat(String(tags.width||"").replace(/[^0-9.]/g,""));
-        const defaultWidth=aeroway==="runway"?42:aeroway==="taxiway"?18:0;
-        const width=Math.max(aeroway==="runway"?18:6,Math.min(100,widthRaw||defaultWidth));
-        const closed=coords.length>3&&coords[0][0]===coords[coords.length-1][0]&&coords[0][1]===coords[coords.length-1][1];
-        let ring=null,centreCoords=null;
-        if(aeroway==="runway"||aeroway==="taxiway"){
-          if(closed){ring=coords;centreCoords=centrelineFromArea(coords,centreLat);}
-          else{ring=offsetRunwayPolygon(coords,width,centreLat);centreCoords=coords;}
-        }else if(closed)ring=coords;
-        if(ring)surfaces.push({type:"Feature",properties:{id:element.id,kind:aeroway,ref:tags.ref||"",surface:tags.surface||"asphalt",width},
-          geometry:{type:"Polygon",coordinates:[ring]}});
-        if(centreCoords)centres.push({type:"Feature",properties:{id:element.id,kind:aeroway,ref:tags.ref||""},
-          geometry:{type:"LineString",coordinates:centreCoords}});
-      }
-      const buildingKind=tags.building==="hangar"?"hangar":tags.building==="terminal"||tags.amenity==="terminal"?"terminal":null;
-      if(buildingKind&&coords.length>3&&coords[0][0]===coords[coords.length-1][0]&&coords[0][1]===coords[coords.length-1][1]){
-        const height=parseFloat(String(tags.height||"").replace(/[^0-9.]/g,""));
-        const levels=Number(tags["building:levels"])||1;
-        buildings.push({type:"Feature",properties:{id:element.id,kind:buildingKind,height:Math.max(4,Math.min(40,height||levels*4.2))},
-          geometry:{type:"Polygon",coordinates:[coords]}});
-      }
-    }
-    return {surfaces,centres,buildings};
+  function parseAirportSurfaceElements(elements,centreLat,centreLon,quality){
+    const caps={saver:260,balanced:440,high:700};
+    const maxFeatures=caps[quality]||caps.saver;
+    const result=parseOsmAirportElements(elements,{
+      centreLat,centreLon,radiusMetres:5200,maxFeatures
+    });
+    return {
+      surfaces:result.surfaces.features,
+      centres:result.centres.features,
+      buildings:result.buildings.features,
+      stands:result.stands.features,
+      thresholds:result.thresholds.features,
+      holding:result.holding.features,
+      bridges:result.bridges.features
+    };
   }
 
   async function loadNearbyAirportSurfaces(force=false){
@@ -437,7 +421,15 @@ export function installFlightSimulator(map,maplibregl){
     if(!force&&state.time-airportSurfaceAttemptAt<20)return;
     airportSurfaceAttemptAt=state.time;
     airportSurfaceLoading=true;
-    const query='[out:json][timeout:22];(way(around:5200,'+lat+','+lon+')["aeroway"~"^(runway|taxiway|apron|helipad)$"];way(around:5200,'+lat+','+lon+')["building"~"^(hangar|terminal)$"];way(around:5200,'+lat+','+lon+')["amenity"="terminal"];);out body geom;';
+    const query='[out:json][timeout:20][maxsize:16000000];('+
+      'way(around:5200,'+lat+','+lon+')["aeroway"~"^(runway|taxiway|apron|helipad|jet_bridge|service_road)$"];'+
+      'way(around:5200,'+lat+','+lon+')["building"~"^(hangar|terminal|control_tower|industrial|warehouse|cargo|fire_station|service)$"];'+
+      'way(around:2800,'+lat+','+lon+')["building"];'+
+      'way(around:4800,'+lat+','+lon+')["natural"~"^(water|beach)$"];'+
+      'way(around:4800,'+lat+','+lon+')["waterway"~"^(river|canal|stream|ditch)$"];'+
+      'way(around:5200,'+lat+','+lon+')["highway"="service"]["service"~"^(airport|parking_aisle|airport_service)$"];'+
+      'node(around:5200,'+lat+','+lon+')["aeroway"~"^(parking_position|aircraft_stand|gate|holding_position)$"];'+
+      ');out body geom;';
     try{
       let response=null;
       for(const endpoint of ["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"]){
@@ -447,12 +439,53 @@ export function installFlightSimulator(map,maplibregl){
         }catch(_){}
       }
       if(!response||!response.ok)throw new Error("OpenStreetMap aerodrome data unavailable.");
-      const data=await response.json(),result=parseAirportSurfaceElements(data.elements,lat);
+      const data=await response.json();
+      const quality=document.querySelector('input[name="quality"]:checked')?.value||"saver";
+      const result=parseAirportSurfaceElements(data.elements,lat,lon,quality);
+      const sceneryQuality={saver:220,balanced:390,high:620}[quality]||220;
+      const buildingElements=(data.elements||[]).filter(element=>{
+        const tags=element.tags||{};
+        return tags.building&&!tags.aeroway&&tags.amenity!=="terminal";
+      });
+      const worldBuildings=state.sceneryOptions.buildingsEnabled
+        ?parseOsmBuildingElements(buildingElements,{
+          centreLat:lat,centreLon:lon,radiusMetres:2800,maxFeatures:sceneryQuality
+        })
+        :{type:"FeatureCollection",features:[]};
+      const water=parseOsmWaterElements(data.elements,{
+        centreLat:lat,centreLon:lon,radiusMetres:4800
+      });
+      const serviceRoads=parseOsmServiceRoads(data.elements,{
+        centreLat:lat,centreLon:lon,radiusMetres:5200,maxFeatures:48
+      });
+      const maxVehicles={saver:3,balanced:6,high:9}[quality]||3;
+      state.airportVehicles=createAirportVehicleFleet(serviceRoads,maxVehicles);
+      state.airportServiceRoadCount=serviceRoads.features.length;
+      state.airportVehicleCount=state.airportVehicles.length;
+      state.worldBuildingCount=worldBuildings.features.length;
+      state.airportBuildingsLoaded=result.buildings.length>0;
       map.getSource("aerodrome-surfaces")?.setData({type:"FeatureCollection",features:result.surfaces});
       map.getSource("aerodrome-centres")?.setData({type:"FeatureCollection",features:result.centres});
       map.getSource("aerodrome-buildings")?.setData({type:"FeatureCollection",features:result.buildings});
+      map.getSource("aerodrome-stands")?.setData({type:"FeatureCollection",features:result.stands});
+      map.getSource("aerodrome-thresholds")?.setData({type:"FeatureCollection",features:result.thresholds});
+      map.getSource("aerodrome-holding-positions")?.setData({type:"FeatureCollection",features:result.holding});
+      map.getSource("aerodrome-jet-bridges")?.setData({type:"FeatureCollection",features:result.bridges});
+      map.getSource("world-buildings")?.setData(worldBuildings);
+      map.getSource("world-water")?.setData(water.water);
+      map.getSource("world-rivers")?.setData(water.rivers);
+      map.getSource("world-beaches")?.setData(water.beaches);
+      map.getSource("airport-service-roads")?.setData(serviceRoads);
+      map.getSource("airport-service-vehicles")?.setData(stepAirportVehicles(state.airportVehicles,0));
       airportSurfaceCentre=[lat,lon];
-      if(result.surfaces.length)setStatus("3D airport surface detail loaded · "+result.surfaces.length+" mapped runway, taxiway and apron features.");
+      lastAirportVehicleUpdateAt=performance.now();
+      if(result.surfaces.length||worldBuildings.features.length){
+        setStatus(
+          "Nearby scenery loaded · "+worldBuildings.features.length+" OSM buildings · "+
+          result.surfaces.length+" airport surfaces · "+result.stands.length+" stands/gates · "+
+          state.airportVehicleCount+" service vehicles."
+        );
+      }
     }catch(error){
       console.warn("Nearby airport surfaces could not be loaded.",error);
       if(force)setStatus("No detailed runway mapping is available here yet; satellite and 3D terrain remain on.");
