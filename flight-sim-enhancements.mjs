@@ -15,6 +15,13 @@ import {
   recordFlightTelemetry,
   stepSimulationTrafficFleet
 } from "./flight-sim-air-ops.mjs";
+import {
+  buildAircraftChecklist,
+  calculateRunwayApproachGuidance,
+  createFlightSessionSnapshot,
+  readFlightSessionSlot,
+  writeFlightSessionSlot
+} from "./flight-sim-avionics.mjs";
 
 const $ = id => document.getElementById(id);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -379,6 +386,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   let lastAirOpsPhase = null;
   let trafficFleet = [];
   let trafficAnchor = null;
+  let activeApproachRunway = null;
   const radioMessages = [];
   const opsStyle = document.createElement("style");
   opsStyle.textContent = `
@@ -420,6 +428,30 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       <input id="flightOpsReplay" type="range" min="0" max="0" value="0" step="1" disabled aria-label="Review recorded flight sample">
       <div class="ops-muted" id="flightOpsReplayDetails">No recorded samples yet.</div>
       <div class="ops-actions"><button id="flightOpsRecordToggle" type="button">PAUSE RECORDING</button><button id="flightOpsExport" type="button">DOWNLOAD CSV</button><button id="flightOpsTrack" type="button">SHOW TRACK</button><button id="flightOpsClear" type="button">CLEAR LOG</button></div>
+    </div>
+    <div class="ops-section"><span class="ops-label">AUTOPILOT · SIMULATION ONLY</span>
+      <div class="ops-value" id="flightOpsAutopilotStatus">OFF · manual flight controls</div>
+      <div class="ops-actions"><button id="flightOpsApMaster" type="button">ENGAGE AP</button><button id="flightOpsApHeading" type="button">HEADING HOLD OFF</button><button id="flightOpsApAltitude" type="button">ALTITUDE HOLD OFF</button></div>
+      <div class="ops-muted" id="flightOpsApTargets">Heading and altitude targets will capture the current aircraft values when enabled. Throttle, gear and landing remain manual.</div>
+    </div>
+    <div class="ops-section"><span class="ops-label">AIRCRAFT CHECKLIST</span>
+      <div class="ops-value" id="flightOpsChecklistSummary">Checking aircraft systems…</div>
+      <ul class="ops-radio" id="flightOpsChecklist" aria-live="polite"></ul>
+    </div>
+    <div class="ops-section"><span class="ops-label">RUNWAY APPROACH · VISUAL GUIDANCE</span>
+      <label class="ops-muted" for="flightOpsRunway">Selected airport runway</label>
+      <select id="flightOpsRunway" style="width:100%;margin:4px 0 8px;padding:6px;border-radius:6px;background:#142b39;color:#edf8fa;border:1px solid rgba(143,190,204,.3)"><option value="">Select an airport in RADAR</option></select>
+      <div class="ops-value" id="flightOpsApproach">Select an airport and runway in RADAR.</div>
+      <div class="ops-muted">3° path estimate and simulated PAPI indication; not an instrument approach or terrain-clearance system.</div>
+    </div>
+    <div class="ops-section"><span class="ops-label">QUICK FLIGHT SLOTS · THIS BROWSER</span>
+      <label class="ops-muted" for="flightOpsSaveSlot">Slot</label>
+      <select id="flightOpsSaveSlot" style="width:100%;margin:4px 0 8px;padding:6px;border-radius:6px;background:#142b39;color:#edf8fa;border:1px solid rgba(143,190,204,.3)">
+        <option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option>
+      </select>
+      <div class="ops-value" id="flightOpsSaveStatus">Three local quick-start slots available.</div>
+      <div class="ops-actions"><button id="flightOpsSave" type="button">SAVE SLOT</button><button id="flightOpsLoad" type="button">LOAD SLOT</button></div>
+      <div class="ops-muted">Loading restores the aircraft type, location and basic setup, then parks the aircraft at local terrain elevation.</div>
     </div>
   `;
   document.body.appendChild(opsPanel);
@@ -566,6 +598,149 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       Math.round(sample.fuelPct) + "% · " + sample.phase;
   }
 
+  function updateAutopilotPanel() {
+    const ap = state.autopilot || (state.autopilot = {
+      enabled:false,headingHold:false,altitudeHold:false,
+      headingTargetDeg:(Number(state.heading)||0)*180/Math.PI,altitudeTargetM:Number(state.altitude)||0
+    });
+    const status = $("flightOpsAutopilotStatus");
+    const master = $("flightOpsApMaster");
+    const heading = $("flightOpsApHeading");
+    const altitude = $("flightOpsApAltitude");
+    const targets = $("flightOpsApTargets");
+    const active = ap.enabled && !state.onGround && (ap.headingHold || ap.altitudeHold);
+    if (status) status.textContent = active ? "ENGAGED · " + [ap.headingHold?"HDG":"",ap.altitudeHold?"ALT":""].filter(Boolean).join(" + ")
+      : ap.enabled && state.onGround ? "ARMED · engages once airborne" : "OFF · manual flight controls";
+    if (master) master.textContent = ap.enabled ? "DISENGAGE AP" : "ENGAGE AP";
+    if (heading) heading.textContent = "HEADING HOLD " + (ap.headingHold ? "ON" : "OFF");
+    if (altitude) altitude.textContent = "ALTITUDE HOLD " + (ap.altitudeHold ? "ON" : "OFF");
+    if (targets) targets.textContent = "BUG " + Math.round(Number(ap.headingTargetDeg)||0) + "° · ALT " +
+      Math.round(Number(ap.altitudeTargetM)||0) + " m · Throttle, gear and landing remain manual.";
+  }
+
+  function updateAircraftChecklist() {
+    const root = $("flightOpsChecklist");
+    const summary = $("flightOpsChecklistSummary");
+    if (!root || !summary) return;
+    const items = buildAircraftChecklist(state);
+    const complete = items.filter(item => item.checked).length;
+    summary.textContent = complete + "/" + items.length + " system checks currently satisfied";
+    root.replaceChildren();
+    for (const entry of items) {
+      const item = document.createElement("li");
+      item.textContent = (entry.checked ? "✓ " : "○ ") + entry.label +
+        (entry.required && !entry.checked ? " · CHECK" : "");
+      item.style.borderLeftColor = entry.checked ? "#65d6a5" : entry.required ? "#f3c775" : "#7193a2";
+      root.appendChild(item);
+    }
+  }
+
+  function refreshApproachRunways() {
+    const select = $("flightOpsRunway");
+    if (!select) return;
+    const rows = selectedAirport ? (runwayIndex.get(selectedAirport.ident) || [])
+      .filter(item => Number.isFinite(item.lat) && Number.isFinite(item.lon) && item.lengthFt > 0) : [];
+    const currentValue = select.value;
+    select.replaceChildren();
+    if (!rows.length) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = selectedAirport ? "No mapped runway data for " + selectedAirport.ident : "Select an airport in RADAR";
+      select.appendChild(option);
+      activeApproachRunway = null;
+      return;
+    }
+    rows.sort((a,b)=>b.lengthFt-a.lengthFt);
+    for (const runway of rows) {
+      const option = document.createElement("option");
+      option.value = String(rows.indexOf(runway));
+      option.textContent = (runway.ident || "Runway") + " · " + Math.round(runway.lengthFt).toLocaleString() +
+        " ft · " + (runway.surface || "surface unknown");
+      select.appendChild(option);
+    }
+    const chosen = Math.max(0, Math.min(rows.length-1, Number(currentValue)||0));
+    select.value = String(chosen);
+    activeApproachRunway = rows[chosen];
+  }
+
+  function updateApproachGuidance() {
+    const node = $("flightOpsApproach");
+    if (!node) return;
+    if (!activeApproachRunway) {
+      node.textContent = selectedAirport ? "No mapped runway available for approach guidance." : "Select an airport and runway in RADAR.";
+      return;
+    }
+    const solution = calculateRunwayApproachGuidance(
+      { latitude:state.latitude, longitude:state.longitude },
+      activeApproachRunway,
+      state.altitude
+    );
+    if (!solution) { node.textContent = "Runway approach guidance unavailable."; return; }
+    const distance = Math.max(0,solution.distanceToThresholdNm);
+    node.textContent = solution.status + " · " + distance.toFixed(1) + " NM" +
+      " · XTE " + (solution.crossTrackNm>=0?"+":"") + solution.crossTrackNm.toFixed(2) + " NM" +
+      " · " + solution.papi + " · Δ " +
+      (solution.altitudeErrorFt>=0?"+":"") + Math.round(solution.altitudeErrorFt) + " ft";
+  }
+
+  function updateQuickSlotStatus() {
+    const node = $("flightOpsSaveStatus");
+    const select = $("flightOpsSaveSlot");
+    if (!node || !select) return;
+    const snapshot = readFlightSessionSlot(localStorage, Number(select.value));
+    node.textContent = snapshot
+      ? "SLOT " + select.value + " · " + snapshot.aircraftType.toUpperCase() + " · " +
+        snapshot.airportIdent + " · saved " + new Date(snapshot.savedAt).toLocaleString()
+      : "SLOT " + select.value + " · empty";
+  }
+
+  async function restoreQuickSlot() {
+    const slot = Number($("flightOpsSaveSlot")?.value || 1);
+    const snapshot = readFlightSessionSlot(localStorage, slot);
+    if (!snapshot) { notify("That flight slot is empty or invalid."); return; }
+    if (snapshot.aircraftType !== state.aircraftType) {
+      await simulator.selectAircraft?.(snapshot.aircraftType);
+    }
+    const lat = snapshot.position.latitude;
+    const lon = snapshot.position.longitude;
+    let ground = Number(state.groundAltitude)||0;
+    try {
+      const sample = map.queryTerrainElevation([lon,lat],{exaggerated:true});
+      if (Number.isFinite(sample)) ground = sample;
+    } catch (_) {}
+    state.latitude = lat;
+    state.longitude = lon;
+    state.groundAltitude = ground;
+    state.altitude = ground;
+    state.cgAltitude = ground + (Number(state.cgHeight)||1.08);
+    state.agl = Math.max(0,state.cgAltitude-ground);
+    state.heading = Number(snapshot.position.headingDeg)*Math.PI/180;
+    state.fuelRemaining = snapshot.systems.fuelRemaining;
+    state.gearDown = true;
+    state.flaps = 0;
+    state.parkingBrake = true;
+    state.engineRunning = false;
+    state.enginePower = 0;
+    state.throttle = 0;
+    state.throttleTarget = 0;
+    state.onGround = true;
+    state.east = 0; state.up = 0; state.north = 0;
+    state.pitch = 0; state.bank = 0;
+    state.pitchRate = 0; state.bankRate = 0; state.yawRate = 0;
+    state.autopilot = {enabled:false,headingHold:false,altitudeHold:false,
+      headingTargetDeg:snapshot.position.headingDeg,altitudeTargetM:ground+500};
+    state.navLights = snapshot.systems.navLights;
+    state.beaconLights = snapshot.systems.beaconLights;
+    state.strobeLights = snapshot.systems.strobeLights;
+    state.landingLights = snapshot.systems.landingLights;
+    map.easeTo({center:[lon,lat],zoom:Math.max(15.5,settings.chaseZoom),bearing:snapshot.position.headingDeg,pitch:58,duration:650});
+    state.parts?.group?.rotation.set(0,state.heading,0);
+    simulator.updateCamera?.();
+    map.triggerRepaint();
+    notify("Flight slot " + slot + " loaded · aircraft parked at saved location.");
+    updateQuickSlotStatus();
+  }
+
   function updateFlightNavigation() {
     const node = $("flightOpsNavigation");
     if (!node) return;
@@ -647,6 +822,11 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     if (toggle) toggle.textContent = flightRecorderActive ? "PAUSE RECORDING" : "RESUME RECORDING";
     updateFlightNavigation();
     renderRecorderReplay();
+    updateAutopilotPanel();
+    updateAircraftChecklist();
+    if (selectedAirport && !activeApproachRunway) refreshApproachRunways();
+    updateApproachGuidance();
+    updateQuickSlotStatus();
     if (recorderTrackVisible && now - recorderTrackUpdatedAt >= 5000) updateRecorderTrack();
   }
 
@@ -700,6 +880,66 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     $("flightOpsReplay")?.addEventListener("input", () => {
       replayPinnedToLive = false;
       renderRecorderReplay();
+    });
+    $("flightOpsApMaster")?.addEventListener("click", () => {
+      const ap = state.autopilot;
+      ap.enabled = !ap.enabled;
+      if (ap.enabled) {
+        if (!ap.headingHold && !ap.altitudeHold) ap.headingHold = true;
+        ap.headingTargetDeg = (Number(state.heading)*180/Math.PI+360)%360;
+        ap.altitudeTargetM = Number(state.altitude)||0;
+      }
+      updateAutopilotPanel();
+      notify(ap.enabled ? (state.onGround ? "Autopilot armed · heading/altitude hold engages after take-off." : "Autopilot engaged.")
+        : "Autopilot disengaged · manual controls active.");
+    });
+    $("flightOpsApHeading")?.addEventListener("click", () => {
+      const ap = state.autopilot;
+      ap.headingHold = !ap.headingHold;
+      if (ap.headingHold) {
+        ap.enabled = true;
+        ap.headingTargetDeg = (Number(state.heading)*180/Math.PI+360)%360;
+      }
+      updateAutopilotPanel();
+    });
+    $("flightOpsApAltitude")?.addEventListener("click", () => {
+      const ap = state.autopilot;
+      ap.altitudeHold = !ap.altitudeHold;
+      if (ap.altitudeHold) {
+        ap.enabled = true;
+        ap.altitudeTargetM = Number(state.altitude)||0;
+      }
+      updateAutopilotPanel();
+    });
+    $("flightOpsRunway")?.addEventListener("change", () => {
+      const rows = selectedAirport ? (runwayIndex.get(selectedAirport.ident)||[])
+        .filter(item=>Number.isFinite(item.lat)&&Number.isFinite(item.lon)&&item.lengthFt>0).sort((a,b)=>b.lengthFt-a.lengthFt) : [];
+      activeApproachRunway = rows[Number($("flightOpsRunway").value)] || null;
+      updateApproachGuidance();
+    });
+    $("flightOpsSaveSlot")?.addEventListener("change", updateQuickSlotStatus);
+    $("flightOpsSave")?.addEventListener("click", () => {
+      const slot = Number($("flightOpsSaveSlot")?.value || 1);
+      const snapshot = createFlightSessionSnapshot(state,{
+        airportIdent:selectedAirport?.ident||selectedDeparture?.ident||"LOCAL",
+        timestamp:Date.now()
+      });
+      const saved = writeFlightSessionSlot(localStorage,slot,snapshot);
+      notify(saved ? "Flight setup saved to local slot " + slot + "." : "Could not save this flight slot.");
+      updateQuickSlotStatus();
+    });
+    $("flightOpsLoad")?.addEventListener("click", () => {
+      restoreQuickSlot().catch(error => notify("Could not load flight slot: " + error.message));
+    });
+    $("flightOpsClear")?.addEventListener("click", () => {
+      flightRecorder.samples.length = 0;
+      flightRecorder.events.length = 0;
+      flightRecorder.lastSampleAt = -Infinity;
+      replayPinnedToLive = true;
+      updateRecorderTrack();
+      renderRadioFeed();
+      renderRecorderReplay();
+      notify("Flight recorder cleared.");
     });
     map.on("style.load", onAirOpsStyleLoad);
     if (!airOpsInterval) airOpsInterval = window.setInterval(updateAirOps, 1000);
@@ -1314,7 +1554,9 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
 
   function selectAirport(airport){
     selectedAirport=airport;
+    activeApproachRunway=null;
     refreshAirportSelection();
+    refreshApproachRunways();
     if(miniMap){
       miniMap.easeTo({center:[airport.longitude,airport.latitude],zoom:Math.max(6.5,miniMap.getZoom()),duration:420});
     }
