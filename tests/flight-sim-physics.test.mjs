@@ -1133,13 +1133,13 @@ test("aircraft checklist reflects current switch and system state",()=>{
 
 test("runway approach guidance derives centreline, threshold distance and PAPI state",()=>{
  const runway={latitude:0,longitude:0,headingDeg:0,elevationM:0};
- const onCentreline=calculateRunwayApproachGuidance({latitude:-.02,longitude:0},runway,580);
+ const onCentreline=calculateRunwayApproachGuidance({latitude:-.02,longitude:0},runway,116.3);
  assert.ok(Math.abs(onCentreline.distanceToThresholdNm-1.2)<.04);
  assert.ok(Math.abs(onCentreline.crossTrackNm)<.01);
  assert.equal(onCentreline.onExtendedCentreline,true);
  assert.equal(onCentreline.status,"APPROACH");
  assert.equal(onCentreline.papi,"2 WHITE / 2 RED · ON PATH");
- const rightOfCentreline=calculateRunwayApproachGuidance({latitude:-.02,longitude:.002},runway,580);
+ const rightOfCentreline=calculateRunwayApproachGuidance({latitude:-.02,longitude:.002},runway,116.3);
  assert.ok(rightOfCentreline.crossTrackNm>0);
  assert.equal(rightOfCentreline.status,"ALIGN WITH RUNWAY");
  const past=calculateRunwayApproachGuidance({latitude:.01,longitude:0},runway,0);
