@@ -427,14 +427,40 @@ try {
   for (const mode of inspectionModes) {
     const renderCountBefore= (await readState()).mapLayerRenderCount;
     await page.locator("#cameraSelect").selectOption(mode);
-    await page.waitForFunction(({selectedMode,minRenderCount}) => {
-      const s=window.__FLIGHT_SIMULATOR__?.state;
-      const overlay=document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false;
-      const minPitch=selectedMode==="overhead"?0:40;
-      return Boolean(s&&s.cameraMode===selectedMode&&s.renderedCameraMode===selectedMode&&
-        !s.externalCameraRenderer&&!overlay&&s.mapLayerRenderCount>minRenderCount&&
-        s.renderedAircraftWorldScale>0&&s.renderedAircraftWorldSpan>0&&s.cameraMapPitch>=minPitch);
-    },{selectedMode:mode,minRenderCount:renderCountBefore},{timeout:15000,polling:100});
+    try{
+      await page.waitForFunction(({selectedMode,minRenderCount}) => {
+        const s=window.__FLIGHT_SIMULATOR__?.state;
+        const overlay=document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false;
+        const minPitch=selectedMode==="overhead"?0:40;
+        return Boolean(s&&s.cameraMode===selectedMode&&s.renderedCameraMode===selectedMode&&
+          !s.externalCameraRenderer&&!overlay&&s.mapLayerRenderCount>minRenderCount&&
+          s.renderedAircraftWorldScale>0&&s.renderedAircraftWorldSpan>0&&s.cameraMapPitch>=minPitch);
+      },{selectedMode:mode,minRenderCount:renderCountBefore},{timeout:15000,polling:100});
+    }catch(error){
+      const diagnostics=await page.evaluate(()=>({
+        state:window.__FLIGHT_SIMULATOR__?.state?{
+          cameraMode:window.__FLIGHT_SIMULATOR__.state.cameraMode,
+          renderedCameraMode:window.__FLIGHT_SIMULATOR__.state.renderedCameraMode,
+          externalCameraRenderer:window.__FLIGHT_SIMULATOR__.state.externalCameraRenderer,
+          mapLayerRenderCount:window.__FLIGHT_SIMULATOR__.state.mapLayerRenderCount,
+          renderedAircraftWorldScale:window.__FLIGHT_SIMULATOR__.state.renderedAircraftWorldScale,
+          renderedAircraftWorldSpan:window.__FLIGHT_SIMULATOR__.state.renderedAircraftWorldSpan,
+          cameraMapPitch:window.__FLIGHT_SIMULATOR__.state.cameraMapPitch,
+          customLayerLastExitReason:window.__FLIGHT_SIMULATOR__.state.customLayerLastExitReason
+        }:null,
+        map:window.__FLIGHT_SIM_MAP__?{
+          projection:window.__FLIGHT_SIM_MAP__.getProjection?.()?.type,
+          zoom:window.__FLIGHT_SIM_MAP__.getZoom?.(),
+          pitch:window.__FLIGHT_SIM_MAP__.getPitch?.(),
+          maxPitch:window.__FLIGHT_SIM_MAP__.getMaxPitch?.(),
+          styleLoaded:window.__FLIGHT_SIM_MAP__.isStyleLoaded?.(),
+          hasElevation:Boolean(window.__FLIGHT_SIM_MAP__.getSource?.("elevation"))
+        }:null,
+        overlay:document.querySelector("canvas.flight-3d-view")?.classList.contains("active")||false
+      }));
+      throw new Error("Exterior camera "+mode+" did not resume world rendering: "+
+        JSON.stringify({renderCountBefore,diagnostics,error:error.message}));
+    }
     const state = await readState();
     if(state.externalCameraRenderer||state.overlayActive||
        state.mapLayerRenderCount<=renderCountBefore||
