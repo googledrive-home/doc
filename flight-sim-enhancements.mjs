@@ -311,6 +311,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
     uiScale: 100
   };
   let settings = { ...defaults };
+  let lastAppliedWorldTimeSettings = { mode: null, timeScale: null, paused: null, manualTimestamp: null };
   try {
     const stored = JSON.parse(localStorage.getItem("flightSimAdvancedSettings") || "null");
     if (stored && typeof stored === "object") settings = { ...defaults, ...stored };
@@ -410,17 +411,25 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   }
   function applyWorldTime() {
     const mode = settings.worldTimeMode === "manual" ? "manual" : "realtime";
-    const patch = {
-      mode,
-      paused: Boolean(settings.worldPaused),
-      timeScale: clamp(Number(settings.worldTimeScale) || 1, 0, 120)
-    };
+    const paused = Boolean(settings.worldPaused);
+    const timeScale = clamp(Number(settings.worldTimeScale) || 1, 0, 120);
+    let manualTimestamp = null;
     if (mode === "manual") {
       const value = String(settings.worldTimestamp || "").trim();
-      const timestamp = Date.parse(value.length === 16 ? value + ":00Z" : value);
-      if (Number.isFinite(timestamp)) patch.timestamp = timestamp;
+      const parsed = Date.parse(value.length === 16 ? value + ":00Z" : value);
+      if (Number.isFinite(parsed)) manualTimestamp = parsed;
+    }
+    const modeChanged = mode !== lastAppliedWorldTimeSettings.mode;
+    const scaleChanged = timeScale !== lastAppliedWorldTimeSettings.timeScale;
+    const pauseChanged = paused !== lastAppliedWorldTimeSettings.paused;
+    const dateChanged = mode === "manual" && manualTimestamp !== lastAppliedWorldTimeSettings.manualTimestamp;
+    if (!modeChanged && !scaleChanged && !pauseChanged && !dateChanged) return;
+    const patch = { mode, paused, timeScale };
+    if (mode === "manual" && (modeChanged || dateChanged) && manualTimestamp != null) {
+      patch.timestamp = manualTimestamp;
     }
     simulator.setWorldTime?.(patch);
+    lastAppliedWorldTimeSettings = { mode, timeScale, paused, manualTimestamp };
   }
 
   function applySettings() {
@@ -667,6 +676,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
       toggleField(root, "Pause manual simulation time", "worldPaused");
       const clock = simulator.getEnvironment?.() || simulator.environment?.getCurrentEnvironment?.();
       const readout = document.createElement("p");
+      readout.id = "worldClockReadout";
       readout.textContent = clock
         ? "UTC " + clock.worldDate + " " + clock.utcTime + " · Local mean solar " + clock.localTime + " · " + clock.season
         : "The geographic clock follows UTC, longitude and season. Local time is local mean solar time, not a civil time-zone lookup.";
