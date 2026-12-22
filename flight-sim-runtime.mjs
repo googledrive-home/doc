@@ -61,7 +61,8 @@ export function installFlightSimulator(map,maplibregl){
     airportBuildingsLoaded:false,terrainSnowlineM:Infinity,terrainSnowCellCount:0,
     snowAccumulationM:0,airportVehicles:[],sceneryOptions:{buildingsEnabled:true},
     lastTerrainProjection:null,terrainProjectionGraceUntil:0,
-    lastValidTerrainElevation:null,lastValidTerrainLocation:null,terrainZeroFallbackCount:0,
+    lastValidTerrainElevation:null,lastValidTerrainLocation:null,
+    terrainZeroFallbackCount:0,terrainDiscontinuityFallbackCount:0,
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const environment = createFlightEnvironment({
@@ -134,12 +135,20 @@ export function installFlightSimulator(map,maplibregl){
       const height=map.queryTerrainElevation([lon,lat],{exaggerated:true});
       if(Number.isFinite(height)){
         const previous=state.lastValidTerrainLocation;
-        if(height<=.01&&Number(state.lastValidTerrainElevation)>10&&previous&&
+        if(Number.isFinite(Number(state.lastValidTerrainElevation))&&previous&&
           now<state.terrainProjectionGraceUntil){
           const north=(lat-previous.latitude)*111320;
           const east=(lon-previous.longitude)*111320*Math.max(.12,Math.cos(radians(lat)));
-          if(Math.hypot(east,north)<600){
-            state.terrainZeroFallbackCount++;
+          const nearPreviousSample=Math.hypot(east,north)<600;
+          const zeroTile=height<=.01&&Number(state.lastValidTerrainElevation)>10;
+          // Parent/child DEM tiles can disagree during a projection handoff.
+          // At the same geographic point a sudden 18 m+ jump is a tile swap,
+          // not real terrain movement; keep the prior sample until the mesh
+          // and query sampler converge again.
+          const discontinuity=Math.abs(height-state.lastValidTerrainElevation)>18;
+          if(nearPreviousSample&&(zeroTile||discontinuity)){
+            if(zeroTile)state.terrainZeroFallbackCount++;
+            if(discontinuity)state.terrainDiscontinuityFallbackCount++;
             return NaN;
           }
         }
