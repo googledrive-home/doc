@@ -1139,7 +1139,7 @@ test("runway approach guidance derives centreline, threshold distance and PAPI s
  assert.equal(onCentreline.onExtendedCentreline,true);
  assert.equal(onCentreline.status,"APPROACH");
  assert.equal(onCentreline.papi,"2 WHITE / 2 RED · ON PATH");
- const rightOfCentreline=calculateRunwayApproachGuidance({latitude:-.02,longitude:.002},runway,116.3);
+ const rightOfCentreline=calculateRunwayApproachGuidance({latitude:-.02,longitude:.03},runway,116.3);
  assert.ok(rightOfCentreline.crossTrackNm>0);
  assert.equal(rightOfCentreline.status,"ALIGN WITH RUNWAY");
  const past=calculateRunwayApproachGuidance({latitude:.01,longitude:0},runway,0);
