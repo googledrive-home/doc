@@ -226,6 +226,11 @@ export function installFlightSimulator(map,maplibregl){
         paint:{"line-color":"#f7f6eb","line-width":1.1,"line-dasharray":[2.2,3.2],"line-opacity":.92}
       });
       map.addLayer({
+        id:"aerodrome-taxiway-centreline",type:"line",source:"aerodrome-centres",
+        filter:["==",["get","kind"],"taxiway"],
+        paint:{"line-color":"#e7c85f","line-width":.75,"line-dasharray":[1.8,2.4],"line-opacity":.86}
+      });
+      map.addLayer({
         id:"aerodrome-runway-identifiers",type:"symbol",source:"aerodrome-centres",
         filter:["all",["==",["get","kind"],"runway"],["!=",["get","ref"],""]],
         layout:{"symbol-placement":"line-center","text-field":["get","ref"],"text-size":10,"text-font":["Open Sans Semibold","Arial Unicode MS Regular"],"text-allow-overlap":false},
@@ -264,15 +269,34 @@ export function installFlightSimulator(map,maplibregl){
       map.addLayer({
         id:"world-building-extrusions",type:"fill-extrusion",source:"world-buildings",minzoom:11.6,
         paint:{
-          "fill-extrusion-color":["match",["get","kind"],
-            "residential","#a8a18e","apartments","#9eabb1","office","#738fa2",
-            "commercial","#9d9a87","retail","#b5a98e","industrial","#777f82",
-            "hotel","#ad9b9a","civic","#b1b0a2","landmark","#c2a477","#969b9a"],
-          "fill-extrusion-height":["get","height"],
+          "fill-extrusion-color":["case",
+            ["==",["get","kind"],"industrial"],
+              ["match",["get","colourVariant"],0,"#687980",1,"#7b8889",2,"#5f727b",3,"#808786",4,"#68757b","#6d7a7e"],
+            ["==",["get","kind"],"office"],
+              ["match",["get","colourVariant"],0,"#6f8da1",1,"#7898a9",2,"#748a9a",3,"#627f93",4,"#879eaa","#6e8999"],
+            ["==",["get","kind"],"landmark"],
+              ["match",["get","roofMaterial"],"metal","#8e9999","copper","#9d8068","tile","#a8765e","#b29a76"],
+            ["match",["get","colourVariant"],0,"#a8a18e",1,"#9eabb1",2,"#b5a98e",3,"#9d9a87",4,"#ad9b9a","#969b9a"]],
+          "fill-extrusion-height":["+",["get","height"],
+            ["case",["in",["get","roofShape"],["literal",["gabled","hipped","pyramidal"]]],2,0]],
           "fill-extrusion-base":["get","minHeight"],
           "fill-extrusion-opacity":.94,
           "fill-extrusion-vertical-gradient":true
         }
+      });
+    }
+    if(!map.getLayer("world-landmark-labels")){
+      map.addLayer({
+        id:"world-landmark-labels",type:"symbol",source:"world-buildings",minzoom:12.7,
+        filter:["==",["get","kind"],"landmark"],
+        layout:{
+          "text-field":["coalesce",["get","name"],"LANDMARK"],
+          "text-size":["interpolate",["linear"],["zoom"],12.7,8,17,12],
+          "text-max-width":11,"text-offset":[0,.2],
+          "text-font":["Open Sans Semibold","Arial Unicode MS Regular"],
+          "text-allow-overlap":false
+        },
+        paint:{"text-color":"#f4dfae","text-halo-color":"#27333a","text-halo-width":1.3}
       });
     }
     ensureGeoJsonSource("world-water");
