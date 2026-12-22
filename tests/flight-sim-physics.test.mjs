@@ -730,6 +730,33 @@ test("precipitation particles recycle inside a bounded local volume",()=>{
  assert.ok(Math.abs(particle.z)<=850);
 });
 
+test("automatic precipitation follows temperature and cloud type is shared",()=>{
+ const environment=createFlightEnvironment({timestamp:Date.UTC(2026,0,1),timeMode:"manual"});
+ const warm=environment.updateWeather({
+  precipitation:"auto",weatherIntensity:.65,cloudType:"cumulonimbus"
+ });
+ assert.equal(warm.precipitation,"rain");
+ assert.equal(warm.precipitationMode,"auto");
+ assert.equal(warm.weatherIntensity,.65);
+ assert.equal(warm.cloudType,"cumulonimbus");
+ const cold=environment.updateAtmosphere({temperatureC:-5});
+ assert.equal(cold.precipitation,"snow");
+ const mild=environment.updateAtmosphere({temperatureC:8});
+ assert.equal(mild.precipitation,"rain");
+});
+
+test("browser page exposes in-cloud immersion rather than a screen-fixed cloud sheet",async()=>{
+ const html=await readFile(new URL("../flight-sim.html",import.meta.url),"utf8");
+ const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
+ const enhancements=await readFile(new URL("../flight-sim-enhancements.mjs",import.meta.url),"utf8");
+ assert.match(html,/id="weatherImmersion"/);
+ assert.match(html,/#cloudVeil\{display:none!important\}/);
+ assert.match(runtime,/state\.weatherRenderer\.update/);
+ assert.match(runtime,/state\.cloudExposure/);
+ assert.match(enhancements,/Auto · temperature-based/);
+ assert.match(enhancements,/cumulonimbus/);
+});
+
 test("cloud and precipitation features reuse one renderer and instanced geometry",async()=>{
  const renderer=await readFile(new URL("../flight-sim-weather-renderer.mjs",import.meta.url),"utf8");
  const runtime=await readFile(new URL("../flight-sim-runtime.mjs",import.meta.url),"utf8");
