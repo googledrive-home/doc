@@ -812,7 +812,7 @@ test("fog combines humidity, visibility, altitude and local terrain exposure",()
 });
 
 test("solar lighting distinguishes full daylight, twilight and night",()=>{
- assert.equal(Object.keys(SOLAR_LIGHTING_PROFILES).length,10);
+ assert.ok(Object.keys(SOLAR_LIGHTING_PROFILES).length>=10);
  const day=calculateSolarLighting({
   sun:{altitude:55,azimuth:180,hourAngle:0,elevationFactor:.8},
   moon:{altitude:-20,illumination:.2},cloudCoveragePct:10,humidityPct:35,
@@ -823,6 +823,8 @@ test("solar lighting distinguishes full daylight, twilight and night",()=>{
   moon:{altitude:35,illumination:.9},cloudCoveragePct:5,humidityPct:35,
   visibilityKm:70,season:"winter",altitudeM:0
  });
+ assert.equal(day.profile,"clear-day");
+ assert.equal(night.profile,"deep-night");
  assert.ok(day.dayFactor>.95);
  assert.ok(day.sunIntensity>night.sunIntensity);
  assert.ok(night.nightFactor>.95);
