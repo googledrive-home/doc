@@ -156,8 +156,43 @@ export function installFlightSimulator(map,maplibregl){
   }
 
 
+  function ensureAirportVehicleIcons(){
+    const definitions={
+      baggage:{body:"#d4b46c",width:8,height:15},
+      bus:{body:"#e4bf55",width:15,height:26},
+      fuel:{body:"#d59a4e",width:13,height:24},
+      tug:{body:"#c9d3d8",width:11,height:18},
+      maintenance:{body:"#79a58e",width:12,height:21},
+      follow_me:{body:"#e98a55",width:12,height:20}
+    };
+    for(const [kind,definition] of Object.entries(definitions)){
+      const id="airport-vehicle-"+kind;
+      if(map.hasImage?.(id))continue;
+      const canvas=document.createElement("canvas");
+      canvas.width=24;canvas.height=32;
+      const ctx=canvas.getContext("2d");
+      if(!ctx)continue;
+      const x=(24-definition.width)/2,y=(32-definition.height)/2;
+      ctx.fillStyle="#17232b";
+      ctx.fillRect(x-1,y-1,definition.width+2,definition.height+2);
+      ctx.fillStyle=definition.body;
+      ctx.fillRect(x,y,definition.width,definition.height);
+      ctx.fillStyle="#253944";
+      ctx.fillRect(x+2,y+3,Math.max(3,definition.width-4),4);
+      ctx.fillStyle="#e8f2f2";
+      ctx.fillRect(x+2,y+4,Math.max(3,definition.width-4),2);
+      ctx.fillStyle="#202c32";
+      ctx.fillRect(x+1,y+definition.height-5,Math.max(3,definition.width-2),3);
+      ctx.fillStyle="#f2df9e";
+      ctx.fillRect(x+2,y+1,3,2);
+      ctx.fillRect(x+definition.width-5,y+1,3,2);
+      try{map.addImage(id,ctx.getImageData(0,0,24,32),{pixelRatio:2});}catch(_){}
+    }
+  }
+
   function ensureAirportSurfaceLayers(){
     if(!map.isStyleLoaded())return;
+    ensureAirportVehicleIcons();
     if(!map.getSource("aerodrome-surfaces")){
       map.addSource("aerodrome-surfaces",{type:"geojson",data:{type:"FeatureCollection",features:[]}});
       map.addLayer({
@@ -329,6 +364,22 @@ export function installFlightSimulator(map,maplibregl){
         paint:{"text-color":"#f4e6bd","text-halo-color":"#27353b","text-halo-width":1}
       });
     }
+    if(!map.getLayer("airport-service-vehicle-icons")){
+      map.addLayer({
+        id:"airport-service-vehicle-icons",type:"symbol",source:"airport-service-vehicles",minzoom:14,
+        layout:{
+          "icon-image":["match",["get","kind"],
+            "baggage","airport-vehicle-baggage","bus","airport-vehicle-bus",
+            "fuel","airport-vehicle-fuel","tug","airport-vehicle-tug",
+            "maintenance","airport-vehicle-maintenance","follow_me","airport-vehicle-follow_me",
+            "airport-vehicle-baggage"],
+          "icon-size":["interpolate",["linear"],["zoom"],14,.58,19,.92],
+          "icon-rotate":["get","bearing"],"icon-rotation-alignment":"map",
+          "icon-allow-overlap":true,"icon-ignore-placement":true
+        }
+      });
+    }
+
     // Night layers reuse the airport's real mapped runway, taxiway and building features.
     if(map.getSource("aerodrome-surfaces")&&!map.getLayer("aerodrome-night-runway-edge")){
       map.addLayer({
