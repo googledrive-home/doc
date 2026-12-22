@@ -7,6 +7,10 @@ import { createWorldFollowCameraOptions } from "./games/open-world/camera-rig.mj
 import { createFlightEnvironment } from "./flight-sim-environment.mjs";
 import { createFlightWeatherRenderer } from "./flight-sim-weather-renderer.mjs";
 import { calculateStormEffects, calculateFogState, calculateSolarLighting, createFlightSkyEffects } from "./flight-sim-atmosphere.mjs";
+import {
+  parseOsmBuildingElements, parseOsmAirportElements, parseOsmServiceRoads,
+  parseOsmWaterElements, createAirportVehicleFleet, stepAirportVehicles
+} from "./flight-sim-world-scenery.mjs";
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const radians=degrees=>degrees*Math.PI/180;
@@ -53,6 +57,9 @@ export function installFlightSimulator(map,maplibregl){
     skyEffects:null,skyEffectsReady:false,hemisphereLight:null,sunLight:null,
     solarLighting:null,stormEffects:null,fogState:null,terrainTrap:0,
     lastAppliedFogAmount:-1,lastAppliedFogRange:-1,lastAppliedNightLighting:-1,
+    worldBuildingCount:0,airportServiceRoadCount:0,airportVehicleCount:0,
+    airportBuildingsLoaded:false,terrainSnowlineM:Infinity,terrainSnowCellCount:0,
+    airportVehicles:[],sceneryOptions:{buildingsEnabled:true},
     yokeRoll:0,yokePitch:0,lookPointer:null,lookStart:{x:0,y:0},wheelRotation:0
   };
   const environment = createFlightEnvironment({
@@ -86,6 +93,8 @@ export function installFlightSimulator(map,maplibregl){
   let airportSurfaceLoading=false;
   let airportSurfaceAttemptAt=-Infinity;
   let airportSurfaceCentre=[state.latitude-1,state.longitude-1];
+  let lastAirportVehicleUpdateAt=0;
+  let lastTerrainSnowUpdateAt=0;
   let isRunning=false;
   let raf=0;
 
