@@ -842,6 +842,44 @@ try {
   }
 
 
+  // Parts 16-19: confirm the OPS panel, local simulated traffic, radio feed,
+  // route-guidance area and recorder/track review are available in the browser.
+  await page.locator("#flightOpsTab").click();
+  await page.waitForFunction(() => {
+    const panel=document.querySelector("#flightOpsPanel");
+    const traffic=document.querySelector("#flightOpsTraffic")?.textContent||"";
+    const map=window.__FLIGHT_SIM_MAP__;
+    const radio=document.querySelector("#flightOpsRadio")?.textContent||"";
+    return Boolean(panel&&!panel.hidden&&traffic.includes("4 nearby")&&
+      map?.getSource?.("flight-sim-traffic")&&radio.includes("SIM ATC"));
+  },null,{timeout:15000,polling:150});
+  await page.locator("#flightOpsTrack").click();
+  await page.waitForFunction(() => {
+    const map=window.__FLIGHT_SIM_MAP__;
+    return Boolean(map?.getSource?.("flight-recorder-track")&&
+      map?.getLayer?.("flight-recorder-track-line"));
+  },null,{timeout:10000,polling:150});
+  const flightOpsState=await page.evaluate(()=>{
+    const slider=document.querySelector("#flightOpsReplay");
+    return {
+      traffic:document.querySelector("#flightOpsTraffic")?.textContent||"",
+      navigation:document.querySelector("#flightOpsNavigation")?.textContent||"",
+      radio:document.querySelector("#flightOpsRadio")?.textContent||"",
+      recorder:document.querySelector("#flightOpsRecorderStatus")?.textContent||"",
+      replayEnabled:Boolean(slider&&!slider.disabled),
+      replayMax:Number(slider?.max||0),
+      trackLayer:Boolean(window.__FLIGHT_SIM_MAP__?.getLayer?.("flight-recorder-track-line"))
+    };
+  });
+  if(!flightOpsState.traffic.includes("4 nearby")||
+     !flightOpsState.radio.includes("SIM ATC")||
+     !flightOpsState.recorder.includes("RECORDING")||
+     !flightOpsState.replayEnabled||flightOpsState.replayMax<1||
+     !flightOpsState.trackLayer){
+    throw new Error("Flight operations panel, traffic or recorder did not initialise: "+
+      JSON.stringify(flightOpsState));
+  }
+
   if (pageErrors.length) {
     throw new Error("Browser JavaScript errors:\n" + pageErrors.join("\n\n"));
   }
@@ -855,7 +893,7 @@ try {
     cameras:["close","far","leftWing","rightWing","tail","nose","overhead","orbit","free","cockpit"],
     browserErrors:pageErrors.length
   };
-  process.stdout.write("Flight simulator behaviour checks passed: terrain wheel contact, runway acceleration, climb, descent, orbit/cockpit cameras, imported A380 scale, five-point gear and procedural animations.\n");
+  process.stdout.write("Flight simulator checks passed: terrain, flight dynamics, cameras, aircraft models, local AI traffic, simulated ATC and flight recorder.\n");
   process.stdout.write(JSON.stringify(result,null,2)+"\n");
 } finally {
   await browser.close();
