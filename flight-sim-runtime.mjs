@@ -162,8 +162,13 @@ export function installFlightSimulator(map,maplibregl){
       map.addLayer({
         id:"aerodrome-ground-surfaces",type:"fill",source:"aerodrome-surfaces",
         filter:["in",["get","kind"],["literal",["runway","taxiway","apron","helipad"]]],
-        paint:{"fill-color":["match",["get","kind"],"runway","#34393d","taxiway","#44494d","apron","#686d70","helipad","#35584a","#44494d"],
-          "fill-opacity":.98,"fill-outline-color":["match",["get","kind"],"runway","#b5b9b6","taxiway","#838984","#4e5556"]}
+        paint:{"fill-color":["case",
+          ["==",["get","kind"],"runway"],"#30383d",
+          ["==",["get","kind"],"taxiway"],"#444b50",
+          ["==",["get","kind"],"helipad"],"#35584a",
+          ["match",["get","surface"],"concrete","#777a79","cement","#777a79","grass","#526a43","gravel","#716d62","dirt","#786c56","asphalt","#55595b","#62676a"]],
+          "fill-opacity":.98,
+          "fill-outline-color":["match",["get","kind"],"runway","#b5b9b6","taxiway","#a2a69f","#4e5556"]}
       });
       map.addLayer({
         id:"aerodrome-runway-markings",type:"line",source:"aerodrome-surfaces",
@@ -194,8 +199,133 @@ export function installFlightSimulator(map,maplibregl){
       map.addSource("aerodrome-buildings",{type:"geojson",data:{type:"FeatureCollection",features:[]}});
       map.addLayer({
         id:"aerodrome-building-massing",type:"fill-extrusion",source:"aerodrome-buildings",
-        paint:{"fill-extrusion-color":["match",["get","kind"],"terminal","#aab6b4","hangar","#697984","#899394"],
-          "fill-extrusion-height":["get","height"],"fill-extrusion-base":0,"fill-extrusion-opacity":.94}
+        paint:{"fill-extrusion-color":["match",["get","kind"],
+          "terminal","#aeb9bc","hangar","#687b88","tower","#bac3c5",
+          "cargo","#818b8e","fire_station","#a35f4e","operations","#9b9c90","#899394"],
+          "fill-extrusion-height":["get","height"],"fill-extrusion-base":["get","minHeight"],"fill-extrusion-opacity":.96}
+      });
+    }
+    // Local OSM scenery sources are populated only when the aircraft enters
+    // a new geographical chunk. GeoJSON is bounded before it reaches MapLibre.
+    const ensureGeoJsonSource=(id,extra={})=>{
+      if(!map.getSource(id))map.addSource(id,{type:"geojson",data:{type:"FeatureCollection",features:[]},...extra});
+    };
+    ensureGeoJsonSource("world-buildings",{buffer:0,tolerance:1.5,maxzoom:15});
+    if(!map.getLayer("world-building-footprints")){
+      map.addLayer({
+        id:"world-building-footprints",type:"fill",source:"world-buildings",minzoom:9.5,maxzoom:11.7,
+        paint:{
+          "fill-color":["match",["get","kind"],
+            "residential","#9c9b8d","apartments","#9eaaac","office","#8b9fae",
+            "commercial","#9c9c91","retail","#a9a18b","industrial","#777f80",
+            "hotel","#a89c9e","civic","#a6a79a","landmark","#b5a27f","#9c9b8d"],
+          "fill-opacity":.72,"fill-outline-color":"#333e45"
+        }
+      });
+    }
+    if(!map.getLayer("world-building-extrusions")){
+      map.addLayer({
+        id:"world-building-extrusions",type:"fill-extrusion",source:"world-buildings",minzoom:11.6,
+        paint:{
+          "fill-extrusion-color":["match",["get","kind"],
+            "residential","#a8a18e","apartments","#9eabb1","office","#738fa2",
+            "commercial","#9d9a87","retail","#b5a98e","industrial","#777f82",
+            "hotel","#ad9b9a","civic","#b1b0a2","landmark","#c2a477","#969b9a"],
+          "fill-extrusion-height":["get","height"],
+          "fill-extrusion-base":["get","minHeight"],
+          "fill-extrusion-opacity":.94,
+          "fill-extrusion-vertical-gradient":true
+        }
+      });
+    }
+    ensureGeoJsonSource("world-water");
+    if(!map.getLayer("world-water-polygons")){
+      map.addLayer({
+        id:"world-water-polygons",type:"fill",source:"world-water",minzoom:7,
+        paint:{"fill-color":["match",["get","kind"],"lake","#4d8497","reservoir","#407e94","#528ba0"],
+          "fill-opacity":.78,"fill-outline-color":"#82b4c4"}
+      });
+    }
+    ensureGeoJsonSource("world-rivers");
+    if(!map.getLayer("world-river-lines")){
+      map.addLayer({
+        id:"world-river-lines",type:"line",source:"world-rivers",minzoom:7,
+        paint:{"line-color":"#65a4ba","line-width":["interpolate",["linear"],["zoom"],7,.6,13,2.2,17,4],
+          "line-opacity":.8}
+      });
+    }
+    ensureGeoJsonSource("world-beaches");
+    if(!map.getLayer("world-beach-polygons")){
+      map.addLayer({
+        id:"world-beach-polygons",type:"fill",source:"world-beaches",minzoom:10,
+        paint:{"fill-color":"#d9c69a","fill-opacity":.64,"fill-outline-color":"#c4b18a"}
+      });
+    }
+    ensureGeoJsonSource("terrain-snow-cover");
+    if(!map.getLayer("terrain-snow-cover-polygons")){
+      map.addLayer({
+        id:"terrain-snow-cover-polygons",type:"fill",source:"terrain-snow-cover",minzoom:3,
+        paint:{"fill-color":["match",["get","kind"],"snow","#eff5f4","#eff5f4"],
+          "fill-opacity":["interpolate",["linear"],["zoom"],3,.24,12,.48,17,.62],
+          "fill-outline-color":"#d4e4e7"}
+      });
+    }
+    ensureGeoJsonSource("aerodrome-stands");
+    if(!map.getLayer("aerodrome-aircraft-stands")){
+      map.addLayer({
+        id:"aerodrome-aircraft-stands",type:"symbol",source:"aerodrome-stands",minzoom:14,
+        layout:{"text-field":["coalesce",["get","ref"],"GATE"],"text-size":9,
+          "text-font":["Open Sans Semibold","Arial Unicode MS Regular"],"text-allow-overlap":false},
+        paint:{"text-color":"#f2d88c","text-halo-color":"#27343a","text-halo-width":1.1}
+      });
+    }
+    ensureGeoJsonSource("aerodrome-thresholds");
+    if(!map.getLayer("aerodrome-runway-thresholds")){
+      map.addLayer({
+        id:"aerodrome-runway-thresholds",type:"symbol",source:"aerodrome-thresholds",minzoom:13,
+        layout:{"text-field":["coalesce",["get","ref"],"THR"],"text-size":10,
+          "text-font":["Open Sans Semibold","Arial Unicode MS Regular"],"text-allow-overlap":false},
+        paint:{"text-color":"#f6f4e8","text-halo-color":"#202a30","text-halo-width":1.3}
+      });
+    }
+    ensureGeoJsonSource("aerodrome-holding-positions");
+    if(!map.getLayer("aerodrome-holding-positions-points")){
+      map.addLayer({
+        id:"aerodrome-holding-positions-points",type:"circle",source:"aerodrome-holding-positions",minzoom:14,
+        paint:{"circle-radius":3.5,"circle-color":"#f3d36f","circle-stroke-color":"#26343b","circle-stroke-width":1}
+      });
+    }
+    ensureGeoJsonSource("aerodrome-jet-bridges");
+    if(!map.getLayer("aerodrome-jet-bridge-lines")){
+      map.addLayer({
+        id:"aerodrome-jet-bridge-lines",type:"line",source:"aerodrome-jet-bridges",minzoom:14,
+        paint:{"line-color":"#aebbc0","line-width":["interpolate",["linear"],["zoom"],14,1,19,3],"line-opacity":.95}
+      });
+    }
+    ensureGeoJsonSource("airport-service-roads");
+    if(!map.getLayer("airport-service-road-lines")){
+      map.addLayer({
+        id:"airport-service-road-lines",type:"line",source:"airport-service-roads",minzoom:14,
+        paint:{"line-color":"#d4a96b","line-width":["interpolate",["linear"],["zoom"],14,.6,19,1.8],
+          "line-dasharray":[2,2],"line-opacity":.72}
+      });
+    }
+    ensureGeoJsonSource("airport-service-vehicles");
+    if(!map.getLayer("airport-service-vehicle-points")){
+      map.addLayer({
+        id:"airport-service-vehicle-points",type:"circle",source:"airport-service-vehicles",minzoom:14,
+        paint:{"circle-radius":["interpolate",["linear"],["zoom"],14,2.2,19,4.5],
+          "circle-color":["match",["get","kind"],"bus","#f2d66e","fuel","#d69f52","tug","#d5dce0",
+            "baggage","#d4b46c","maintenance","#8eb7a0","follow_me","#ef9a5e","#d4dce0"],
+          "circle-stroke-color":"#1b2830","circle-stroke-width":1}
+      });
+    }
+    if(!map.getLayer("airport-service-vehicle-labels")){
+      map.addLayer({
+        id:"airport-service-vehicle-labels",type:"symbol",source:"airport-service-vehicles",minzoom:16,
+        layout:{"text-field":["get","label"],"text-size":8,"text-offset":[0,1.1],
+          "text-font":["Open Sans Semibold","Arial Unicode MS Regular"],"text-allow-overlap":false},
+        paint:{"text-color":"#f4e6bd","text-halo-color":"#27353b","text-halo-width":1}
       });
     }
     // Night layers reuse the airport's real mapped runway, taxiway and building features.
