@@ -372,6 +372,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   let replayPinnedToLive = true;
   let recorderTrackVisible = false;
   let recorderTrackUpdatedAt = 0;
+  let lastTrafficOverlayUpdateAt = -Infinity;
   let airOpsInterval = 0;
   let lastAirOpsTick = 0;
   let lastAirOpsOnGround = null;
@@ -424,7 +425,7 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
   document.body.appendChild(opsPanel);
 
   function ensureTrafficLayers(targetMap) {
-    if (!targetMap || !targetMap.isStyleLoaded?.()) return;
+    if (!targetMap || !targetMap.isStyleLoaded?.()) return false;
     if (!targetMap.getSource("flight-sim-traffic")) {
       targetMap.addSource("flight-sim-traffic", {
         type: "geojson",
@@ -466,15 +467,25 @@ export function installFlightSimEnhancements(map, maplibregl, simulator) {
         }
       });
     }
+    return true;
   }
 
-  function updateTrafficOverlays() {
+  function updateTrafficOverlays(force = false) {
+    const now = performance.now();
+    // Aircraft motion is stepped at 1 Hz, but the GeoJSON is very small and
+    // only needs to be handed to MapLibre every two seconds. This reduces
+    // source churn on low-powered devices.
+    if (!force && now - lastTrafficOverlayUpdateAt < 2000) return;
+    lastTrafficOverlayUpdateAt = now;
     const data = createSimulationTrafficGeoJson(trafficFleet);
     miniMap = simulator.getMiniMap?.() || miniMap;
-    for (const targetMap of [map, miniMap]) {
+    const targets = [map];
+    if (miniMap && !$("miniMapPanel")?.hidden) targets.push(miniMap);
+    for (const targetMap of targets) {
       try {
-        ensureTrafficLayers(targetMap);
-        targetMap?.getSource("flight-sim-traffic")?.setData(data);
+        if (ensureTrafficLayers(targetMap)) {
+          targetMap.getSource("flight-sim-traffic")?.setData(data);
+        }
       } catch (_) {}
     }
   }
