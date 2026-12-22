@@ -20,8 +20,8 @@ function isClosedRing(coords) {
     coords[0][1] === coords[coords.length - 1][1];
 }
 
-function readGeometry(element) {
-  if (!Array.isArray(element?.geometry) || element.geometry.length < 2 || element.geometry.length > 160) return null;
+function readGeometry(element, maxPoints = 160) {
+  if (!Array.isArray(element?.geometry) || element.geometry.length < 2 || element.geometry.length > maxPoints) return null;
   const coords = element.geometry.map(point => [Number(point.lon), Number(point.lat)]);
   if (coords.some(([lon, lat]) => !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lat) > 90 || Math.abs(lon) > 180)) return null;
   return coords;
@@ -169,20 +169,31 @@ export function parseOsmWaterElements(elements, options = {}) {
   const centreLat = finite(options.centreLat);
   const centreLon = finite(options.centreLon);
   const radiusMetres = clamp(finite(options.radiusMetres, 5200), 500, 12000);
-  const water = [], rivers = [], beaches = [];
+  const water = [], rivers = [], beaches = [], coastlines = [], cliffs = [];
   for (const element of elements || []) {
     if (element?.type !== "way") continue;
     const tags = element.tags || {};
-    const coords = readGeometry(element);
+    const natural = String(tags.natural || "");
+    const coords = readGeometry(element, natural === "coastline" ? 700 : 160);
     if (!coords) continue;
     const centre = {
       latitude: coords.reduce((sum, point) => sum + point[1], 0) / coords.length,
       longitude: coords.reduce((sum, point) => sum + point[0], 0) / coords.length
     };
     if (approximateDistanceMetres(centre.latitude, centre.longitude, centreLat, centreLon) > radiusMetres) continue;
-    if (tags.natural === "beach" && isClosedRing(coords)) {
+    if (natural === "coastline" && coords.length >= 2) {
+      coastlines.push({
+        type:"Feature",properties:{kind:"coastline"},
+        geometry:{type:"LineString",coordinates:coords}
+      });
+    } else if (natural === "cliff" && coords.length >= 2) {
+      cliffs.push({
+        type:"Feature",properties:{kind:"cliff"},
+        geometry:{type:"LineString",coordinates:coords}
+      });
+    } else if (natural === "beach" && isClosedRing(coords)) {
       beaches.push({ type: "Feature", properties: { kind: "beach" }, geometry: { type: "Polygon", coordinates: [coords] } });
-    } else if ((tags.natural === "water" || tags.water || tags.landuse === "reservoir") && isClosedRing(coords)) {
+    } else if ((natural === "water" || tags.water || tags.landuse === "reservoir") && isClosedRing(coords)) {
       water.push({ type: "Feature", properties: { kind: String(tags.water || tags.natural || tags.landuse) }, geometry: { type: "Polygon", coordinates: [coords] } });
     } else if (["river", "canal", "stream", "ditch"].includes(tags.waterway)) {
       rivers.push({ type: "Feature", properties: { kind: tags.waterway }, geometry: { type: "LineString", coordinates: coords } });
@@ -191,7 +202,9 @@ export function parseOsmWaterElements(elements, options = {}) {
   return {
     water: { type: "FeatureCollection", features: water.slice(0, 180) },
     rivers: { type: "FeatureCollection", features: rivers.slice(0, 180) },
-    beaches: { type: "FeatureCollection", features: beaches.slice(0, 80) }
+    beaches: { type: "FeatureCollection", features: beaches.slice(0, 80) },
+    coastlines: { type: "FeatureCollection", features: coastlines.slice(0, 140) },
+    cliffs: { type: "FeatureCollection", features: cliffs.slice(0, 100) }
   };
 }
 
