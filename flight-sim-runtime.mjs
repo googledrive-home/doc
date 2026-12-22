@@ -203,7 +203,7 @@ export function installFlightSimulator(map,maplibregl){
         paint:{"fill-extrusion-color":["match",["get","kind"],
           "terminal","#aeb9bc","hangar","#687b88","tower","#bac3c5",
           "cargo","#818b8e","fire_station","#a35f4e","operations","#9b9c90","#899394"],
-          "fill-extrusion-height":["get","height"],"fill-extrusion-base":["get","minHeight"],"fill-extrusion-opacity":.96}
+          "fill-extrusion-height":["get","height"],"fill-extrusion-base":["coalesce",["get","minHeight"],0],"fill-extrusion-opacity":.96}
       });
     }
     // Local OSM scenery sources are populated only when the aircraft enters
@@ -503,12 +503,13 @@ export function installFlightSimulator(map,maplibregl){
         const tags=element.tags||{};
         return tags.building&&!tags.aeroway&&tags.amenity!=="terminal";
       });
-      const worldBuildings=state.sceneryOptions.buildingsEnabled
-        ?parseOsmBuildingElements(buildingElements,{
+      if(state.sceneryOptions.buildingsEnabled){
+        worldBuildingsCache=parseOsmBuildingElements(buildingElements,{
           centreLat:lat,centreLon:lon,radiusMetres:2800,maxFeatures:sceneryQuality
-        })
-        :{type:"FeatureCollection",features:[]};
-      worldBuildingsCache=worldBuildings;
+        });
+      }
+      const worldBuildings=state.sceneryOptions.buildingsEnabled
+        ?worldBuildingsCache:{type:"FeatureCollection",features:[]};
       const water=parseOsmWaterElements(data.elements,{
         centreLat:lat,centreLon:lon,radiusMetres:4800
       });
@@ -519,7 +520,7 @@ export function installFlightSimulator(map,maplibregl){
       state.airportVehicles=createAirportVehicleFleet(serviceRoads,maxVehicles);
       state.airportServiceRoadCount=serviceRoads.features.length;
       state.airportVehicleCount=state.airportVehicles.length;
-      state.worldBuildingCount=worldBuildings.features.length;
+      state.worldBuildingCount=worldBuildingsCache.features.length;
       state.airportBuildingsLoaded=result.buildings.length>0;
       map.getSource("aerodrome-surfaces")?.setData({type:"FeatureCollection",features:result.surfaces});
       map.getSource("aerodrome-centres")?.setData({type:"FeatureCollection",features:result.centres});
